@@ -491,18 +491,24 @@ def server_page(server_uuid):
             admin_env.get(key) for key in server.required_env_keys
         )
         configured = admin_configured
-    except (vaultwarden.VaultwardenError, secret_store.SecretStoreError):
+    except (vaultwarden.VaultwardenError, secret_store.SecretStoreError) as exc:
         admin_configured = configured = None
-        logger.warning("Could not determine administrator configuration readiness for server %s", server.name)
+        logger.warning(
+            "Could not determine administrator configuration readiness for server %s: %s",
+            server.name, exc,
+        )
 
     if permission_allowed:
         try:
             user_non_secret, user_secret = secret_store.load_user_override(server, current_user)
             user_values, _dropped = env_policy.strip_denied({**user_secret, **user_non_secret})
             has_user_override = bool(user_values)
-        except (vaultwarden.VaultwardenError, secret_store.SecretStoreError):
+        except (vaultwarden.VaultwardenError, secret_store.SecretStoreError) as exc:
             has_user_override = configured = None
-            logger.warning("Could not determine user configuration overrides for server %s", server.name)
+            logger.warning(
+                "Could not determine user configuration overrides for server %s: %s",
+                server.name, exc,
+            )
         if has_user_override:
             try:
                 env = secret_store.resolve_server_env(server, user=current_user)
