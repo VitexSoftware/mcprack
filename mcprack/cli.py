@@ -11,6 +11,7 @@ unchanged.
 
 import json
 import os
+import re
 from pathlib import Path
 
 import click
@@ -81,25 +82,34 @@ def _get_template_or_fail(name):
     return template
 
 
-def _build_user_config_or_fail(user, client, mode="aggregate"):
-    """catalog._build_client_config_json needs an active request context to
-    build absolute proxy URLs for stdio-implemented servers with no url of
-    their own (see catalog.py) — which a CLI invocation never has. If
-    PUBLIC_BASE_URL is configured, fake one with that as the host; a plain
-    RuntimeError from Flask otherwise becomes a clear, actionable error
-    instead of a raw traceback."""
+def _with_public_request(build):
+    """Proxy URLs can only be built inside a request context, which a CLI
+    invocation never has. If PUBLIC_BASE_URL is configured, fake one with that
+    as the host; a plain RuntimeError from Flask otherwise becomes a clear,
+    actionable error instead of a raw traceback."""
     base_url = current_app.config.get("PUBLIC_BASE_URL")
     try:
         if base_url:
             with current_app.test_request_context(base_url=base_url):
-                return catalog._build_client_config_json(client, user=user, mode=mode)
-        return catalog._build_client_config_json(client, user=user, mode=mode)
+                return build()
+        return build()
     except RuntimeError as exc:
         raise click.ClickException(
             f"Could not build a config URL outside a web request ({exc}). Set "
             "PUBLIC_BASE_URL (e.g. https://mcprack.example.com) in /etc/mcprack/env "
             "so the CLI can build proxy URLs for stdio-implemented servers."
         )
+
+
+def _build_user_config_or_fail(user, client, mode="aggregate"):
+    """catalog._build_client_config_json builds absolute proxy URLs (see
+    catalog.py), so it runs inside the faked request of _with_public_request."""
+    return _with_public_request(lambda: catalog._build_client_config_json(client, user=user, mode=mode))
+
+
+# The relay routes that carry no credential in the URL: the caller has to send
+# Authorization: Bearer (an OAuth token, or an API token with proxy:access).
+_TOKENLESS_RELAY_PATH = re.compile(r"/proxy/mcp/(?:aggregate|\d+)/?$")
 
 
 @user_cli.command("list")
@@ -421,7 +431,8 @@ def user_config_verify(username, client, base_url, only, timeout, insecure):
 
     Does what the client will do - initialize, then tools/list - against every
     URL in the configuration, through the reverse proxy and TLS, the relay and
-    the MCP server behind it. For the claude-code format a short-lived token
+    the MCP server behind it. For a URL that carries no credential (the
+    claude-code format, and every format when OAuth is on) a short-lived token
     (15 minutes, scope proxy:access) is created for the check and removed again.
     Exit status 0 only if every server answered with tools."""
     from datetime import datetime, timedelta, timezone
@@ -448,7 +459,9 @@ def user_config_verify(username, client, base_url, only, timeout, insecure):
             servers = aggregate_entries
             for name in sorted(requested_backends):
                 server = selected_by_name[name]
-                servers[name] = {"url": catalog._signed_proxy_relay_url(user, server)}
+                servers[name] = {
+                    "url": _with_public_request(lambda server=server: catalog._signed_proxy_relay_url(user, server))
+                }
     if not servers:
         raise click.ClickException("Nothing to verify: no server in that configuration" + (" matches --server." if only else "."))
 
@@ -466,7 +479,13 @@ def user_config_verify(username, client, base_url, only, timeout, insecure):
                 parts = urlsplit(url)
                 url = urlunsplit((target.scheme, target.netloc, parts.path, parts.query, parts.fragment))
             bearer = None
-            if placeholder in json.dumps(entry.get("headers") or {}):
+            # The token header of the claude-code format - or a URL without a
+            # credential and without that header, which is what every format
+            # gets when OAuth is on: the client would log in, the check cannot.
+            needs_token = placeholder in json.dumps(entry.get("headers") or {}) or bool(
+                _TOKENLESS_RELAY_PATH.search(urlsplit(url).path)
+            )
+            if needs_token:
                 if temporary is None:
                     raw, temporary = ApiToken.generate(
                         "cli-verify", user.id,

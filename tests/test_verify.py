@@ -334,3 +334,37 @@ def test_the_path_token_formats_are_protected_too(app, carol):
 
     assert result.exit_code == 1 and "plain http" in result.output
     assert "/proxy/mcp/" not in result.output  # the URL, i.e. the credential, is not echoed
+
+
+def test_a_token_is_sent_to_urls_without_a_credential_when_oauth_is_on(app, carol, fake):
+    """With OAuth every format gets the URL without a path token and without the
+    token header - the client logs in. The check cannot, so it brings a token;
+    otherwise it reports 401 for a configuration that works."""
+    app.config["OAUTH_ENABLED"] = True
+
+    for client_format in ("claude-code", "claude"):
+        backend = fake()
+
+        result = _verify(app, client_format, "--base-url", backend.url)
+
+        assert result.exit_code == 0, result.output
+        assert {call["path"] for call in backend.seen} == {"/proxy/mcp/aggregate"}
+        auth = {call["auth"] for call in backend.seen}
+        assert len(auth) == 1 and auth.pop().startswith("Bearer mcpk_")
+        assert _live_tokens(app) == 0
+
+
+def test_one_server_can_be_verified_from_a_shell(app, carol, fake):
+    """`--server NAME` builds that server's relay URL itself. A command line has
+    no request to take the host from (the test session has one, so this runs
+    outside it)."""
+    import contextvars
+
+    backend = fake()
+
+    result = contextvars.Context().run(
+        _verify, app, "claude-code", "--base-url", backend.url, "--server", "zabbix"
+    )
+
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert "OK    zabbix: 3 tool(s)" in result.output
