@@ -29,13 +29,40 @@ AI client (Claude / Copilot / …)
     │
     ▼
   per-user FastMCP composition (aggregate) or user_proxy (per server)
+    ├─ name == mcprack-management → management_mcp, in-process
     ├─ server.command set  → per-user process via user_proxy
     └─ only server.url set → relay to network backend
              (inject auth header from secret_store)
 ```
 
-Composition backends use `MCPRACK_COMPOSITION_BACKEND_TIMEOUT` (default 10s)
-so one hung server cannot stall `tools/list` for the whole aggregate.
+### Aggregate (`composition_proxy.py`)
+
+One `python -m mcprack.composition_proxy` process per user, started on demand
+and reaped after 15 idle minutes. It mounts every backend through that
+server's **signed per-server relay URL** (`_signed_proxy_relay_url`, built on
+`PUBLIC_BASE_URL`), so each backend request re-enters
+`_serve_user_proxy_mcp` — ACL, selection and credentials are checked there,
+not in the composition. Consequences:
+
+- the mcprack host must be able to reach its own `PUBLIC_BASE_URL`;
+- the process is restarted when `_composition_fingerprint` changes (server
+  set, token version, signing keys);
+- a backend that does not answer within `BACKEND_TIMEOUT` (10s) is left out
+  of that response, so one hung server cannot stall `tools/list`;
+- no usable server → `403`, not an empty list;
+- its stdout/stderr go to `DEVNULL` — there is no log to read.
+
+`MCPRACK_COMPOSITION_BACKEND_TIMEOUT` is read inside that child process, but
+`user_proxy._child_environment()` strips every `MCPRACK_*` name (and
+`MCP_CHILD_ENV_ALLOW` cannot re-admit it), so setting it in
+`/etc/mcprack/env` has **no effect today**. Do not document it as a tunable
+until the value is passed to the child explicitly.
+
+`debian/control` carries `Breaks: python3-httpx2 (<< 2.10.0)`: with
+`python3-mcp` 2.3 the composition's streamable-HTTP client needs
+`httpx2.EventSource(max_event_size=...)`; an older httpx2 shows up only as
+`SSE stream ended without a response` on every backend. Keep it when
+touching the dependency list.
 
 With `OAUTH_ENABLED`, mcprack also serves MCP Authorization Spec discovery
 (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`)
@@ -45,18 +72,66 @@ URLs remain valid either way.
 
 | Env | Default | Role |
 |---|---|---|
-| `OAUTH_ENABLED` | `false` | Turn on AS + tokenless `/proxy/mcp/aggregate` |
+| `OAUTH_ENABLED` | `false` | Turn on AS + tokenless `/proxy/mcp/aggregate`; registers the `mcprack-management` catalog server |
 | `PUBLIC_BASE_URL` | empty | Issuer / absolute URLs (required for OAuth metadata + CLI configs) |
 | `OAUTH_ACCESS_TOKEN_EXPIRES` | `3600` | Access-token lifetime (seconds) |
 | `OAUTH_ALLOW_INSECURE_TRANSPORT` | `false` | Allow http:// authorize/token (lab only) |
 | `STRICT_SERVER_PERMISSIONS` | `true` | No `UserServerPermission` rows → no servers (fail-closed) |
 | `ALLOWED_COMMAND_DIRS` | empty | Optional allowlist for spawned `command` paths |
-| `MCPRACK_COMPOSITION_BACKEND_TIMEOUT` | `10` | Per-backend timeout inside the aggregate (seconds) |
+| `PROXY_BEARER_ENABLED` | `true` | API tokens with `proxy:access` on the tokenless routes even without OAuth |
+| `PROXY_TOKEN_MAX_AGE_SECONDS` | empty | Path-token lifetime; empty = never expires |
 
-Config download (`/download/<client>`, `/view/<client>`) defaults to one
-aggregate `url` (tokenless when OAuth is on). `config_formats.py` still has a
-stdio fallback for unit tests / direct calls with no url — production catalog
-paths never exercise it.
+Config download (`/download/<client>`, `/view/<client>`,
+`/api/v1/me/config/<client>`) defaults to one aggregate `url` named `mcprack`
+(tokenless when OAuth is on, and always for `claude-code` — `BEARER_CLIENTS`).
+`config_formats.py` still has a stdio fallback for unit tests / direct calls
+with no url — production catalog paths never exercise it.
+
+Path tokens carry the user's `token_version`; `accounts.revoke_tokens()`
+(Admin → Users, `mcprack user revoke-tokens`) is the only way to invalidate
+them short of rotating `SECRET_KEY`. Re-downloading a config does not.
+
+### Management MCP server (`management_mcp.py`)
+
+`mcprack-management` (`CATALOG_NAME`) is the control plane for AI agents. It
+has no logic of its own: every tool in `TOOLS` names a `/api/v1` method and
+path and is dispatched to that handler in-process (`_dispatch_api`), so ACL,
+validation, audit, demo mode and scopes live in `api.py` only. Add a
+capability by adding the REST endpoint first, then a `TOOLS` entry with the
+right annotations (`READ_ONLY` / `CREATE` / `ASSIGN` / `DESTRUCTIVE`) and
+`"admin": True` where needed — never by writing to the database from a tool.
+
+Two ways in:
+
+- **Catalog server** — with `OAUTH_ENABLED`, `ensure_catalog_server()` (called
+  from `create_app`) inserts an `McpServer` row named `mcprack-management`
+  if none exists. It is an ordinary row afterwards: ACL, access requests
+  and subscription apply, and it is never selected for anybody
+  automatically. `_serve_user_proxy_mcp` recognises it **by name** after the
+  usual enabled/permitted/selected checks and hands the request to
+  `relay_selected_server()` instead of relaying to the row's `url`; the
+  relay grants read + manage scopes, plus the admin scopes when the user is
+  an administrator. Generated configs contain no separate entry for it and
+  the catalog page shows no management URL.
+- **Direct endpoint** — `POST/DELETE /mcp/management`, Bearer only (browser
+  cookies are refused on purpose): an OAuth token with `mcprack:read`,
+  `mcprack:manage`, `mcprack:admin:read`, `mcprack:admin:write`, or an API
+  token whose scopes cover the tool (`_tool_scopes`).
+
+`_dispatch_api` gives the API request an application context of its own, so
+`flask.g` of the request being served never decides who the API sees. The
+direct endpoint forwards the client's `Authorization` header. A relay request
+has no credential the API understands (a path token, or a bearer good only
+for `proxy:access`), so the relay passes the user it authenticated and the
+scopes it granted as an `api_auth.InternalGrant` in the WSGI environ — an
+object, which nothing arriving over HTTP can be. Administrative scopes are
+withheld from an administrator who still owes a second factor
+(`MFA_REQUIRED_FOR_ADMINS`), as in `api_admin_required`.
+
+Test the relay with `tools/call`, not only `initialize`, and send each
+request in its own `with app.app_context():` — the fixtures keep one context
+open for the whole test, so `flask.g` left by an earlier request can make a
+broken dispatch look fine.
 
 ### Access control
 
@@ -106,6 +181,11 @@ being classified in `SENSITIVE_ENDPOINTS`, `REVIEWED_NOT_SENSITIVE`, or
 Demo mode (`mcprack/demo.py`) blocks a separate allowlist of mutating routes;
 keep both lists in mind when adding admin features.
 
+Reauth applies to browser sessions only — a request carrying a bearer
+credential (`g.api_token`) is skipped. `management_mcp.endpoint` is therefore
+listed as `REVIEWED_NOT_SENSITIVE` / `REVIEWED_SAFE`: its mutations reach the
+classified REST endpoints, which is where demo mode still blocks them.
+
 ## Secrets
 
 `secret_store.py` resolves credentials lazily on first proxy connect (Vaultwarden
@@ -135,4 +215,13 @@ self-register via `mcprack server create` / `delete` in postinst/prerm.
 `debian/control` `Suggests:` must list packages that actually resolve on
 `repo.vitexsoftware.com` (check with `apt-cache policy`). Prefer real
 package names over aspirational renames; update README “MCP server projects”
-in the same change.
+in the same change — and the other way round: a project added to that README
+list goes into `Suggests:` (server + `mcprack-mcp-server-*` companion) as
+soon as its packages resolve.
+
+## Documentation
+
+Behaviour changes go into `README.md` and the matching file under `doc/` in
+the same change; the user manuals live in the sibling repositories
+`../mcprack-doc-en` and `../mcprack-doc-cs`. Run the tests with
+`.venv/bin/python -m pytest`.

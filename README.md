@@ -80,9 +80,10 @@ A logged-in local user can change their own password from the user menu
 managed by the directory, not mcprack.
 
 MCP *clients* talking to the proxy are separate from this web login: by
-default they use a signed path token in `/proxy/mcp/<token>/<id>`; with
-`OAUTH_ENABLED=true` they use Bearer tokens via the MCP Authorization Spec
-flow (see [Optional MCP OAuth](#optional-mcp-oauth)).
+default they use a signed path token in the aggregate URL
+(`/proxy/mcp/aggregate/<token>`); with `OAUTH_ENABLED=true` they use Bearer
+tokens via the MCP Authorization Spec flow (see
+[Optional MCP OAuth](#optional-mcp-oauth)).
 
 ### Two-factor authentication (TOTP)
 
@@ -180,14 +181,17 @@ for the concrete configuration. Two risks remain that configuration alone
 doesn't close:
 
 - **Proxy path-token revocation**: the default per-user MCP proxy URLs
-  (`/proxy/mcp/<token>/<server_id>`, minted by `catalog.py`'s
-  `_make_proxy_token`) are signed bearers with **no revocation list**. By
-  default they never expire (`PROXY_TOKEN_MAX_AGE_SECONDS` empty); a leaked
-  config stays valid until the user's config is regenerated or `SECRET_KEY`
-  rotates (or an admin stops that proxy instance from Admin → Proxy
-  instances). Treat a downloaded client config as a credential. Prefer
-  [Optional MCP OAuth](#optional-mcp-oauth) on internet-facing installs —
-  OAuth access tokens and ApiTokens are revocable.
+  (`/proxy/mcp/aggregate/<token>`, and `/proxy/mcp/<token>/<server_id>` in
+  per-server mode, minted by `catalog.py`'s `_make_composition_token` /
+  `_make_proxy_token`) are signed bearers that **cannot be revoked one by
+  one**. By default they never expire (`PROXY_TOKEN_MAX_AGE_SECONDS` empty);
+  a leaked config stays valid until all of that user's tokens are revoked
+  (Admin → Users → edit → revoke tokens, or `mcprack user revoke-tokens`,
+  which also ends their API and OAuth tokens — the user then needs a new
+  configuration) or `SECRET_KEY` rotates. Treat a downloaded client config
+  as a credential. Prefer [Optional MCP OAuth](#optional-mcp-oauth) on
+  internet-facing installs — OAuth access tokens and ApiTokens are
+  individually revocable.
 - **Admin account compromise = code execution**: a registered MCP server's
   `command` runs as-is (see Demo mode above) as the `mcprack` OS account, so
   a compromised admin account is equivalent to arbitrary code execution as
@@ -198,8 +202,9 @@ doesn't close:
 
 **Optional MCP OAuth** (off by default): set `OAUTH_ENABLED=true` to expose
 a built-in OAuth 2.1 Authorization Server so MCP clients authenticate with
-`Authorization: Bearer` against the stable `/proxy/mcp/<server_id>` URL
-instead of embedding a signed path token. See
+`Authorization: Bearer` against the stable `/proxy/mcp/aggregate` URL (or
+`/proxy/mcp/<server_id>` for a single server) instead of embedding a signed
+path token. See
 [Optional MCP OAuth](#optional-mcp-oauth) below. (Web-UI SSO / OIDC login
 for humans is still a separate future improvement.)
 
@@ -211,7 +216,9 @@ for humans is still a separate future improvement.)
 - **Client sync utilities** — Companion packages `mcprack-sync-claude`, `mcprack-sync-cursor`, and `mcprack-sync-vscode` pull `/api/v1/me/config/<client>` with a personal API token and keep the local IDE/desktop config files up to date (optional systemd user timers)
 - **Admin config hand-off** — Admins can view and download any user's client config from Admin → Users, for users who never log into the web UI themselves
 - **Per-user proxy** — Every user connects remotely; stdio servers are spawned on demand, one isolated instance per (user, server) pair, with credentials resolved at spawn time — never embedded in a downloaded config
-- **Optional MCP OAuth** — When `OAUTH_ENABLED=true`, clients use `/proxy/mcp/<server_id>` with a Bearer token (OAuth access token or ApiToken `proxy:access`) instead of a signed path secret; discovery + DCR + PKCE included
+- **One aggregate endpoint per user** — A downloaded config holds a single URL that exposes every subscribed server, with tools, resources and prompts namespaced by server; one URL per server is still available on request (`?mode=servers`, `mcprack user config … --per-server`)
+- **Optional MCP OAuth** — When `OAUTH_ENABLED=true`, clients use `/proxy/mcp/aggregate` (or `/proxy/mcp/<server_id>`) with a Bearer token (OAuth access token or ApiToken `proxy:access`) instead of a signed path secret; discovery + DCR + PKCE included
+- **Management MCP server** — With OAuth on, `mcprack-management` is a built-in catalog server: an AI agent can manage subscriptions, personal configuration and (for administrators) the whole catalog — see [MCPRack management MCP server](#mcprack-management-mcp-server)
 - **Vaultwarden integration** — Leverages the same `bw-cli` / Secure Note pattern used by the `mcp_rack` Ansible role
 - **Works without Vaultwarden too** — If it's not configured, sensitive values fall back to a local Fernet-encrypted column instead; admins can migrate between the two deliberately from Admin → Vaultwarden diagnostics
 - **LDAP/AD support** — Optional directory authentication for enterprise deployments
@@ -316,6 +323,9 @@ mcprack user enable alice
 mcprack user disable alice                     # blocks login without deleting
 mcprack user promote alice
 mcprack user demote alice
+mcprack user revoke-tokens alice               # proxy URLs, API and OAuth tokens; stops their MCP servers
+mcprack user mfa-status alice
+mcprack user mfa-reset alice
 mcprack user delete alice --yes
 ```
 
@@ -344,7 +354,19 @@ mcprack server edit multiflexi \
   --set-env MULTIFLEXI_USERNAME=admin \
   --add-secret-key MULTIFLEXI_PASSWORD \
   --add-required-key MULTIFLEXI_HOST
+
+# fill a server's config from a .env file (credential-looking keys become secrets)
+mcprack server import-env multiflexi /root/multiflexi.env
+
+# check a package's server.json manifest, or convert a legacy lhm.plugin.json
+mcprack server manifest-validate server.json
+mcprack server manifest-convert lhm.plugin.json --package mcp-server-netbox -o server.json
 ```
+
+`mcprack server create` registers a new catalog server; it is what the
+`mcprack-mcp-server-*` companion packages call from their `postinst` — see
+[`doc/PACKAGING-MCP-SERVERS.md`](doc/PACKAGING-MCP-SERVERS.md) for its
+reference and for the `server.json` manifest.
 
 **`secret`** — manage a server's credential (secret env var) values:
 
@@ -404,7 +426,8 @@ a scope list is unrestricted, so existing tokens keep working unchanged.
 Known scopes: `profile:read`, `tokens:manage`, `servers:read`,
 `selections:manage`, `overrides:manage`, `config:read`, `proxy:access`,
 `admin:read`, `admin:write` (`proxy:access` authenticates the tokenless
-`/proxy/mcp/<server_id>` route when OAuth is enabled; `admin:write` also
+`/proxy/mcp/aggregate` and `/proxy/mcp/<server_id>` routes, with or without
+OAuth, unless `PROXY_BEARER_ENABLED=false`; `admin:write` also
 covers GETs; scopes never grant admin — the token's user must still be an
 admin). A scoped token can only create tokens whose scopes are a subset of
 its own, and which don't outlive it.
@@ -418,8 +441,14 @@ curl -b cookies.txt -X POST http://localhost:5000/api/v1/tokens \
 ```
 
 **Coverage:** `/me` (profile), `/tokens` (self-service API tokens),
-`/servers` + `/admin/servers` (catalog, admin CRUD), `/me/selections`,
-`/me/overrides/{serverId}`, `/me/config/{client}`, `/admin/users`, and
+`/servers` + `/admin/servers` (catalog, admin CRUD), `/me/catalog` (the
+catalog with the caller's permission and subscription state),
+`/servers/{serverId}/configuration-schema` (which values a user may set),
+`/me/selections` (+ `/me/selections/{serverId}` to subscribe or unsubscribe
+one server), `/me/access-requests` (+ `/me/access-requests/{serverId}` to
+ask for a server), `/admin/access-requests` (review and approve or deny),
+`/me/overrides/{serverId}`, `/me/config/{client}` (`?mode=servers` for one
+URL per server instead of the aggregate), `/admin/users`, and
 `/audit-log` (admin, same filters as the web UI). Every response is a JSON
 envelope — `{"data": ...}` on success, `{"error": {"code", "message"}}` on
 failure — and list endpoints are paginated (`?page=`, `?per_page=`).
@@ -444,17 +473,45 @@ clean method names.
 
 ### MCPRack management MCP server
 
-With `OAUTH_ENABLED=true`, mcprack exposes a separate control-plane MCP
-endpoint at:
+mcprack has a built-in control-plane MCP server, `mcprack-management`, that
+lets an AI agent do what a user — or an administrator — does in the web UI.
+
+**As a catalog server.** With `OAUTH_ENABLED=true`, mcprack registers
+`mcprack-management` ("MCPRack Management", category `mcprack`) in the
+catalog at start-up, unless a server of that name is already there. From
+then on it is an ordinary catalog entry:
+
+- an administrator can disable it or restrict it per user like any other
+  server (with `STRICT_SERVER_PERMISSIONS` a non-admin needs an allow row,
+  or asks for access from the server card);
+- nobody gets it automatically — a permitted user subscribes to it under
+  **MCP servers**;
+- once subscribed, it is reached the same way as every other subscribed
+  server: through the user's aggregate endpoint, or through its own relay
+  URL shown on the server card. Generated client configurations contain no
+  separate `mcprack-management` entry, and the overview page shows no
+  management URL;
+- personal overrides are switched off for it — there is nothing to
+  configure.
+
+Through the relay the tools act as the user the proxy credential belongs
+to: the user's own tools, plus the administrative ones when that user is an
+administrator (one who still has to set up two-factor authentication under
+`MFA_REQUIRED_FOR_ADMINS` gets only the user's own tools until they do). An
+administrator who subscribes to it therefore puts
+administrative operations behind their MCP proxy credential — treat that
+client configuration as an administrator credential, and prefer OAuth over
+a path-token URL for it.
+
+**As a direct endpoint.** The same server also answers at
 
 ```text
 https://mcprack.example.test/mcp/management
 ```
 
-The URL is shown on the signed-in user's overview and is included as
-`mcprack-management` in generated client configurations. It uses the same
-OAuth client login as the MCP proxy, but asks for management scopes instead
-of only `mcp`:
+for a client that connects to it on its own. It uses the same OAuth client
+login as the MCP proxy, but asks for management scopes instead of only
+`mcp`:
 
 - `mcprack:read` — profile, catalog, subscriptions, and generated configs
 - `mcprack:manage` — subscriptions and personal server configuration
@@ -465,7 +522,7 @@ OAuth never turns a normal user into an administrator. Administrative tools
 are listed only for an administrator and the existing user role is checked
 again when every tool is called.
 
-The endpoint exposes explicit, annotated MCP tools for:
+Either way, the server exposes explicit, annotated MCP tools for:
 
 - browsing the catalog and requesting access;
 - subscribing, unsubscribing, and viewing user selections;
@@ -481,8 +538,9 @@ the bearer credential model. Browser cookies are intentionally not accepted
 by the control endpoint. Secret values are never returned by its standard
 read tools; only key names and secret classification are available.
 
-If OAuth is disabled, the endpoint can still be used by an MCP client that
-supports a fixed bearer header. Mint a dedicated, expiring, scope-limited
+If OAuth is disabled, no catalog entry is registered, but the direct
+endpoint can still be used by an MCP client that supports a fixed bearer
+header. Mint a dedicated, expiring, scope-limited
 personal API token in Account → API tokens. Do not put an unrestricted
 administrator token in a client configuration committed to source control.
 Prefer separate tokens with the minimum required scopes.
@@ -910,7 +968,7 @@ It provides:
   `/health`, and provisions local admin accounts and catalog servers.
 - **Idempotent modules** wrapping this project's own command-line
   administration surface (see [Command-line
-  administration](#command-line-administration) below) —
+  administration](#command-line-administration) above) —
   `mcprack_server`, `mcprack_user`, `mcprack_secret`, `mcprack_template`,
   `mcprack_template_apply`, and the `mcprack_user_access` /
   `mcprack_user_selection` / `mcprack_user_override` / `mcprack_user_config`
@@ -954,12 +1012,27 @@ post-install configuration steps.
 Users always connect remotely — mcprack never assumes a user's Claude/Copilot
 client runs on the same machine as mcprack itself. So a stdio server is never
 handed to a client as a raw local spawn command: the downloaded config always
-points at a per-user proxy URL (`/proxy/mcp/<token>/<server_id>` by default,
-or `/proxy/mcp/<server_id>` when [Optional MCP OAuth](#optional-mcp-oauth) is
-on), served by `mcprack.service` itself — no separate proxy service to
-install or enable.
+points at a per-user proxy URL served by `mcprack.service` itself — no
+separate proxy service to install or enable.
 
-The first time a user's client connects to that URL, mcprack spawns a
+By default that is **one aggregate URL** for everything the user has
+subscribed to (`/proxy/mcp/aggregate/<token>`, or `/proxy/mcp/aggregate`
+with a Bearer credential when [Optional MCP OAuth](#optional-mcp-oauth) is
+on). Behind it mcprack runs a per-user FastMCP composition that mounts each
+subscribed, enabled and permitted server under its own namespace, so the
+client sees all their tools, resources and prompts through a single
+connection; a backend that does not answer within 10 seconds is left out of
+that response instead of holding up the others. A change of subscriptions
+shows up on the same URL the next time the client connects — nothing to
+download again.
+
+One URL per server is still available (`/proxy/mcp/<token>/<server_id>`, or
+`/proxy/mcp/<server_id>` with a Bearer credential): add `?mode=servers` to
+`/download/<client>`, `/view/<client>` or `GET /api/v1/me/config/<client>`,
+or pass `--per-server` to `mcprack user config show|download`. The same
+per-server URL is shown on each subscribed server's card.
+
+The first time a user's client reaches a stdio server, mcprack spawns a
 dedicated `fastmcp` subprocess for that (user, server) pair on demand,
 resolving that user's credentials at that exact moment. Each user gets their
 own isolated instance, even for a server several users have selected at once;
@@ -991,15 +1064,25 @@ don't fit your hardware:
   under gunicorn's own 30s worker timeout (`--timeout 30` in
   `debian/mcprack.service`).
 
-The proxy URL itself (`/proxy/mcp/<token>/<server_id>`) embeds a signed
-token. `PROXY_TOKEN_MAX_AGE_SECONDS` in `/etc/mcprack/env` controls how long
-it stays valid before the proxy starts rejecting it with `403`:
+The aggregate reaches each of its backends through that server's own relay
+URL on `PUBLIC_BASE_URL` (the request's own address when it is unset), so
+the mcprack host has to be able to connect to its own public address. It
+does so with fastmcp's streamable-HTTP client, which with `python3-mcp` 2.3
+needs `httpx2` 2.10.0 or newer (the Debian package declares
+`Breaks: python3-httpx2 (<< 2.10.0)`); with an older one the only symptom
+is `SSE stream ended without a response` and no backend can be reached.
 
-- Empty/unset (default) — the token never expires on its own; only
-  regenerating the user's config (Admin → Users → Config, or `mcprack user
-  config show/download`) or rotating `SECRET_KEY` invalidates it. This is
-  what most deployments want: a config URL handed to a client (e.g. wired
-  into `claude_desktop_config.json`) should keep working indefinitely.
+The path-token URLs (`/proxy/mcp/aggregate/<token>` and
+`/proxy/mcp/<token>/<server_id>`) embed a signed token.
+`PROXY_TOKEN_MAX_AGE_SECONDS` in `/etc/mcprack/env` controls how long it
+stays valid before the proxy starts rejecting it with `403`:
+
+- Empty/unset (default) — the token never expires on its own; only revoking
+  that user's tokens (Admin → Users → edit → *Revoke all tokens*, or
+  `mcprack user revoke-tokens USERNAME`) or rotating `SECRET_KEY`
+  invalidates it. This is what most deployments want: a config URL handed
+  to a client (e.g. wired into `claude_desktop_config.json`) should keep
+  working indefinitely.
 - A positive integer (e.g. `86400` for 24h) — re-enables time-limited
   tokens, for an internet-facing instance where a leaked config URL should
   stop working on its own after a while.
@@ -1028,13 +1111,15 @@ skip the path token:
 | `GET /.well-known/oauth-protected-resource` | RFC9728 Protected Resource Metadata |
 | `GET /.well-known/oauth-protected-resource/proxy/mcp/<id>` | Per-server resource metadata |
 | `GET /.well-known/oauth-protected-resource/proxy/mcp/aggregate` | Aggregate resource metadata |
+| `GET /.well-known/oauth-protected-resource/mcp/management` | Management endpoint resource metadata |
 | `GET /.well-known/oauth-authorization-server` | RFC8414 AS metadata |
 | `POST /oauth/register` | RFC7591 Dynamic Client Registration (open) |
 | `GET/POST /oauth/authorize` | Authorization-code + PKCE (S256); user logs in and consents |
-| `POST /oauth/token` | Access + refresh tokens (`scope=mcp`) |
+| `POST /oauth/token` | Access + refresh tokens (`scope=mcp` for the proxy; `mcprack:*` scopes for the management endpoint) |
 | `POST /oauth/revoke` | Token revocation |
 | `GET/POST/DELETE /proxy/mcp/<server_id>` | Tokenless individual MCP relay (Bearer required) |
 | `GET/POST/DELETE /proxy/mcp/aggregate` | Tokenless aggregate MCP endpoint (Bearer required) |
+| `POST/DELETE /mcp/management` | [Management MCP server](#mcprack-management-mcp-server), direct endpoint (Bearer required) |
 
 Flow:
 
@@ -1053,7 +1138,8 @@ way, so existing configs do not break when you flip the flag.
 Requires HTTPS in production (authlib enforces it). `PUBLIC_BASE_URL` must
 match what clients see, or discovery metadata advertises the wrong issuer.
 
-Separately from those two, each *already-established* request forwarded to a
+Separately from the two cold-spawn timeouts above, each
+*already-established* request forwarded to a
 running proxy instance has a fixed 10s ceiling (`_PROXY_REQUEST_TIMEOUT` in
 `mcprack/catalog.py`), so one slow backend can't tie up a gunicorn worker.
 It is not currently configurable, which is worth knowing when a backend does
@@ -1122,11 +1208,12 @@ such as `ANTHROPIC_API_KEY`, `NPM_TOKEN` or `HTTPS_PROXY` as empty inside the
 With [Optional MCP OAuth](#optional-mcp-oauth) enabled the generated file has
 **no `headers` at all**: Claude Code starts the OAuth login itself (`/mcp` →
 authenticate, or `claude mcp login`); `?auth=token` asks for the token header
-anyway. The tokenless route `/proxy/mcp/<id>` accepts an API token with
-`proxy:access` even when OAuth is off (`PROXY_BEARER_ENABLED=false` switches
-that off). The older path-token URL (`/proxy/mcp/<token>/<id>`, still used by
-the Claude Desktop, Cursor and VS Code downloads) carries a signed secret in
-the URL — do not commit those files.
+anyway. The tokenless routes (`/proxy/mcp/aggregate`, `/proxy/mcp/<id>`)
+accept an API token with `proxy:access` even when OAuth is off
+(`PROXY_BEARER_ENABLED=false` switches that off). The path-token URL
+(`/proxy/mcp/aggregate/<token>`, which the Claude Desktop, Cursor and VS Code
+downloads use while OAuth is off) carries a signed secret in the URL — do
+not commit those files.
 
 ### Diagnosing a proxy URL — `mcprack-mcp-probe`
 
@@ -1157,13 +1244,19 @@ mcprack-mcp-probe --method resources/list URL
 Take the URL straight from a downloaded client config (`/view/claude`,
 `/view/copilot`). With the default path-token configs the URL already
 carries that user's signed token, so the probe exercises exactly what that
-user's client would do. When OAuth is enabled, downloaded configs are
-tokenless (`/proxy/mcp/<id>`) — mint a path-token URL from Admin → Users →
-Config while testing, or temporarily turn OAuth off for the probe; the
-probe does not yet send `Authorization: Bearer`.
+user's client would do. That URL is the aggregate one
+(`/proxy/mcp/aggregate/<token>`); to test a single server, take its URL from
+the server card or from a `?mode=servers` config. For a tokenless URL
+(`/proxy/mcp/aggregate`, `/proxy/mcp/<id>` — what a Claude Code `.mcp.json`
+and every config uses when OAuth is enabled) pass `--bearer`: the probe then
+sends `Authorization: Bearer` with an API token (scope `proxy:access`) read
+from the `MCPRACK_TOKEN` environment variable.
 
-Any path-token segment is redacted from all output, so probe results
-can be pasted into a bug report as-is. Exit status is `0` only when every
+The path token of a per-server URL (`/proxy/mcp/<token>/<id>`) is redacted
+from all output, so those probe results can be pasted into a bug report
+as-is. **The token of an aggregate URL (`/proxy/mcp/aggregate/<token>`) is
+not redacted yet** — remove it by hand before sharing the output, or probe
+the tokenless URL with `--bearer` instead. Exit status is `0` only when every
 step succeeded, so it also works as a smoke test from monitoring or CI. It's
 stdlib-only, so it runs on any mcprack host with nothing extra installed.
 The default per-request timeout is 120s — deliberately well above
@@ -1179,11 +1272,15 @@ Reading the outcome:
   but mcprack could not start or reach the backend. The same message is in
   Admin → Audit log as a `proxy_start` failure, and the backend's own output
   is at `/var/lib/mcprack/user-proxies/u<user>-s<server>.log`.
-- `FAIL initialize: HTTP 403` — the token expired (they're valid 24h), or
-  the user no longer has that server selected or permitted. Download a fresh
-  config.
-- `FAIL initialize: HTTP 404` — the server was disabled, deleted, or is no
-  longer a stdio server (a server with its own URL isn't proxied).
+- `FAIL initialize: HTTP 403` — the token is no longer accepted (the user's
+  tokens were revoked, the account was disabled, `SECRET_KEY` was rotated,
+  or `PROXY_TOKEN_MAX_AGE_SECONDS` is set and has passed), or the user no
+  longer has that server subscribed or permitted (on the aggregate URL: no
+  usable server at all). Download a fresh config, or subscribe to a server
+  first.
+- `FAIL initialize: HTTP 404` — the server was disabled or deleted, or has
+  neither a command nor a URL. (On a tokenless URL: `PROXY_BEARER_ENABLED`
+  is off and so is OAuth.)
 - `FAIL initialize: could not connect` — nothing answered at that host, so
   the problem is DNS, TLS, or the reverse proxy in front of mcprack, not
   mcprack itself.
