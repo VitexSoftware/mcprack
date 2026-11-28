@@ -267,7 +267,7 @@ def user_server_list(username):
     if not servers:
         click.echo("No enabled servers.")
         return
-    permission_map = admin.get_permission_map(user)
+    permission_map = admin.get_effective_permission_map(user, servers)
     selected_ids = {
         row.server_id for row in UserServerSelection.query.filter_by(user_id=user.id).all()
     }
@@ -285,7 +285,7 @@ def user_server_allow(username, server_name):
     user = _get_user_or_fail(username)
     server = _get_server_or_fail(server_name)
     available_servers = McpServer.query.filter_by(enabled=True).all()
-    permission_map = admin.get_permission_map(user)
+    permission_map = admin.get_effective_permission_map(user, available_servers)
     permission_map[server.id] = True
     admin.set_user_server_permissions(user, available_servers, permission_map)
     db.session.commit()
@@ -301,7 +301,7 @@ def user_server_deny(username, server_name):
     user = _get_user_or_fail(username)
     server = _get_server_or_fail(server_name)
     available_servers = McpServer.query.filter_by(enabled=True).all()
-    permission_map = admin.get_permission_map(user)
+    permission_map = admin.get_effective_permission_map(user, available_servers)
     permission_map[server.id] = False
     admin.set_user_server_permissions(user, available_servers, permission_map)
     UserServerSelection.query.filter_by(user_id=user.id, server_id=server.id).delete()
@@ -1190,8 +1190,17 @@ def secret_list(server_name):
 @click.argument("key")
 @click.option("--value", prompt=True, hide_input=True, help="Omit to be prompted (hidden input).")
 def secret_set(server_name, key, value):
-    """Set (or overwrite) one credential value for a server."""
+    """Set (or overwrite) one credential value for a server. The key has to be
+    one of the server's declared secret keys (`server edit --add-secret-key`):
+    only those are read back when the server starts."""
     s = _get_server_or_fail(server_name)
+    if key not in s.env_var_names:
+        declared = ", ".join(s.env_var_names) or "none"
+        raise click.ClickException(
+            f"'{key}' is not a declared secret of server '{server_name}' (declared: {declared}), "
+            "so the value would never reach the server. Declare it first: "
+            f"mcprack server edit {server_name} --add-secret-key {key}"
+        )
     values = secret_store.load_server_secrets(s)
     values[key] = value
     secret_store.save_server_secrets(s, values)

@@ -43,6 +43,7 @@ def _paths(user_id):
         "port": base.with_suffix(".port"),
         "last_used": base.with_suffix(".last_used"),
         "healthy_at": base.with_suffix(".healthy_at"),
+        "log": base.with_suffix(".log"),
     }
 
 
@@ -133,7 +134,12 @@ def ensure_user_composition_proxy(user_id, connectors, fingerprint):
         raise CompositionProxyError("No servers are selected for this composition")
 
     paths = _paths(user_id)
-    config = json.dumps({"servers": connectors}, sort_keys=True)
+    # The child gets no MCPRACK_* variable (user_proxy._child_environment), so
+    # its settings travel in its config file.
+    config = json.dumps(
+        {"servers": connectors, "backend_timeout": configured_backend_timeout()},
+        sort_keys=True,
+    )
     fingerprint = str(fingerprint)
     with _serialized(user_id):
         pid = _read_pid(paths["pid"])
@@ -161,22 +167,30 @@ def ensure_user_composition_proxy(user_id, connectors, fingerprint):
         _write_private(paths["port"], str(port))
 
         try:
-            proc = subprocess.Popen(
-                [
-                    sys.executable,
-                    "-m",
-                    "mcprack.composition_proxy",
-                    "--config",
-                    str(paths["config"]),
-                    "--port",
-                    str(port),
-                ],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                env=user_proxy._child_environment(),
-                start_new_session=True,
-            )
+            # One log per start: why a backend was left out of the answer is
+            # only ever written by this process. Private: an error text can
+            # quote a relay URL, and those carry the user's path token.
+            log_fd = os.open(paths["log"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                os.fchmod(log_fd, 0o600)
+                proc = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-m",
+                        "mcprack.composition_proxy",
+                        "--config",
+                        str(paths["config"]),
+                        "--port",
+                        str(port),
+                    ],
+                    stdin=subprocess.DEVNULL,
+                    stdout=log_fd,
+                    stderr=log_fd,
+                    env=user_proxy._child_environment(),
+                    start_new_session=True,
+                )
+            finally:
+                os.close(log_fd)
         except OSError as exc:
             _clear(paths)
             raise CompositionProxyError(f"Could not launch the composition process: {exc.strerror or exc}") from exc
@@ -192,7 +206,8 @@ def ensure_user_composition_proxy(user_id, connectors, fingerprint):
             user_proxy._stop_pid(proc.pid)
             _clear(paths)
             raise CompositionProxyError(
-                f"The composition process failed its MCP initialization ({report.get('kind', 'exited early')})"
+                f"The composition process failed its MCP initialization ({report.get('kind', 'exited early')}); "
+                f"see {paths['log']}"
             )
 
         _write_private(paths["healthy_at"], str(time.time()))
@@ -277,7 +292,32 @@ def cleanup_idle_compositions(max_idle_seconds=IDLE_TIMEOUT):
 # holds up tools/list of the whole aggregate until the client's own timeout, and
 # the client sees no tools at all. With it the answer lists every backend that
 # did respond and only the silent one is missing.
-BACKEND_TIMEOUT = float(os.environ.get("MCPRACK_COMPOSITION_BACKEND_TIMEOUT", "10"))
+# Above a cold start: the first request to a stdio backend spawns it, and its
+# relay allows MCP_PROXY_HANDSHAKE_TIMEOUT (15s) for the handshake plus the
+# spawn itself (MCP_PROXY_LOCK_WAIT_TIMEOUT, 22s, is the same bound). 10s left
+# every cold backend out of the first answer.
+BACKEND_TIMEOUT = 25.0
+
+
+def configured_backend_timeout():
+    """MCPRACK_COMPOSITION_BACKEND_TIMEOUT of the mcprack service (app config,
+    else its environment), read in the parent and handed to the child in its
+    config file."""
+    raw = None
+    try:
+        from flask import current_app, has_app_context
+
+        if has_app_context():
+            raw = current_app.config.get("MCPRACK_COMPOSITION_BACKEND_TIMEOUT")
+    except Exception:  # pragma: no cover
+        pass
+    if raw in (None, ""):
+        raw = os.environ.get("MCPRACK_COMPOSITION_BACKEND_TIMEOUT", "")
+    try:
+        seconds = float(raw)
+    except (TypeError, ValueError):
+        return BACKEND_TIMEOUT
+    return seconds if seconds > 0 else BACKEND_TIMEOUT
 
 
 def _bounded_proxy(url, timeout=None):
@@ -292,7 +332,8 @@ def build_composition_server(config, proxy_factory=None):
     from fastmcp import FastMCP
 
     if proxy_factory is None:
-        proxy_factory = _bounded_proxy
+        timeout = config.get("backend_timeout") or BACKEND_TIMEOUT
+        proxy_factory = lambda url: _bounded_proxy(url, timeout=timeout)  # noqa: E731
 
     server = FastMCP("mcprack-composition")
     for entry in config["servers"]:

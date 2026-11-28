@@ -1514,6 +1514,18 @@ def get_permission_map(user):
     return {row.server_id: bool(row.is_allowed) for row in rows}
 
 
+def get_effective_permission_map(user, servers):
+    """Whether `user` may use each of `servers` right now, as {server_id:
+    bool} - the same answer the catalog, the relay and the aggregate give
+    (catalog._allowed_enabled_server_ids), including the servers without an
+    explicit ACL row. That is the state to show and to start from when
+    changing one entry: get_permission_map() alone knows only the explicit
+    rows, and treating a missing row as "allowed" grants every server under
+    STRICT_SERVER_PERMISSIONS the moment the ACL is written back."""
+    allowed = catalog._allowed_enabled_server_ids(user.id)
+    return {server.id: server.id in allowed for server in servers}
+
+
 def set_user_server_permissions(user, available_servers, permission_overrides):
     """Replace user's explicit per-server ACL for available_servers.
     permission_overrides maps server_id -> is_allowed (bool); servers not
@@ -1555,7 +1567,7 @@ def apply_template_to_user(user, template):
 def user_edit(user_id):
     user = db.get_or_404(User, user_id)
     available_servers = McpServer.query.filter_by(enabled=True).order_by(McpServer.name).all()
-    permission_map = get_permission_map(user)
+    permission_map = get_effective_permission_map(user, available_servers)
 
     if request.method == "POST":
         new_password = request.form.get("password", "")

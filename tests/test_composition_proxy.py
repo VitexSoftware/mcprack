@@ -84,3 +84,65 @@ def test_a_backend_that_never_answers_does_not_hide_the_others():
 
 def test_default_backend_timeout_is_bounded():
     assert 0 < composition_proxy.BACKEND_TIMEOUT <= 60
+
+
+def test_the_backend_timeout_comes_from_the_service_configuration(app):
+    app.config["MCPRACK_COMPOSITION_BACKEND_TIMEOUT"] = "42"
+    assert composition_proxy.configured_backend_timeout() == 42.0
+    app.config["MCPRACK_COMPOSITION_BACKEND_TIMEOUT"] = "nonsense"
+    assert composition_proxy.configured_backend_timeout() == composition_proxy.BACKEND_TIMEOUT
+
+
+def test_the_child_gets_its_timeout_in_the_config_and_writes_a_log(app, monkeypatch):
+    """The child sees no MCPRACK_* variable, so the timeout has to be in its
+    config file; and what it writes must land in a private log, not /dev/null."""
+    import json
+    import stat
+    import subprocess
+
+    import pytest
+
+    from mcprack import user_proxy
+
+    app.config["MCPRACK_COMPOSITION_BACKEND_TIMEOUT"] = "33"
+    seen = {}
+
+    class Exited:
+        pid = 999999
+
+        def poll(self):
+            return 1
+
+    def fake_popen(argv, **kwargs):
+        seen.update(kwargs)
+        with open(argv[argv.index("--config") + 1], encoding="utf-8") as handle:
+            seen["config"] = json.load(handle)
+        return Exited()
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(user_proxy, "_stop_pid", lambda pid: None)
+
+    with pytest.raises(composition_proxy.CompositionProxyError) as failure:
+        composition_proxy.ensure_user_composition_proxy(
+            7, [{"namespace": "a_1", "url": "http://127.0.0.1:9/mcp"}], "fp"
+        )
+
+    paths = composition_proxy._paths(7)
+    assert seen["stdout"] not in (subprocess.DEVNULL, None)
+    assert seen["stderr"] == seen["stdout"]
+    assert paths["log"].exists()
+    assert stat.S_IMODE(paths["log"].stat().st_mode) == 0o600
+    assert str(paths["log"]) in str(failure.value)
+    assert seen["config"]["backend_timeout"] == 33.0
+
+
+def test_build_uses_the_timeout_from_the_config(monkeypatch):
+    used = []
+    monkeypatch.setattr(
+        composition_proxy, "_bounded_proxy",
+        lambda url, timeout=None: used.append(timeout) or FastMCP("x"),
+    )
+    composition_proxy.build_composition_server(
+        {"servers": [{"namespace": "a_1", "url": "http://x/mcp"}], "backend_timeout": 25}
+    )
+    assert used == [25]

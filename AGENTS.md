@@ -47,16 +47,21 @@ not in the composition. Consequences:
 - the mcprack host must be able to reach its own `PUBLIC_BASE_URL`;
 - the process is restarted when `_composition_fingerprint` changes (server
   set, token version, signing keys);
-- a backend that does not answer within `BACKEND_TIMEOUT` (10s) is left out
-  of that response, so one hung server cannot stall `tools/list`;
-- no usable server → `403`, not an empty list;
-- its stdout/stderr go to `DEVNULL` — there is no log to read.
+- a backend that does not answer within `MCPRACK_COMPOSITION_BACKEND_TIMEOUT`
+  (default 25s - above a cold start, measured at 19s) is left out of that
+  response, so one hung server cannot stall `tools/list`. The relay in front
+  of the aggregate waits that long + 5s; every other relay keeps the fixed
+  `_PROXY_REQUEST_TIMEOUT` (10s);
+- no usable server → `403`, not an empty list (all backends failing still
+  answers `200` with fewer or no tools — the reason is only in the log);
+- its stdout/stderr go to `compositions/u<user>-composition.log` (0600,
+  truncated at each start; it can quote relay URLs with path tokens).
 
-`MCPRACK_COMPOSITION_BACKEND_TIMEOUT` is read inside that child process, but
-`user_proxy._child_environment()` strips every `MCPRACK_*` name (and
-`MCP_CHILD_ENV_ALLOW` cannot re-admit it), so setting it in
-`/etc/mcprack/env` has **no effect today**. Do not document it as a tunable
-until the value is passed to the child explicitly.
+The child gets no `MCPRACK_*` variable (`user_proxy._child_environment()`
+strips them and `MCP_CHILD_ENV_ALLOW` cannot re-admit them), so its settings
+travel in its config file: the parent reads
+`MCPRACK_COMPOSITION_BACKEND_TIMEOUT` (`configured_backend_timeout()`) and
+writes it as `backend_timeout`. Add any new composition setting the same way.
 
 `debian/control` carries `Breaks: python3-httpx2 (<< 2.10.0)`: with
 `python3-mcp` 2.3 the composition's streamable-HTTP client needs

@@ -1021,10 +1021,15 @@ with a Bearer credential when [Optional MCP OAuth](#optional-mcp-oauth) is
 on). Behind it mcprack runs a per-user FastMCP composition that mounts each
 subscribed, enabled and permitted server under its own namespace, so the
 client sees all their tools, resources and prompts through a single
-connection; a backend that does not answer within 10 seconds is left out of
-that response instead of holding up the others. A change of subscriptions
-shows up on the same URL the next time the client connects — nothing to
-download again.
+connection; a backend that does not answer within 25 seconds — long enough
+for a cold start, which takes 15–20 s for a typical stdio server
+(`MCPRACK_COMPOSITION_BACKEND_TIMEOUT` in `/etc/mcprack/env`) — is left out of
+that response instead of holding up the others. Why it was left out is in
+that user's log, `user-proxies/compositions/u<user>-composition.log` in the
+proxy state directory (`/run/mcprack/` under the packaged systemd unit, else
+`/var/lib/mcprack/`).
+A change of subscriptions shows up on the same URL the next time the client
+connects — nothing to download again.
 
 One URL per server is still available (`/proxy/mcp/<token>/<server_id>`, or
 `/proxy/mcp/<server_id>` with a Bearer credential): add `?mode=servers` to
@@ -1142,7 +1147,8 @@ Separately from the two cold-spawn timeouts above, each
 *already-established* request forwarded to a
 running proxy instance has a fixed 10s ceiling (`_PROXY_REQUEST_TIMEOUT` in
 `mcprack/catalog.py`), so one slow backend can't tie up a gunicorn worker.
-It is not currently configurable, which is worth knowing when a backend does
+(The relay in front of the aggregate waits the aggregate's backend timeout
+plus 5 seconds instead.) It is not currently configurable, which is worth knowing when a backend does
 genuinely slow work per call (a large IMAP mailbox scan, say): the client
 sees `Upstream MCP server did not respond within 10s` even though the
 backend would have answered, which can mask the backend's own error.
@@ -1252,11 +1258,9 @@ and every config uses when OAuth is enabled) pass `--bearer`: the probe then
 sends `Authorization: Bearer` with an API token (scope `proxy:access`) read
 from the `MCPRACK_TOKEN` environment variable.
 
-The path token of a per-server URL (`/proxy/mcp/<token>/<id>`) is redacted
-from all output, so those probe results can be pasted into a bug report
-as-is. **The token of an aggregate URL (`/proxy/mcp/aggregate/<token>`) is
-not redacted yet** — remove it by hand before sharing the output, or probe
-the tokenless URL with `--bearer` instead. Exit status is `0` only when every
+The path token (`/proxy/mcp/aggregate/<token>`, `/proxy/mcp/<token>/<id>`)
+is redacted from all output, so probe results can be pasted into a bug
+report as-is. Exit status is `0` only when every
 step succeeded, so it also works as a smoke test from monitoring or CI. It's
 stdlib-only, so it runs on any mcprack host with nothing extra installed.
 The default per-request timeout is 120s — deliberately well above
@@ -1399,30 +1403,28 @@ the catalog on `apt install`.
 - [AbraFlexi](https://github.com/VitexSoftware/mcp-server-abraflexi) — AbraFlexi accounting: invoices, contacts, bank, price list (`mcp-server-abraflexi` + companion)
 - [Blender](https://github.com/Vitexus/mcp-server-blender) — drive Blender scenes and assets (`mcp-server-blender`)
 - [CC Token Saver](https://github.com/Vitexus/mcp-server-cc-token-saver) — offload small tasks to a local LLM to save tokens (`mcp-server-cc-token-saver` + companion)
+- [CNB Cache](https://github.com/Spoje-NET/mcp-server-cnb-cache) — Czech National Bank exchange rates, conversions and history from a [cnb-cache](https://github.com/Spoje-NET/CNB-Cache) instance (`mcp-server-cnb-cache` + companion; Python; read-only)
 - [Datovka (Czech ISDS Data Box)](https://github.com/VitexSoftware/mcp-server-datovka) — read and send Czech ISDS data box messages (+ companion)
+- [Email](https://github.com/Vitexus/mcp-server-email) — read, search and send email over IMAP/SMTP (`mcp-server-email` + companion)
+- [Filesystem](https://github.com/VitexSoftware/mcp-server-filesystem) — sandboxed local file access (+ companion)
+- [Google Workspace](https://github.com/VitexSoftware/mcp-server-googleoffice) — Gmail, Drive, Calendar, Docs and Sheets (`mcp-server-googleoffice` + companion; fork of taylorwilsdon/google_workspace_mcp)
+- [Grafana](https://github.com/Vitexus/mcp-server-grafana) — Grafana dashboards, Prometheus/Loki queries, alert rules, incidents and annotations (`mcp-server-grafana` + companion; Go, fork of grafana/mcp-grafana; read-only by default via companion)
+- [Graphiti](https://github.com/Vitexus/mcp-server-graphiti) — temporal knowledge-graph memory and hybrid search (`mcp-server-graphiti` + companion; read-only by default)
+- [Graylog](https://github.com/VitexSoftware/mcp-server-graylog) — search Graylog logs and streams (`mcp-server-graylog` + companion)
+- [GroupOffice](https://github.com/VitexSoftware/mcp-server-groupoffice) — GroupOffice groupware: contacts, calendars, tasks, notes, projects and files (`mcp-server-groupoffice` + companion; read-only by default)
 - [InvokeAI](https://github.com/Vitexus/mcp-server-invokeai) — image generation via InvokeAI (`mcp-server-invokeai` + companion)
 - [IPEX](https://github.com/Spoje-NET/mcp-server-ipex) — IPEX B2B VoIP/mobile API: customers, numbers, calls, invoices (`mcp-server-ipex` + companion; read-only by default)
 - [ISPConfig](https://github.com/Spoje-NET/mcp-server-ispconfig) — ISPConfig 3 hosting: DNS, mail, websites, databases, clients, migration between instances (`mcp-server-ispconfig` + companion; Node.js, fork of DayZAnder/ispconfig-mcp; read-only by default via companion)
-- [Pohoda](https://github.com/VitexSoftware/mcp-server-pohoda) — Stormware Pohoda accounting via mServer XML API: invoices, orders, stock, contacts (`mcp-server-pohoda` + companion; PHP, fork of dg/pohoda-mcp; read-only by default)
-- [CNB Cache](https://github.com/Spoje-NET/mcp-server-cnb-cache) — Czech National Bank exchange rates, conversions and history from a [cnb-cache](https://github.com/Spoje-NET/CNB-Cache) instance (`mcp-server-cnb-cache` + companion; Python; read-only)
-- [Ollama](https://github.com/Vitexus/mcp-ollama-python) — local Ollama models as tools: list/show/ps, chat, generate, embeddings, pull/delete, opt-in code execution (`mcp-server-ollama` + companion; Python, fork of pblagoje/mcp-ollama-python; read-only by default via companion)
-- [Grafana](https://github.com/Vitexus/mcp-server-grafana) — Grafana dashboards, Prometheus/Loki queries, alert rules, incidents and annotations (`mcp-server-grafana` + companion; Go, fork of grafana/mcp-grafana; read-only by default via companion)
-- [Email](https://github.com/Vitexus/mcp-server-email) — read, search and send email over IMAP/SMTP (`mcp-server-email` + companion)
-- [Facebook Page](https://github.com/Vitexus/mcp-server-facebook) — manage Facebook Page posts and comments (`mcp-server-facebook` + companion; fork of HagaiHen/facebook-mcp-server)
-- [Filesystem](https://github.com/VitexSoftware/mcp-server-filesystem) — sandboxed local file access (+ companion)
-- [Google Workspace](https://github.com/VitexSoftware/mcp-server-googleoffice) — Gmail, Drive, Calendar, Docs and Sheets (`mcp-server-googleoffice` + companion; fork of taylorwilsdon/google_workspace_mcp)
-- [Graylog](https://github.com/VitexSoftware/mcp-server-graylog) — search Graylog logs and streams (`mcp-server-graylog` + companion)
-- [Graphiti](https://github.com/Vitexus/mcp-server-graphiti) — temporal knowledge-graph memory and hybrid search (`mcp-server-graphiti` + companion; read-only by default)
 - [LibreNMS](https://github.com/VitexSoftware/mcp-server-librenms) — network monitoring: devices, ports, alerts (`mcp-server-librenms` + companion; fork of mhajder/librenms-mcp)
-- [LinkedIn](https://github.com/Vitexus/mcp-server-linkedin) — LinkedIn profile and post access (`mcp-server-linkedin` + companion)
 - [Magento 2](https://github.com/Vitexus/mcp-server-magento) — Magento 2 store catalog and orders (`mcp-server-magento` + companion)
 - [Mastodon](https://github.com/VitexSoftware/mcp-server-mastodon) — read and post on Mastodon (+ companion)
 - [Microsoft 365](https://github.com/Spoje-NET/mcp-server-ms-365) — Outlook, Calendar, OneDrive and Teams via Microsoft Graph (`mcp-server-ms-365` + companion; upstream Softeria)
 - [MultiFlexi](https://github.com/VitexSoftware/mcp-server-multiflexi) — manage MultiFlexi jobs, apps and run templates (+ companion)
 - [NetBox](https://github.com/Spoje-NET/netbox-mcp-server) — query NetBox DCIM/IPAM inventory (`mcp-server-netbox` + companion; GitHub repo name unchanged)
-- [Nextcloud](https://github.com/Vitexus/mcp-server-nextcloud) — Nextcloud files, notes, calendar, contacts and Deck (`mcp-server-nextcloud` + companion)
+- [Ollama](https://github.com/Vitexus/mcp-ollama-python) — local Ollama models as tools: list/show/ps, chat, generate, embeddings, pull/delete, opt-in code execution (`mcp-server-ollama` + companion; Python, fork of pblagoje/mcp-ollama-python; read-only by default via companion)
 - [Patreon](https://github.com/Vitexus/mcp-server-patreon) — Patreon campaigns, patrons and posts (`mcp-server-patreon` + companion; upstream kyurish)
 - [Phone / ADB](https://github.com/Vitexus/mcp-server-adb) — control an Android phone over ADB (`mcp-server-adb` + companion)
+- [Pohoda](https://github.com/VitexSoftware/mcp-server-pohoda) — Stormware Pohoda accounting via mServer XML API: invoices, orders, stock, contacts (`mcp-server-pohoda` + companion; PHP, fork of dg/pohoda-mcp; read-only by default)
 - [Raynet CRM](https://github.com/Vitexus/mcp-server-raynet) — Raynet CRM companies, contacts and deals (`mcp-server-raynet` + companion)
 - [Redmine](https://github.com/Vitexus/mcp-server-redmine) — Redmine issues, projects and time entries (+ companion)
 - [Relate](https://github.com/Vitexus/relate) — embedded Cypher property graph database, read-only by default (`mcp-server-relate` + companion; fork of relatedb/relate)
@@ -1430,9 +1432,15 @@ the catalog on `apt install`.
 - [Semaphore UI](https://github.com/VitexSoftware/mcp-server-semaphore) — Semaphore Ansible projects, templates and tasks (+ companion)
 - [Snipe-IT](https://github.com/Spoje-NET/mcp-server-snipeit) — Snipe-IT asset management (`mcp-server-snipeit` + companion; fork of jameshgordy/snipeit-mcp, MIT)
 - [Subreg.cz](https://github.com/VitexSoftware/mcp-server-subreg) — Subreg domain and DNS management (+ companion)
-- [Twitter / X](https://github.com/Vitexus/mcp-server-twitter) — post and read on Twitter / X (`mcp-server-twitter` + companion; fork of rafaljanicki/x-twitter-mcp-server)
 - [UniFi Network](https://github.com/Spoje-NET/mcp-server-unifi) — UniFi Network controller: devices, clients, WLANs, switch ports, firewall, vouchers, statistics; UniFi OS and classic Network Application (`mcp-server-unifi` + companion; Python, fork of sirkirby/unifi-mcp; read-only by default via companion)
 - [Vaultwarden/Bitwarden](https://github.com/Vitexus/mcp-server-warden) — Vaultwarden/Bitwarden vault access (`mcp-server-warden` + companion)
 - [WakaTime](https://github.com/Vitexus/mcp-server-wakatime) — WakaTime coding activity stats (`mcp-server-wakatime` + companion)
 - [Wazuh](https://github.com/VitexSoftware/mcp-server-wazuh) — Wazuh agents, alerts and vulnerabilities (`mcp-server-wazuh` + companion)
 - [Zabbix](https://github.com/Vitexus/mcp-server-zabbix) — Zabbix hosts, triggers and problems (+ companion)
+
+Projects not in the APT repository yet (so not in `Suggests:` either):
+
+- [Facebook Page](https://github.com/Vitexus/mcp-server-facebook) — manage Facebook Page posts and comments (`mcp-server-facebook` + companion; fork of HagaiHen/facebook-mcp-server)
+- [LinkedIn](https://github.com/Vitexus/mcp-server-linkedin) — LinkedIn profile and post access (`mcp-server-linkedin` + companion)
+- [Nextcloud](https://github.com/Vitexus/mcp-server-nextcloud) — Nextcloud files, notes, calendar, contacts and Deck (`mcp-server-nextcloud` + companion)
+- [Twitter / X](https://github.com/Vitexus/mcp-server-twitter) — post and read on Twitter / X (`mcp-server-twitter` + companion; fork of rafaljanicki/x-twitter-mcp-server)

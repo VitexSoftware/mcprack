@@ -293,15 +293,24 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
                 current_span.set_attribute("mcp.result", "error")
             return _jsonrpc_error_response(
                 _jsonrpc_request_id(body),
-                f"Upstream MCP server did not respond within {_PROXY_REQUEST_TIMEOUT}s: {exc}",
+                f"Upstream MCP server did not respond within {_seconds(conn)}: {exc}",
             )
         finally:
             if not streaming:
                 conn.close()
 
 
-def _forward_to_user_proxy(port, server_name=None):
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=_PROXY_REQUEST_TIMEOUT)
+def _seconds(conn):
+    timeout = getattr(conn, "timeout", None)
+    if not isinstance(timeout, (int, float)):
+        timeout = _PROXY_REQUEST_TIMEOUT
+    return f"{timeout:g}s"
+
+
+def _forward_to_user_proxy(port, server_name=None, timeout=None):
+    conn = http.client.HTTPConnection(
+        "127.0.0.1", port, timeout=timeout or _PROXY_REQUEST_TIMEOUT
+    )
     return _relay_request(conn, "/mcp", server_name=server_name, transport="stdio")
 
 
@@ -852,13 +861,17 @@ def _serve_user_composition(user):
             _composition_fingerprint(user, servers),
         )
     except composition_proxy.CompositionProxyError as exc:
-        logger.error("Composition proxy failed for user %s", user.id)
+        logger.error("Composition proxy failed for user %s: %s", user.id, exc)
         return _jsonrpc_error_response(_jsonrpc_request_id(request.get_data()), exc.public_message)
 
+    # The aggregate waits up to its backend timeout for a slow backend (a cold
+    # start) before it answers without it; give it that long, and a little
+    # more, instead of cutting it off at the relay's default.
+    timeout = composition_proxy.configured_backend_timeout() + 5
     if request.method == "GET":
-        return _forward_to_user_proxy(port, server_name="aggregate")
+        return _forward_to_user_proxy(port, server_name="aggregate", timeout=timeout)
     with composition_proxy.relay_guard(user.id):
-        return _forward_to_user_proxy(port, server_name="aggregate")
+        return _forward_to_user_proxy(port, server_name="aggregate", timeout=timeout)
 
 
 @bp.route("/proxy/mcp/aggregate/<token>", methods=["GET", "POST", "DELETE", "OPTIONS"])

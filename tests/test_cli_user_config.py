@@ -372,3 +372,40 @@ def test_user_override_reset_clears_non_secret_values_as_well(app):
         assert result.exit_code == 0, result.output
 
         assert UserServerOverride.query.filter_by(user_id=user.id, server_id=server.id).first() is None
+
+
+def test_allowing_one_server_does_not_grant_the_others_under_strict_permissions(app):
+    """STRICT_SERVER_PERMISSIONS: a user without ACL rows may use nothing.
+    Allowing one server must allow that one only - the rows written for the
+    rest have to keep them denied, not default them to allowed."""
+    app.config["STRICT_SERVER_PERMISSIONS"] = True
+    with app.app_context():
+        user = _make_user("alice")
+        _make_server("jenkins")
+        _make_server("grafana")
+        runner = app.test_cli_runner()
+
+        listed = runner.invoke(args=["user", "server", "list", "alice"]).output
+        assert "jenkins\tdeny" in listed and "grafana\tdeny" in listed
+
+        result = runner.invoke(args=["user", "server", "allow", "alice", "grafana"])
+        assert result.exit_code == 0, result.output
+
+        listed = runner.invoke(args=["user", "server", "list", "alice"]).output
+        assert "grafana\tallow" in listed and "jenkins\tdeny" in listed
+        from mcprack import catalog
+
+        allowed = catalog._allowed_enabled_server_ids(user.id)
+        assert {s.name for s in McpServer.query.filter(McpServer.id.in_(allowed))} == {"grafana"}
+
+
+def test_an_administrator_is_listed_with_the_access_they_have(app):
+    app.config["STRICT_SERVER_PERMISSIONS"] = True
+    with app.app_context():
+        user = _make_user("root")
+        user.is_admin = True
+        db.session.commit()
+        _make_server("jenkins")
+
+        listed = app.test_cli_runner().invoke(args=["user", "server", "list", "root"]).output
+        assert "jenkins\tallow" in listed

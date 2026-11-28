@@ -19,11 +19,11 @@ Exit status is 0 only when every step succeeded, so this is safe to use
 from monitoring or a smoke test. Deliberately stdlib-only: it has to run
 on a plain mcprack host with no extra packages installed.
 
-Default proxy URLs embed a signed access token in their path; that segment
-is redacted in all output so probe results can be pasted into a bug report.
-With OAUTH_ENABLED the downloaded config is tokenless (/proxy/mcp/<id>) and
-expects Authorization: Bearer — this probe does not send a Bearer header,
-so use a path-token URL (still valid) when diagnosing those installs.
+Default proxy URLs embed a signed access token in their path
+(/proxy/mcp/aggregate/<token>, /proxy/mcp/<token>/<id>); that segment is
+redacted in all output so probe results can be pasted into a bug report.
+A tokenless URL (/proxy/mcp/aggregate, /proxy/mcp/<id> - every config when
+OAuth is on, and the Claude Code format always) needs --bearer.
 """
 
 import argparse
@@ -35,9 +35,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-# Matches the token segment of /proxy/mcp/<token>/<server_id> so it can be
-# masked before anything is printed.
-_TOKEN_RE = re.compile(r"(/proxy/mcp/)[^/]+(/\d+)")
+# Matches the token segment of /proxy/mcp/<token>/<server_id> and of
+# /proxy/mcp/aggregate/<token> so it can be masked before anything is printed.
+# The tokenless /proxy/mcp/aggregate and /proxy/mcp/<server_id> stay as they are.
+_TOKEN_RE = re.compile(r"(/proxy/mcp/)(?!aggregate/)[^/?#]+(/\d+)")
+_AGGREGATE_TOKEN_RE = re.compile(r"(/proxy/mcp/aggregate/)[^/?#]+")
 
 PROTOCOL_VERSION = "2025-06-18"
 CLIENT_NAME = "mcprack-mcp-probe"
@@ -52,8 +54,9 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def redact(url):
-    return _TOKEN_RE.sub(r"\1<token>\2", url)
+def redact(text):
+    text = _AGGREGATE_TOKEN_RE.sub(r"\1<token>", text)
+    return _TOKEN_RE.sub(r"\1<token>\2", text)
 
 
 def post(url, payload, timeout, session=None, bearer=None):
@@ -104,9 +107,10 @@ def post(url, payload, timeout, session=None, bearer=None):
 
 
 def fail(message, detail=None):
-    print(f"FAIL {message}")
+    # an error text can quote the URL (a redirect target, a connection error)
+    print(f"FAIL {redact(message)}")
     if detail:
-        print(detail.strip()[:2000])
+        print(redact(detail.strip()[:2000]))
     return 1
 
 
@@ -133,9 +137,10 @@ def main():
 
 URL is a per-user proxy URL from a downloaded client config
 (/view/claude, /view/copilot), e.g.
-https://mcprack.example.com/proxy/mcp/<token>/7 - the path token is
-redacted from all output. For the tokenless URL (/proxy/mcp/<id>, the one a
-Claude Code .mcp.json uses) pass --bearer: the API token (scope proxy:access)
+https://mcprack.example.com/proxy/mcp/aggregate/<token> - the path token is
+redacted from all output. For a tokenless URL (/proxy/mcp/aggregate or
+/proxy/mcp/<id>: a Claude Code .mcp.json, and every config when OAuth is on)
+pass --bearer: the API token (scope proxy:access)
 is read from the MCPRACK_TOKEN environment variable - never from the command
 line, where `ps` would show it. Exit status is 0 only if every step succeeded.
 """,

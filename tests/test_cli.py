@@ -239,6 +239,23 @@ def test_secret_set_list_unset(app):
         assert secret_store.load_server_secrets(server) == {}
 
 
+def test_secret_set_refuses_an_undeclared_key(app):
+    """Only declared secret keys are read back when the server starts; a value
+    stored under any other name would sit in the store unused - and could not
+    be listed or unset either."""
+    with app.app_context(), patch("mcprack.secret_store.is_vaultwarden_configured", return_value=False):
+        _make_server("jenkins", env_var_names=["API_TOKEN"])
+        runner = app.test_cli_runner()
+
+        result = runner.invoke(args=["secret", "set", "jenkins", "OTHER_TOKEN", "--value", "x"])
+
+        assert result.exit_code != 0
+        assert "not a declared secret" in result.output
+        assert "--add-secret-key OTHER_TOKEN" in result.output
+        server = McpServer.query.filter_by(name="jenkins").first()
+        assert secret_store.load_server_secrets(server) == {}
+
+
 def test_secret_unset_unknown_key_fails(app):
     with app.app_context(), patch("mcprack.secret_store.is_vaultwarden_configured", return_value=False):
         _make_server("jenkins", env_var_names=["API_TOKEN"])

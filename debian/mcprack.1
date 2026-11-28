@@ -131,7 +131,10 @@ has a value set.
 Set or overwrite one credential value for a server. Prompts for a hidden
 value if
 .B --value
-is omitted.
+is omitted. The key must be one of the server's declared secret keys
+(add it with
+.BR "server edit --add-secret-key" );
+any other name is refused, because its value would never reach the server.
 .TP
 .BI "secret unset " "SERVER_NAME KEY"
 Remove one credential value from a server.

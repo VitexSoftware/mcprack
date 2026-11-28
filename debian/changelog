@@ -16,6 +16,17 @@ mcprack (1.9.0-1) UNRELEASED; urgency=medium
     registered as the catalog server mcprack-management: permitted and
     subscribed to like any other server and reached through the aggregate
     endpoint, no longer a separate entry in client configurations.
+  * Fix `user server allow/deny` and the user edit form granting every server
+    under STRICT_SERVER_PERMISSIONS: they start from the effective access now,
+    and `user server list` shows it.
+  * The aggregate waits 25s for a backend (MCPRACK_COMPOSITION_BACKEND_TIMEOUT,
+    now actually passed to it) so a cold start is not left out, logs to
+    compositions/u<user>-composition.log instead of /dev/null.
+  * `secret set` refuses a key the server does not declare as secret.
+  * mcprack-mcp-probe redacts the token of aggregate URLs too.
+  * Suggests: add the MCP servers packaged since (CNB Cache, Grafana, Graphiti,
+    GroupOffice, InvokeAI, IPEX, ISPConfig, Magento, Ollama, Patreon, Pohoda,
+    Snipe-IT, UniFi); drop LinkedIn and Nextcloud, not in the repository.
 
  -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 12 Nov 2026 15:33:24 +0100
 

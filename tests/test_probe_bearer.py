@@ -153,3 +153,39 @@ def test_https_to_a_remote_host_passes_the_scheme_check():
 
     assert result.returncode == 1
     assert "refusing" not in result.stdout
+
+
+def _load_probe_module():
+    import importlib.machinery
+    import importlib.util
+
+    loader = importlib.machinery.SourceFileLoader("mcprack_mcp_probe", PROBE)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    "url, shown",
+    [
+        ("https://h/proxy/mcp/eyJ1IjoxfQ.sig.x/7", "https://h/proxy/mcp/<token>/7"),
+        ("https://h/proxy/mcp/aggregate/eyJ1IjoxfQ.sig.x", "https://h/proxy/mcp/aggregate/<token>"),
+        ("https://h/proxy/mcp/aggregate/eyJ1IjoxfQ.sig.x?x=1", "https://h/proxy/mcp/aggregate/<token>?x=1"),
+        ("https://h/proxy/mcp/aggregate", "https://h/proxy/mcp/aggregate"),
+        ("https://h/proxy/mcp/7", "https://h/proxy/mcp/7"),
+    ],
+)
+def test_path_tokens_are_redacted_in_every_url_form(url, shown):
+    assert _load_probe_module().redact(url) == shown
+
+
+def test_the_aggregate_token_never_reaches_the_output():
+    token = "eyJ1IjoxLCJ2IjozfQ.aBcDeF.do-not-print"
+    result = subprocess.run(
+        [sys.executable, PROBE, "--timeout", "2", f"http://127.0.0.1:9/proxy/mcp/aggregate/{token}"],
+        capture_output=True, text=True, env={**os.environ, "MCPRACK_TOKEN": ""},
+    )
+    assert result.returncode != 0
+    assert token not in result.stdout + result.stderr
+    assert "/proxy/mcp/aggregate/<token>" in result.stdout

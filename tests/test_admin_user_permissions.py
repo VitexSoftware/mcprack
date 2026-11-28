@@ -79,3 +79,28 @@ def test_user_edit_persists_explicit_server_permissions(app, client):
         }
     assert rows[allowed_id] is True
     assert rows[denied_id] is False
+
+
+def test_user_edit_preselects_the_access_the_user_actually_has(app, client):
+    """STRICT_SERVER_PERMISSIONS: a user without ACL rows may use nothing, so
+    the form must show "Deny" - a preselected "Allow" would grant every server
+    the next time the form is saved for any other reason."""
+    import re
+
+    app.config["STRICT_SERVER_PERMISSIONS"] = True
+    app.config["MFA_REQUIRED_FOR_ADMINS"] = False
+    user_id = _login_admin(client)
+    with app.app_context():
+        server = McpServer(
+            name="webdriver", label="Webdriver", transport="stdio",
+            command="/bin/true", enabled=True,
+        )
+        db.session.add(server)
+        db.session.commit()
+        server_id = server.id
+
+    body = client.get(f"/admin/users/{user_id}/edit").data.decode()
+    checked = re.findall(
+        rf'name="server_access_{server_id}" value="(allow|deny)"\s+checked', body
+    )
+    assert checked == ["deny"]

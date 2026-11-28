@@ -1617,3 +1617,36 @@ def test_proxy_error_to_the_client_is_length_bounded(app, client):
     payload = json.loads(resp.data.decode())
     assert len(payload["error"]["message"]) < 700
     assert "truncated" in payload["error"]["message"]
+
+
+def test_the_aggregate_relay_waits_longer_than_the_aggregate_waits_for_a_backend(app, client):
+    """A cold backend takes ~20s. The aggregate waits for it up to its backend
+    timeout; the relay in front must not give up first (it used the fixed 10s
+    of every relay, so the first request after a start answered with nothing)."""
+    from mcprack import catalog, composition_proxy
+    from mcprack.catalog import _make_composition_token
+
+    user_id = _login(client)
+    with app.app_context():
+        server = McpServer(name="cold", label="Cold", transport="stdio", command="/bin/true", enabled=True)
+        db.session.add(server)
+        db.session.commit()
+        db.session.add(UserServerPermission(user_id=user_id, server_id=server.id, is_allowed=True))
+        db.session.add(UserServerSelection(user_id=user_id, server_id=server.id))
+        db.session.commit()
+        token = _make_composition_token(user_id)
+    app.config["MCPRACK_COMPOSITION_BACKEND_TIMEOUT"] = "30"
+
+    with patch.object(composition_proxy, "ensure_user_composition_proxy", return_value=35123), \
+         patch("mcprack.catalog.http.client.HTTPConnection") as connection:
+        connection.return_value.request.side_effect = OSError("refused")
+        client.post(f"/proxy/mcp/aggregate/{token}", data='{"jsonrpc":"2.0","id":1,"method":"initialize"}')
+
+    assert connection.call_args.kwargs["timeout"] == 35.0
+    assert catalog._PROXY_REQUEST_TIMEOUT < 35.0
+
+
+def test_the_default_backend_timeout_covers_a_cold_start():
+    from mcprack import composition_proxy, user_proxy
+
+    assert composition_proxy.BACKEND_TIMEOUT > user_proxy.HANDSHAKE_TIMEOUT
