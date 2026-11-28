@@ -375,6 +375,9 @@ def create_app(config_object=Config):
         if not inspect(db.engine).has_table("alembic_version"):
             db.create_all()
             stamp()
+        from .management_mcp import ensure_catalog_server
+
+        ensure_catalog_server()
 
     from .version import get_version
 

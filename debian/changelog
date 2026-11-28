@@ -12,6 +12,10 @@ mcprack (1.9.0-1) UNRELEASED; urgency=medium
   * Add autocomplete hints to the login and password forms and show the account
     name on them, so password managers store a reset password for the right
     login.
+  * Add the management MCP server for AI agents. With OAUTH_ENABLED it is
+    registered as the catalog server mcprack-management: permitted and
+    subscribed to like any other server and reached through the aggregate
+    endpoint, no longer a separate entry in client configurations.
 
  -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 12 Nov 2026 15:33:24 +0100
 

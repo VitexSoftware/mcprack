@@ -15,6 +15,7 @@ from mcprack.models import (
     ApiToken,
     McpServer,
     User,
+    UserServerPermission,
     UserServerSelection,
 )
 
@@ -308,23 +309,212 @@ def test_config_download_omits_path_token_when_oauth_enabled(oauth_app, oauth_cl
     payload = json.loads(body)
     url = payload["mcpServers"]["mcprack"]["url"]
     assert url == "https://mcprack.test/proxy/mcp/aggregate"
-    assert payload["mcpServers"]["mcprack-management"]["url"] == (
-        "https://mcprack.test/mcp/management"
-    )
+    assert "mcprack-management" not in payload["mcpServers"]
 
 
-def test_oauth_config_allows_management_before_first_subscription(
+def test_oauth_registers_management_as_a_selectable_catalog_server(
     oauth_app, oauth_client
 ):
     with oauth_app.app_context():
-        _make_user()
+        user = _make_user()
+        server = McpServer.query.filter_by(name="mcprack-management").one()
+        assert server.allow_user_override is False
+        assert server.url.endswith("/mcp/management")
+        db.session.add(UserServerPermission(
+            user_id=user.id, server_id=server.id, is_allowed=True
+        ))
+        db.session.add(UserServerSelection(
+            user_id=user.id, server_id=server.id
+        ))
+        db.session.commit()
 
     _login(oauth_client)
     response = oauth_client.get("/api/v1/me/config/vscode")
 
     assert response.status_code == 200
     servers = response.get_json()["data"]["config"]["servers"]
-    assert list(servers) == ["mcprack-management"]
-    assert servers["mcprack-management"]["url"] == (
-        "https://mcprack.test/mcp/management"
+    assert list(servers) == ["mcprack"]
+    assert servers["mcprack"]["url"].endswith("/proxy/mcp/aggregate")
+
+
+def test_selected_management_server_is_served_through_per_user_relay(
+    oauth_app, oauth_client
+):
+    with oauth_app.app_context():
+        user = _make_user()
+        server = McpServer.query.filter_by(name="mcprack-management").one()
+        db.session.add_all(
+            [
+                UserServerPermission(
+                    user_id=user.id, server_id=server.id, is_allowed=True
+                ),
+                UserServerSelection(user_id=user.id, server_id=server.id),
+            ]
+        )
+        raw, token = ApiToken.generate(
+            "proxy", user.id, scopes=["proxy:access"]
+        )
+        db.session.add(token)
+        db.session.commit()
+        server_id = server.id
+
+    response = oauth_client.post(
+        f"/proxy/mcp/{server_id}",
+        headers={"Authorization": f"Bearer {raw}"},
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {},
+        },
     )
+
+    assert response.status_code == 200
+    assert response.get_json()["result"]["serverInfo"]["name"] == (
+        "mcprack-management"
+    )
+
+
+def _subscribe_to_management(app, admin=False):
+    """A user subscribed to the built-in management server and one more
+    permitted server. Returns what an MCP client needs to reach the relay."""
+    from mcprack import catalog
+
+    with app.app_context():
+        user = _make_user()
+        user.is_admin = admin
+        management = McpServer.query.filter_by(name="mcprack-management").one()
+        other = McpServer(
+            name="other", label="Other", transport="stdio",
+            command="/bin/true", enabled=True,
+        )
+        db.session.add(other)
+        db.session.flush()
+        db.session.add_all(
+            [
+                UserServerPermission(
+                    user_id=user.id, server_id=management.id, is_allowed=True
+                ),
+                UserServerSelection(user_id=user.id, server_id=management.id),
+                UserServerPermission(
+                    user_id=user.id, server_id=other.id, is_allowed=True
+                ),
+            ]
+        )
+        raw, token = ApiToken.generate("proxy", user.id, scopes=["proxy:access"])
+        db.session.add(token)
+        db.session.commit()
+        with app.test_request_context():
+            path_token = catalog._make_proxy_token(user, management.id)
+        return {
+            "user_id": user.id,
+            "other_id": other.id,
+            "path": (f"/proxy/mcp/{path_token}/{management.id}", {}),
+            "bearer": (
+                f"/proxy/mcp/{management.id}",
+                {"Authorization": f"Bearer {raw}"},
+            ),
+        }
+
+
+def _relay_rpc(app, target, method, params=None):
+    """One JSON-RPC request the way a real client sends it: its own request,
+    nothing left over from an earlier one (the fixture keeps an application
+    context open, so flask.g would otherwise leak between requests)."""
+    url, headers = target
+    with app.app_context():
+        response = app.test_client().post(
+            url,
+            headers=headers,
+            json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}},
+        )
+    assert response.status_code == 200
+    return response.get_json()
+
+
+@pytest.mark.parametrize("credential", ["path", "bearer"])
+def test_management_tools_can_be_called_through_the_relay(oauth_app, credential):
+    setup = _subscribe_to_management(oauth_app)
+    target = setup[credential]
+
+    profile = _relay_rpc(
+        oauth_app, target, "tools/call",
+        {"name": "mcprack_get_profile", "arguments": {}},
+    )["result"]
+    assert profile["isError"] is False, profile["content"]
+    assert profile["structuredContent"]["data"]["username"] == "alice"
+
+    subscribed = _relay_rpc(
+        oauth_app, target, "tools/call",
+        {"name": "mcprack_subscribe", "arguments": {"server_id": setup["other_id"]}},
+    )["result"]
+    assert subscribed["isError"] is False, subscribed["content"]
+    with oauth_app.app_context():
+        assert UserServerSelection.query.filter_by(
+            user_id=setup["user_id"], server_id=setup["other_id"]
+        ).count() == 1
+
+
+@pytest.mark.parametrize("credential", ["path", "bearer"])
+def test_management_relay_keeps_administrative_tools_for_administrators(
+    oauth_app, credential
+):
+    setup = _subscribe_to_management(oauth_app)
+    target = setup[credential]
+
+    names = [
+        tool["name"]
+        for tool in _relay_rpc(oauth_app, target, "tools/list")["result"]["tools"]
+    ]
+    assert "mcprack_get_profile" in names
+    assert not [name for name in names if "_admin_" in name]
+
+    refused = _relay_rpc(
+        oauth_app, target, "tools/call",
+        {"name": "mcprack_admin_list_users", "arguments": {}},
+    )
+    assert "error" in refused
+
+
+@pytest.mark.parametrize("credential", ["path", "bearer"])
+def test_administrator_can_call_administrative_tools_through_the_relay(
+    oauth_app, credential
+):
+    setup = _subscribe_to_management(oauth_app, admin=True)
+    target = setup[credential]
+
+    names = [
+        tool["name"]
+        for tool in _relay_rpc(oauth_app, target, "tools/list")["result"]["tools"]
+    ]
+    assert "mcprack_admin_list_users" in names
+
+    users = _relay_rpc(
+        oauth_app, target, "tools/call",
+        {"name": "mcprack_admin_list_users", "arguments": {}},
+    )["result"]
+    assert users["isError"] is False, users["content"]
+    assert [u["username"] for u in users["structuredContent"]["data"]] == ["alice"]
+
+
+def test_management_relay_withholds_administrative_tools_until_mfa_is_set_up(
+    oauth_app,
+):
+    """MFA_REQUIRED_FOR_ADMINS keeps an administrator without a second factor
+    out of the admin area and the admin API; the relay must not be a way round."""
+    oauth_app.config["MFA_REQUIRED_FOR_ADMINS"] = True
+    setup = _subscribe_to_management(oauth_app, admin=True)
+    target = setup["path"]
+
+    names = [
+        tool["name"]
+        for tool in _relay_rpc(oauth_app, target, "tools/list")["result"]["tools"]
+    ]
+    assert "mcprack_get_profile" in names
+    assert not [name for name in names if "_admin_" in name]
+
+    refused = _relay_rpc(
+        oauth_app, target, "tools/call",
+        {"name": "mcprack_admin_list_users", "arguments": {}},
+    )
+    assert "error" in refused or refused["result"]["isError"] is True

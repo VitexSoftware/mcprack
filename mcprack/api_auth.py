@@ -45,6 +45,21 @@ class OAuthApiGrant:
         return any(scope in self.scope_list for scope in required_scopes)
 
 
+INTERNAL_GRANT_ENVIRON_KEY = "mcprack.internal_grant"
+
+
+class InternalGrant:
+    """Hand-off of an already authenticated user to the JSON API from inside
+    this process (management_mcp dispatching a tool for a relay request, whose
+    own credential - a path token or a proxy-only bearer - means nothing to the
+    API). It travels in the WSGI environ as an instance of this class: whatever
+    a client sends arrives there as a string, so it cannot be forged."""
+
+    def __init__(self, user_id, credential):
+        self.user_id = user_id
+        self.credential = credential
+
+
 @login_manager.request_loader
 def load_user_from_bearer_token(request):
     """flask_login falls back to this when there's no valid session cookie,
@@ -52,6 +67,14 @@ def load_user_from_bearer_token(request):
     requests too. Only mints a user for a live, unrevoked, unexpired token.
     The resolved token is stashed on flask.g so api.api_scope_required can
     enforce its scope restriction for the rest of the request."""
+    internal = request.environ.get(INTERNAL_GRANT_ENVIRON_KEY)
+    if isinstance(internal, InternalGrant):
+        user = db.session.get(User, internal.user_id)
+        if user is None or not user.is_active:
+            return None
+        g.api_token = internal.credential
+        return user
+
     auth_header = request.headers.get("Authorization", "")
     if not auth_header.startswith("Bearer "):
         return None

@@ -12,12 +12,14 @@ from flask_login import current_user
 from jsonschema import Draft202012Validator
 
 from .extensions import csrf
+from .models import McpServer
 from .version import get_version
 
 
 bp = Blueprint("management_mcp", __name__)
 
 PROTOCOL_VERSION = "2025-06-18"
+CATALOG_NAME = "mcprack-management"
 
 READ_ONLY = {
     "readOnlyHint": True,
@@ -787,6 +789,33 @@ def _available_tools(user):
     ]
 
 
+def ensure_catalog_server():
+    """Ensure the built-in management MCP server is available as a catalog
+    entry. ACL and selection remain fully ordinary; this only registers the
+    server kind when OAuth management is enabled."""
+    if not current_app.config.get("OAUTH_ENABLED"):
+        return None
+    server = McpServer.query.filter_by(name=CATALOG_NAME).first()
+    if server is not None:
+        return server
+    from .extensions import db
+
+    server = McpServer(
+        name=CATALOG_NAME,
+        label="MCPRack Management",
+        description="Manage your MCPRack subscriptions and personal server configuration through an AI agent.",
+        transport="http",
+        url=(current_app.config.get("PUBLIC_BASE_URL") or "http://127.0.0.1:8912").rstrip("/")
+        + "/mcp/management",
+        allow_user_override=False,
+        category="mcprack",
+        enabled=True,
+    )
+    db.session.add(server)
+    db.session.commit()
+    return server
+
+
 def _jsonrpc_result(request_id, result):
     return jsonify({"jsonrpc": "2.0", "id": request_id, "result": result})
 
@@ -801,7 +830,21 @@ def _jsonrpc_error(request_id, code, message):
     )
 
 
-def _dispatch_api(tool, arguments):
+def _dispatch_api(tool, arguments, internal_user=None):
+    """Run `tool` as a request to the JSON API inside this process.
+
+    A client of the direct endpoint presented a credential the API understands
+    (an API token or a management OAuth token), so its Authorization header is
+    passed on. A relay request did not - it carries a path token or a
+    proxy-only bearer - so the relay names the user it authenticated
+    (`internal_user`) and the scopes it granted travel as an InternalGrant.
+
+    The API request gets an application context of its own: flask.g of the
+    request being served (the cached login, the credential) must not decide
+    who the API sees."""
+    from . import audit
+    from .api_auth import INTERNAL_GRANT_ENVIRON_KEY, InternalGrant
+
     path_values = {
         key: value
         for key, value in arguments.items()
@@ -821,27 +864,38 @@ def _dispatch_api(tool, arguments):
         for key in tool.get("query", ())
         if key in arguments
     }
-    authorization = request.headers.get("Authorization", "")
-    remote_addr = request.remote_addr
-    with current_app.test_client() as client:
-        response = client.open(
-            path,
-            method=tool["method"],
-            headers={"Authorization": authorization},
-            json=body if body else None,
-            query_string=query,
-            environ_base={"REMOTE_ADDR": remote_addr or "127.0.0.1"},
+    headers = {}
+    environ = {"REMOTE_ADDR": request.remote_addr or "127.0.0.1"}
+    if internal_user is not None:
+        environ[INTERNAL_GRANT_ENVIRON_KEY] = InternalGrant(
+            internal_user.id, g.api_token
         )
-        payload = response.get_json(silent=True)
-        if payload is None:
-            payload = {
-                "data": None,
-                "status": response.status,
-            }
-        return response.status_code, payload
+    else:
+        headers["Authorization"] = request.headers.get("Authorization", "")
+    request_id = audit.current_request_id()
+    app = current_app._get_current_object()
+    with app.app_context():
+        # one audit trail for the tool call and what it did
+        g.mcprack_audit_request_id = request_id
+        with app.test_client() as client:
+            response = client.open(
+                path,
+                method=tool["method"],
+                headers=headers,
+                json=body if body else None,
+                query_string=query,
+                environ_base=environ,
+            )
+            payload = response.get_json(silent=True)
+            if payload is None:
+                payload = {
+                    "data": None,
+                    "status": response.status,
+                }
+            return response.status_code, payload
 
 
-def _call_tool(user, name, arguments):
+def _call_tool(user, name, arguments, internal=False):
     tool = TOOLS_BY_NAME.get(name)
     if tool is None:
         raise ValueError(f"Unknown tool: {name}")
@@ -863,7 +917,9 @@ def _call_tool(user, name, arguments):
             f"Invalid arguments{suffix}: failed '{errors[0].validator}' validation"
         )
 
-    status, payload = _dispatch_api(tool, arguments)
+    status, payload = _dispatch_api(
+        tool, arguments, internal_user=user if internal else None
+    )
     body = {
         "content": [
             {
@@ -876,6 +932,85 @@ def _call_tool(user, name, arguments):
     if status < 400:
         body["structuredContent"] = payload
     return body
+
+
+def _handle_message(user, message, internal=False):
+    request_id = message.get("id")
+    method = message.get("method")
+    if method == "initialize":
+        return _jsonrpc_result(
+            request_id,
+            {
+                "protocolVersion": PROTOCOL_VERSION,
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {
+                    "name": CATALOG_NAME,
+                    "version": get_version(),
+                },
+                "instructions": (
+                    "Manage only the authenticated user's mcprack subscription and "
+                    "configuration. Ask for confirmation before destructive tools."
+                ),
+            },
+        )
+    if method == "notifications/initialized":
+        return Response(status=202)
+    if method == "ping":
+        return _jsonrpc_result(request_id, {})
+    if method == "tools/list":
+        return _jsonrpc_result(request_id, {"tools": _available_tools(user)})
+    if method == "tools/call":
+        params = message.get("params") or {}
+        try:
+            result = _call_tool(
+                user,
+                params.get("name"),
+                params.get("arguments") or {},
+                internal=internal,
+            )
+        except PermissionError as exc:
+            return _jsonrpc_error(request_id, -32602, str(exc))
+        except ValueError as exc:
+            return _jsonrpc_error(request_id, -32602, str(exc))
+        return _jsonrpc_result(request_id, result)
+    if request_id is None:
+        return Response(status=202)
+    return _jsonrpc_error(request_id, -32601, f"Method not found: {method}")
+
+
+def relay_selected_server(user):
+    """Serve the built-in management server through the ordinary per-user
+    catalog relay. The caller already enforced enabled/permission/selection.
+
+    The relay credential says who the user is, not what they may manage, so
+    the scopes are granted here: the user's own, and the administrative ones
+    for an administrator - unless a second factor is required of them and
+    they have none, the same rule that keeps them out of the admin API."""
+    from . import mfa
+    from .api_auth import OAuthApiGrant
+    from .auth import mfa_mandatory
+    from .models import (
+        OAUTH_ADMIN_READ_SCOPE,
+        OAUTH_ADMIN_WRITE_SCOPE,
+        OAUTH_MANAGE_SCOPE,
+        OAUTH_READ_SCOPE,
+    )
+
+    scopes = {OAUTH_READ_SCOPE, OAUTH_MANAGE_SCOPE}
+    administrative = user.is_admin and (
+        mfa.is_enabled(user) or not mfa_mandatory(user)
+    )
+    if administrative:
+        scopes.update({OAUTH_ADMIN_READ_SCOPE, OAUTH_ADMIN_WRITE_SCOPE})
+    g.api_token = OAuthApiGrant(scopes)
+    if request.method == "DELETE":
+        return Response(status=204)
+    if request.method != "POST":
+        return Response(status=405, headers={"Allow": "POST, DELETE"})
+    message = request.get_json(silent=True)
+    if not isinstance(message, dict):
+        return _jsonrpc_error(None, -32700, "Invalid JSON"), 400
+    return _handle_message(user, message, internal=True)
 
 
 @bp.route("/mcp/management", methods=["POST", "DELETE", "OPTIONS"])
@@ -895,44 +1030,7 @@ def endpoint():
     if not isinstance(message, dict):
         return _jsonrpc_error(None, -32700, "Invalid JSON"), 400
 
-    request_id = message.get("id")
-    method = message.get("method")
-    if method == "initialize":
-        return _jsonrpc_result(
-            request_id,
-            {
-                "protocolVersion": PROTOCOL_VERSION,
-                "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {
-                    "name": "mcprack-management",
-                    "version": get_version(),
-                },
-                "instructions": (
-                    "Manage only the authenticated user's mcprack subscription and "
-                    "configuration. Ask for confirmation before destructive tools."
-                ),
-            },
-        )
-    if method == "notifications/initialized":
-        return Response(status=202)
-    if method == "ping":
-        return _jsonrpc_result(request_id, {})
-    if method == "tools/list":
-        return _jsonrpc_result(request_id, {"tools": _available_tools(user)})
-    if method == "tools/call":
-        params = message.get("params") or {}
-        try:
-            result = _call_tool(
-                user, params.get("name"), params.get("arguments") or {}
-            )
-        except PermissionError as exc:
-            return _jsonrpc_error(request_id, -32602, str(exc))
-        except ValueError as exc:
-            return _jsonrpc_error(request_id, -32602, str(exc))
-        return _jsonrpc_result(request_id, result)
-    if request_id is None:
-        return Response(status=202)
-    return _jsonrpc_error(request_id, -32601, f"Method not found: {method}")
+    return _handle_message(user, message)
 
 
 csrf.exempt(endpoint)

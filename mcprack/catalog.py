@@ -394,9 +394,6 @@ def index():
         "catalog.html",
         servers=servers,
         aggregate_url=_aggregate_relay_url(current_user) if servers else None,
-        management_url=_external_proxy_url("management_mcp.endpoint")
-        if current_app.config.get("OAUTH_ENABLED")
-        else None,
     )
 
 
@@ -671,6 +668,11 @@ def _serve_user_proxy_mcp(user, server_id):
     selected = UserServerSelection.query.filter_by(user_id=user.id, server_id=server.id).first()
     if not selected:
         abort(403)
+
+    from . import management_mcp
+
+    if server.name == management_mcp.CATALOG_NAME:
+        return management_mcp.relay_selected_server(user)
 
     if request.method == "GET" and (server.command or server.transport != "sse"):
         return Response(status=405, headers={"Allow": "POST, DELETE", "Cache-Control": "no-store"})
@@ -1370,7 +1372,7 @@ def _build_client_config_json(client, user=None, auth=None, mode="aggregate"):
     render_fn, filename = RENDERERS[client]
 
     selected = _selected_enabled_allowed_servers(user)
-    if not selected and not current_app.config.get("OAUTH_ENABLED"):
+    if not selected:
         return None, filename, "You haven't selected any MCP servers yet."
 
     if _config_mode(mode) == "servers":
@@ -1392,29 +1394,16 @@ def _build_client_config_json(client, user=None, auth=None, mode="aggregate"):
             for server in selected
         ]
     else:
-        entries = (
-            [
-                {
-                    "name": "mcprack",
-                    "transport": "http",
-                    "url": _aggregate_relay_url(
-                        user, bearer=client in BEARER_CLIENTS
-                    ),
-                    "env": {},
-                }
-            ]
-            if selected
-            else []
-        )
-    if current_app.config.get("OAUTH_ENABLED"):
-        entries.append(
+        entries = [
             {
-                "name": "mcprack-management",
+                "name": "mcprack",
                 "transport": "http",
-                "url": _external_proxy_url("management_mcp.endpoint"),
+                "url": _aggregate_relay_url(
+                    user, bearer=client in BEARER_CLIENTS
+                ),
                 "env": {},
             }
-        )
+        ]
 
     if client == "claude-code":
         payload = render_fn(entries, header=_claude_code_uses_header(auth))
