@@ -2673,3 +2673,27 @@ msgstr "Obě akce vyžadují, aby byl <code>BW_SERVER</code> nakonfigurován a d
 #~ msgid "Select this server on the MCP servers page to get its individual URL."
 #~ msgstr "Chcete-li získat individuální URL, vyberte server na stránce MCP servery."
 
+
+msgid "Recommended"
+msgstr "Doporučeno"
+
+msgid "Autonomous coding agent for the terminal (package cline-client). mcprack-sync-cline sets it up in one step: your MCP servers and the recommended LLM."
+msgstr "Autonomní programovací agent pro terminál (balíček cline-client). mcprack-sync-cline ho nastaví jedním krokem: vaše MCP servery i doporučené LLM."
+
+msgid "Recommended LLM:"
+msgstr "Doporučené LLM:"
+
+msgid "Cline CLI — merge the \"mcpServers\" key into this file (it may already list local servers). The file contains your personal access URL: keep it private."
+msgstr "Cline CLI — sloučte klíč „mcpServers“ do tohoto souboru (už může obsahovat lokální servery). Soubor obsahuje vaši osobní přístupovou URL: nesdílejte ho."
+
+msgid "With CLINE_DIR"
+msgstr "S proměnnou CLINE_DIR"
+
+msgid "Easiest: <code>apt install cline-client mcprack-sync-cline</code>, then <code>mcprack-sync-cline configure --url …</code> and <code>mcprack-sync-cline sync --set-default</code>. It keeps the servers up to date and preconfigures the recommended LLM."
+msgstr "Nejjednodušší: <code>apt install cline-client mcprack-sync-cline</code>, potom <code>mcprack-sync-cline configure --url …</code> a <code>mcprack-sync-cline sync --set-default</code>. Udržuje servery aktuální a předkonfiguruje doporučené LLM."
+
+msgid "Or set up Cline with its own commands"
+msgstr "Nebo nastavte Cline jeho vlastními příkazy"
+
+msgid "The mcp add commands carry your personal access URL - do not share them. The last command makes the recommended LLM Cline's default provider."
+msgstr "Příkazy mcp add obsahují vaši osobní přístupovou URL – nesdílejte je. Poslední příkaz nastaví doporučené LLM jako výchozího poskytovatele Cline."

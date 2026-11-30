@@ -220,7 +220,7 @@ TOOLS = [
             {
                 "client": {
                     "type": "string",
-                    "description": "Client format, for example claude, cursor, vscode, or copilot.",
+                    "description": "Client format, for example cline (recommended), claude, claude-code, cursor, vscode, or copilot.",
                 },
                 "mode": {
                     "type": "string",
@@ -239,6 +239,15 @@ TOOLS = [
         "method": "GET",
         "path": "/api/v1/me/config/{client}",
         "query": ("mode", "auth"),
+    },
+    {
+        "name": "mcprack_get_recommended_agent",
+        "title": "Get Recommended Agent",
+        "description": "Which AI agent client this mcprack recommends (default Cline CLI) and which LLM endpoint and model it should use.",
+        "inputSchema": _schema({}),
+        "annotations": READ_ONLY,
+        "method": "GET",
+        "path": "/api/v1/me/agent",
     },
     {
         "name": "mcprack_admin_list_servers",
@@ -771,7 +780,7 @@ def _tool_scopes(tool):
         return ("overrides:manage",)
     if "/selections" in path or "/access-requests/" in path and tool["method"] != "GET":
         return ("selections:manage",)
-    if "/config/" in path:
+    if "/config/" in path or path == "/api/v1/me/agent":
         return ("config:read",)
     if path == "/api/v1/me":
         return ("profile:read",)

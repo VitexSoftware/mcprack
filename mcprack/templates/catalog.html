@@ -45,6 +45,24 @@
   <h2>{{ _('Download Your Config') }}</h2>
   <p class="text-muted">{{ _('Download or copy the config for your AI client:') }}</p>
   <div class="action-links">
+    <div class="client-card{% if recommended_agent == 'cline' %} client-card-recommended{% endif %}">
+      <h4>Cline CLI{% if recommended_agent == 'cline' %} <span class="badge badge-success">{{ _('Recommended') }}</span>{% endif %}</h4>
+      <p class="text-sm text-muted">{{ _('Autonomous coding agent for the terminal (package cline-client). mcprack-sync-cline sets it up in one step: your MCP servers and the recommended LLM.') }}</p>
+      {% if recommended_llm %}
+      <p class="text-sm">{{ _('Recommended LLM:') }} <code>{{ recommended_llm.model }}</code> @ <code>{{ recommended_llm.base_url }}</code></p>
+      {% endif %}
+      <div class="client-card-actions">
+        <a href="{{ url_for('catalog.download', client='cline') }}" class="btn btn-secondary" download>
+          ⬇️ {{ _('Download Config') }}
+        </a>
+        <a href="{{ url_for('catalog.view', client='cline') }}" class="btn btn-secondary">
+          👁️ {{ _('View & Copy') }}
+        </a>
+      </div>
+      {% set client = 'cline' %}
+      {% include "_config_paths.html" %}
+    </div>
+
     <div class="client-card">
       <h4>Claude Desktop</h4>
       <p class="text-sm text-muted">{{ _('Works with Claude for Desktop application.') }}</p>

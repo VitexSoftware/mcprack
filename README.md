@@ -212,8 +212,9 @@ for humans is still a separate future improvement.)
 
 - **Secrets in Vaultwarden, plain config in the DB** — Only the values an admin marks "citlivé"/sensitive (API keys, tokens, passwords) go to Vaultwarden; everything else lives directly in mcprack's own database, no Vaultwarden round-trip needed
 - **User-level credential override** — Users can optionally provide their own credentials for any server (stored as `MCP-<server>-user-<username>` in Vaultwarden, or locally encrypted if Vaultwarden isn't configured)
-- **Multi-client support** — Generate configs for Claude Desktop, Claude Code (secret-free `.mcp.json`, see [Claude Code](#claude-code)), Cursor, VS Code / GitHub Copilot (`claude`, `claude-code`, `cursor`, `vscode`/`copilot` API clients)
-- **Client sync utilities** — Companion packages `mcprack-sync-claude`, `mcprack-sync-cursor`, and `mcprack-sync-vscode` pull `/api/v1/me/config/<client>` with a personal API token and keep the local IDE/desktop config files up to date (optional systemd user timers)
+- **Recommended agent: Cline CLI + local LLM** — mcprack recommends the open-source [Cline CLI](#cline-cli-recommended-agent) (package `cline-client`) over Claude Code / Copilot, and advertises the LLM it should use (`RECOMMENDED_LLM_*`, `GET /api/v1/me/agent`); `mcprack-sync-cline` sets both up in one step
+- **Multi-client support** — Generate configs for Cline CLI (`cline`), Claude Code (secret-free `.mcp.json`, see [Claude Code](#claude-code)), Cursor, VS Code / GitHub Copilot (`claude`, `claude-code`, `cursor`, `vscode`/`copilot` API clients)
+- **Client sync utilities** — Companion packages `mcprack-sync-cline`, `mcprack-sync-claude`, `mcprack-sync-cursor`, and `mcprack-sync-vscode` pull `/api/v1/me/config/<client>` with a personal API token and keep the local IDE/desktop config files up to date (optional systemd user timers)
 - **Admin config hand-off** — Admins can view and download any user's client config from Admin → Users, for users who never log into the web UI themselves
 - **Per-user proxy** — Every user connects remotely; stdio servers are spawned on demand, one isolated instance per (user, server) pair, with credentials resolved at spawn time — never embedded in a downloaded config
 - **One aggregate endpoint per user** — A downloaded config holds a single URL that exposes every subscribed server, with tools, resources and prompts namespaced by server; one URL per server is still available on request (`?mode=servers`, `mcprack user config … --per-server`)
@@ -1154,6 +1155,59 @@ sees `Upstream MCP server did not respond within 10s` even though the
 backend would have answered, which can mask the backend's own error.
 
 See `debian/README.Debian` for more detail.
+
+### Cline CLI (recommended agent)
+
+mcprack recommends [Cline CLI](https://github.com/cline/cline) (Debian package
+`cline-client`, command `cline`) together with a self-hosted LLM as the agent
+for its users. The catalog page lists it first, marked *Recommended*
+(`RECOMMENDED_AGENT`, default `cline`; set another client name to change it).
+
+Server side, advertise the LLM in `/etc/mcprack/env`:
+
+```sh
+RECOMMENDED_LLM_BASE_URL=http://10.11.182.105:8080/v1   # OpenAI-compatible (llama.cpp)
+RECOMMENDED_LLM_MODEL=/var/lib/llm/Qwen3.5-9B-Q6_K.gguf
+RECOMMENDED_LLM_CONTEXT_WINDOW=65536                    # optional
+#RECOMMENDED_LLM_PROVIDER=openai-compatible             # default
+#RECOMMENDED_LLM_API_KEY=none                           # handed to every user!
+```
+
+`GET /api/v1/me/agent` (scope `config:read`; management MCP tool
+`mcprack_get_recommended_agent`) returns
+`{"recommended_client": "cline", "config_path": "/api/v1/me/config/cline", "llm": {...}}`
+(`llm` is `null` without `RECOMMENDED_LLM_BASE_URL` + `_MODEL`).
+
+The **`cline`** client format (`/download/cline`, `/view/cline`,
+`GET /api/v1/me/config/cline`) is Cline's
+`~/.cline/data/settings/cline_mcp_settings.json`:
+
+```json
+{ "mcpServers": { "mcprack": {
+    "type": "streamableHttp",
+    "url": "https://mcprack.example.com/proxy/mcp/aggregate/<token>",
+    "disabled": false } } }
+```
+
+Cline (3.0.x) does **not** expand `${VAR}` in a server's `url` or `headers`,
+so — unlike `claude-code` — the entry carries the self-contained path-token
+URL: keep the file private. With OAuth on the URL is tokenless;
+`mcprack-sync-cline` then adds `Authorization: Bearer <your token>` itself
+(the token needs `proxy:access`).
+
+User side, one step:
+
+```sh
+sudo apt install cline-client mcprack-sync-cline
+mcprack-sync-cline configure --url https://mcprack.example.com   # asks for the API token
+mcprack-sync-cline sync --set-default    # MCP servers + the advertised LLM as Cline's default
+cline "what MCP tools do you have?"
+```
+
+Without the sync tool, *View & Copy* shows the equivalent commands
+(`cline mcp add mcprack <url> --transport streamableHttp --yes` and
+`cline auth -p openai-compatible -b <base_url> -m <model> -k none`).
+`mcprack user config verify USERNAME cline` checks the generated URL.
 
 ### Claude Code
 

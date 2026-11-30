@@ -22,7 +22,15 @@
     <textarea id="config-json" rows="20" readonly data-copy-fail-message="{{ _('Copy failed — select the text manually.') }}">{{ config_json }}</textarea>
   </div>
 
-  {% if commands %}
+  {% if commands and client == 'cline' %}
+  <div class="card mt-lg mb-lg">
+    <h2>{{ _('Or set up Cline with its own commands') }}</h2>
+    <p class="text-sm text-muted">
+      {{ _('The mcp add commands carry your personal access URL - do not share them. The last command makes the recommended LLM Cline\'s default provider.') }}
+    </p>
+    <textarea id="claude-commands" rows="{{ commands|length + 1 }}" readonly>{{ commands|join('\n') }}</textarea>
+  </div>
+  {% elif commands %}
   <div class="card mt-lg mb-lg">
     <h2>{{ _('Or add the servers with the Claude Code CLI') }}</h2>
     <p class="text-sm text-muted">

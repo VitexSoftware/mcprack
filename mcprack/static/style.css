@@ -1165,6 +1165,11 @@ tr.row-warn {
   border-radius: var(--border-radius-md);
 }
 
+.client-card-recommended {
+  border-color: var(--color-success);
+  border-width: 2px;
+}
+
 .client-card h4 {
   margin-top: 0;
   margin-bottom: var(--space-xs);

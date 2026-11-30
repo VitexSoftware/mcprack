@@ -1,5 +1,19 @@
-{# Expects `client` ('claude', 'copilot', 'cursor', or 'vscode') in context. #}
-{% if client == 'claude' %}
+{# Expects `client` ('cline', 'claude', 'claude-code', 'copilot', 'cursor', or 'vscode') in context. #}
+{% if client == 'cline' %}
+<details class="config-paths">
+  <summary>📁 {{ _('Where to put this file') }}</summary>
+
+  <p class="text-sm text-muted">{{ _('Cline CLI — merge the "mcpServers" key into this file (it may already list local servers). The file contains your personal access URL: keep it private.') }}</p>
+  <table>
+    <tbody>
+      <tr><td>{{ _('Linux / macOS') }}</td><td><code>~/.cline/data/settings/cline_mcp_settings.json</code></td></tr>
+      <tr><td>{{ _('With CLINE_DIR') }}</td><td><code>$CLINE_DIR/data/settings/cline_mcp_settings.json</code></td></tr>
+    </tbody>
+  </table>
+
+  <p class="text-sm text-muted">{{ _('Easiest: <code>apt install cline-client mcprack-sync-cline</code>, then <code>mcprack-sync-cline configure --url …</code> and <code>mcprack-sync-cline sync --set-default</code>. It keeps the servers up to date and preconfigures the recommended LLM.') }}</p>
+</details>
+{% elif client == 'claude' %}
 <details class="config-paths">
   <summary>📁 {{ _('Where to put this file') }}</summary>
 

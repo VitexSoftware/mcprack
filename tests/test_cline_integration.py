@@ -1,0 +1,162 @@
+"""Cline CLI as the recommended agent (vitex#215).
+
+Cline keeps remote MCP servers in `~/.cline/data/settings/cline_mcp_settings.json`
+as `{"type": "streamableHttp", "url": ...}` and does NOT expand `${VAR}` in the
+url or headers (checked against cline 3.0.76), so its config carries the
+self-contained per-user URL. mcprack also advertises the LLM the agent should
+use (RECOMMENDED_LLM_*), which mcprack-sync-cline writes into Cline."""
+
+import shlex
+
+import pytest
+
+from mcprack import config_formats
+from mcprack.extensions import db
+from mcprack.models import ApiToken, McpServer, User, UserServerSelection
+
+PW = "dana-long-password-1"
+LLM = {
+    "RECOMMENDED_LLM_BASE_URL": "http://10.11.182.105:8080/v1",
+    "RECOMMENDED_LLM_MODEL": "/var/lib/llm/Qwen3.5-9B-Q6_K.gguf",
+    "RECOMMENDED_LLM_CONTEXT_WINDOW": "65536",
+}
+
+
+@pytest.fixture
+def dana(app):
+    app.config["PUBLIC_BASE_URL"] = "https://mcprack.example.com"
+    with app.app_context():
+        user = User(username="dana", auth_type="local")
+        user.set_password(PW)
+        server = McpServer(name="zabbix", label="Zabbix", transport="stdio", command="/bin/true", enabled=True)
+        db.session.add_all([user, server])
+        db.session.commit()
+        db.session.add(UserServerSelection(user_id=user.id, server_id=server.id))
+        db.session.commit()
+        return {"user": user.id, "server": server.id}
+
+
+def _login(client):
+    client.post("/login", data={"username": "dana", "password": PW})
+
+
+def _token(app, scopes):
+    with app.app_context():
+        owner = User.query.filter_by(username="dana").first()
+        raw, token = ApiToken.generate("cline", owner.id, scopes=scopes)
+        db.session.add(token)
+        db.session.commit()
+    return raw
+
+
+# --- renderer -----------------------------------------------------------------------------
+
+
+def test_render_cline_config_uses_streamable_http():
+    config = config_formats.render_cline_config([{"name": "mcprack", "url": "https://h/proxy/mcp/aggregate/T"}])
+    assert config == {
+        "mcpServers": {
+            "mcprack": {"type": "streamableHttp", "url": "https://h/proxy/mcp/aggregate/T", "disabled": False}
+        }
+    }
+
+
+def test_cline_commands_are_quoted_and_never_print_a_real_key():
+    llm = {"provider": "openai-compatible", "base_url": "http://l:8080/v1", "model": "m x", "api_key": "s3cret"}
+    lines = config_formats.cline_commands([{"name": "a b", "url": "https://h/u;x"}], llm=llm)
+    assert shlex.split(lines[0]) == ["cline", "mcp", "add", "a b", "https://h/u;x", "--transport", "streamableHttp", "--yes"]
+    assert "s3cret" not in lines[1]
+    assert lines[1].endswith('-k "$MCPRACK_LLM_KEY"')
+    assert shlex.split(lines[1])[:8] == ["cline", "auth", "-p", "openai-compatible", "-b", "http://l:8080/v1", "-m", "m x"]
+
+
+def test_cline_commands_without_llm_have_no_auth_line():
+    assert len(config_formats.cline_commands([{"name": "a", "url": "https://h/u"}])) == 1
+
+
+def test_recommended_llm_needs_url_and_model():
+    assert config_formats.recommended_llm({}) is None
+    assert config_formats.recommended_llm({"RECOMMENDED_LLM_BASE_URL": "http://x/v1"}) is None
+    llm = config_formats.recommended_llm(LLM)
+    assert llm == {
+        "provider": "openai-compatible",
+        "base_url": "http://10.11.182.105:8080/v1",
+        "model": "/var/lib/llm/Qwen3.5-9B-Q6_K.gguf",
+        "context_window": 65536,
+        "api_key": "none",
+    }
+
+
+# --- web + API ----------------------------------------------------------------------------
+
+
+def test_cline_config_carries_the_self_contained_aggregate_url(app, client, dana):
+    _login(client)
+    body = client.get("/api/v1/me/config/cline").get_json()["data"]
+    assert body["filename"] == "cline_mcp_settings.json"
+    entry = body["config"]["mcpServers"]["mcprack"]
+    assert entry["type"] == "streamableHttp"
+    assert entry["url"].startswith("https://mcprack.example.com/proxy/mcp/aggregate/")
+    assert "headers" not in entry
+
+
+def test_cline_per_server_mode(app, client, dana):
+    _login(client)
+    body = client.get("/api/v1/me/config/cline?mode=servers").get_json()["data"]
+    assert list(body["config"]["mcpServers"]) == ["zabbix"]
+
+
+def test_view_cline_shows_mcp_add_and_auth_commands(app, client, dana):
+    app.config.update(LLM)
+    _login(client)
+    html = client.get("/view/cline").get_data(as_text=True)
+    assert "cline mcp add mcprack" in html
+    assert "cline auth -p openai-compatible -b http://10.11.182.105:8080/v1" in html
+
+
+def test_catalog_recommends_cline_first(app, client, dana):
+    app.config.update(LLM)
+    _login(client)
+    html = client.get("/").get_data(as_text=True)
+    assert "client-card-recommended" in html
+    assert html.index("Cline CLI") < html.index("Claude Desktop")
+    assert "Qwen3.5-9B-Q6_K.gguf" in html
+
+
+def test_catalog_without_recommendation_has_no_badge(app, client, dana):
+    app.config["RECOMMENDED_AGENT"] = "claude-code"
+    _login(client)
+    assert "client-card-recommended" not in client.get("/").get_data(as_text=True)
+
+
+def test_me_agent_advertises_client_and_llm(app, client, dana):
+    app.config.update(LLM)
+    raw = _token(app, ["config:read"])
+    resp = client.get("/api/v1/me/agent", headers={"Authorization": f"Bearer {raw}"})
+    assert resp.status_code == 200
+    data = resp.get_json()["data"]
+    assert data["recommended_client"] == "cline"
+    assert data["config_path"] == "/api/v1/me/config/cline"
+    assert data["llm"]["base_url"] == "http://10.11.182.105:8080/v1"
+    assert data["llm"]["context_window"] == 65536
+
+
+def test_me_agent_without_llm(app, client, dana):
+    _login(client)
+    assert client.get("/api/v1/me/agent").get_json()["data"]["llm"] is None
+
+
+def test_me_agent_requires_config_read(app, client, dana):
+    raw = _token(app, ["servers:read"])
+    assert client.get("/api/v1/me/agent", headers={"Authorization": f"Bearer {raw}"}).status_code == 403
+
+
+def test_me_agent_requires_login(app, client, dana):
+    assert client.get("/api/v1/me/agent").status_code == 401
+
+
+def test_management_tool_maps_to_config_read():
+    from mcprack import management_mcp
+
+    tool = next(t for t in management_mcp.TOOLS if t["name"] == "mcprack_get_recommended_agent")
+    assert management_mcp._tool_scopes(tool) == ("config:read",)

@@ -161,6 +161,20 @@ class Config:
     # you only ever generate configs for such servers from the web UI.
     PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "")
 
+    # The agent mcprack recommends to its users (catalog card shown first and
+    # marked "recommended", `GET /api/v1/me/agent`). `cline` = Cline CLI with
+    # `mcprack-sync-cline`; any other RENDERERS key works too.
+    RECOMMENDED_AGENT = os.environ.get("RECOMMENDED_AGENT", "cline")
+    # The LLM that agent should talk to, advertised to authenticated users and
+    # written into Cline by `mcprack-sync-cline`. Empty base URL = no LLM is
+    # advertised. The key is returned to users with `config:read`, so put only
+    # a key meant for every mcprack user here (llama.cpp needs none: "none").
+    RECOMMENDED_LLM_BASE_URL = os.environ.get("RECOMMENDED_LLM_BASE_URL", "")
+    RECOMMENDED_LLM_MODEL = os.environ.get("RECOMMENDED_LLM_MODEL", "")
+    RECOMMENDED_LLM_PROVIDER = os.environ.get("RECOMMENDED_LLM_PROVIDER", "openai-compatible")
+    RECOMMENDED_LLM_CONTEXT_WINDOW = os.environ.get("RECOMMENDED_LLM_CONTEXT_WINDOW", "")
+    RECOMMENDED_LLM_API_KEY = os.environ.get("RECOMMENDED_LLM_API_KEY", "")
+
     LDAP_ENABLED = os.environ.get("LDAP_ENABLED", "false").lower() in ("true", "1", "yes")
     LDAP_SERVER = os.environ.get("LDAP_SERVER", "ldap://10.11.25.3:389")
     LDAP_BASE_DN = os.environ.get("LDAP_BASE_DN", "dc=spojent,dc=cz")

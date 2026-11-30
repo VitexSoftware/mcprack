@@ -38,7 +38,10 @@ from . import user_proxy
 from . import vaultwarden
 from .config_formats import (
     claude_code_commands,
+    cline_commands,
+    recommended_llm,
     render_claude_code_config,
+    render_cline_config,
     render_claude_config,
     render_copilot_config,
 )
@@ -68,6 +71,9 @@ RENDERERS = {
     # exist for the dedicated sync utilities.
     "cursor": (render_claude_config, "mcp.json"),
     "vscode": (render_copilot_config, "mcp.json"),
+    # Cline CLI: ~/.cline/data/settings/cline_mcp_settings.json (streamableHttp
+    # entries). Cline does not expand ${VAR}, so it gets the self-contained URL.
+    "cline": (render_cline_config, "cline_mcp_settings.json"),
 }
 
 PROXY_TOKEN_SALT = "mcprack-user-proxy"
@@ -403,6 +409,8 @@ def index():
         "catalog.html",
         servers=servers,
         aggregate_url=_aggregate_relay_url(current_user) if servers else None,
+        recommended_agent=current_app.config.get("RECOMMENDED_AGENT") or "cline",
+        recommended_llm=recommended_llm(current_app.config),
     )
 
 
@@ -1475,6 +1483,12 @@ def view(client):
         commands = claude_code_commands(
             [{"name": name, "url": entry["url"]} for name, entry in servers.items()],
             header=any("headers" in entry for entry in servers.values()),
+        )
+    elif client == "cline":
+        servers = json.loads(config_json)["mcpServers"]
+        commands = cline_commands(
+            [{"name": name, "url": entry["url"]} for name, entry in servers.items()],
+            llm=recommended_llm(current_app.config),
         )
     return render_template(
         "view_config.html", client=client, filename=filename, config_json=config_json, commands=commands, mode=mode

@@ -28,6 +28,12 @@ mcprack (1.9.0-1) UNRELEASED; urgency=medium
     GroupOffice, InvokeAI, IPEX, ISPConfig, Magento, Ollama, Patreon, Pohoda,
     Snipe-IT, UniFi); drop LinkedIn and Nextcloud, not in the repository.
 
+  * Recommend Cline CLI as the agent (RECOMMENDED_AGENT, catalog card first):
+    new `cline` client format (streamableHttp, self-contained URL - Cline
+    does not expand ${VAR}), `cline mcp add`/`cline auth` commands on
+    View & Copy, and GET /api/v1/me/agent + management tool
+    mcprack_get_recommended_agent advertising the LLM from
+    RECOMMENDED_LLM_* (used by mcprack-sync-cline). vitex#215
  -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 12 Nov 2026 15:33:24 +0100
 
 mcprack (1.7.0-1) UNRELEASED; urgency=medium

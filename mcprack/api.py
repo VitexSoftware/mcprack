@@ -1098,6 +1098,26 @@ def me_config(client):
     return api_ok({"filename": filename, "config": json.loads(config_json)})
 
 
+@bp.route("/me/agent", methods=["GET"])
+@api_login_required
+@api_scope_required("config:read")
+def me_agent():
+    """The agent setup this mcprack recommends: which client format to use and
+    which LLM it should talk to (RECOMMENDED_AGENT / RECOMMENDED_LLM_*).
+    `llm` is null when no LLM is advertised."""
+    from .config_formats import recommended_llm
+
+    cfg = current_app.config
+    client = cfg.get("RECOMMENDED_AGENT") or "cline"
+    return api_ok(
+        {
+            "recommended_client": client,
+            "config_path": f"/api/v1/me/config/{client}",
+            "llm": recommended_llm(cfg),
+        }
+    )
+
+
 # --- admin: a user's client config -------------------------------------------
 
 @bp.route("/admin/users/<int:user_id>/config/<client>", methods=["GET"])

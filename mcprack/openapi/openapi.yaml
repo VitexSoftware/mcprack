@@ -381,6 +381,42 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /me/agent:
+    get:
+      operationId: getMyRecommendedAgent
+      tags: [config]
+      summary: The agent client and LLM this mcprack recommends
+      description: >
+        RECOMMENDED_AGENT (default "cline") and the LLM advertised by the
+        RECOMMENDED_LLM_* settings; `llm` is null when none is configured.
+        Used by mcprack-sync-cline to preconfigure Cline CLI.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      recommended_client: {type: string, example: cline}
+                      config_path: {type: string, example: /api/v1/me/config/cline}
+                      llm:
+                        type: object
+                        nullable: true
+                        properties:
+                          provider: {type: string, example: openai-compatible}
+                          base_url: {type: string, example: "http://10.11.182.105:8080/v1"}
+                          model: {type: string}
+                          context_window: {type: integer, nullable: true}
+                          api_key: {type: string, example: none}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+
   /admin/servers:
     get:
       operationId: listAdminServers
@@ -1278,7 +1314,7 @@ components:
       required: true
       schema:
         type: string
-        enum: [claude, copilot, cursor, vscode]
+        enum: [cline, claude, claude-code, copilot, cursor, vscode]
     Reveal:
       name: reveal
       in: query

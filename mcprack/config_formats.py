@@ -133,3 +133,62 @@ def claude_code_commands(servers, header=True, scope="user"):
 
 def render_copilot_config(servers):
     return {"servers": _render(servers, include_stdio_type=False)}
+
+
+def render_cline_config(servers):
+    """Cline CLI's `~/.cline/data/settings/cline_mcp_settings.json`.
+
+    Cline (3.0.x) does not expand `${VAR}` in a remote server's url or headers
+    - verified - so the entry carries a URL that authenticates on its own
+    (the per-user path token, or the tokenless URL when OAuth is on)."""
+    result = {}
+    for server in servers:
+        result[server["name"]] = {
+            "type": "streamableHttp",
+            "url": _normalized_url(server.get("url")),
+            "disabled": False,
+        }
+    return {"mcpServers": result}
+
+
+def cline_commands(servers, llm=None):
+    """`cline mcp add` lines equivalent to render_cline_config, plus one
+    `cline auth` line for the advertised LLM (see recommended_llm). Every value
+    is shell-quoted. A real API key is never printed: it is left as
+    "$MCPRACK_LLM_KEY" for the user's shell to expand."""
+    import shlex
+
+    lines = [
+        " ".join(
+            ["cline", "mcp", "add", shlex.quote(server["name"]), shlex.quote(server["url"]),
+             "--transport", "streamableHttp", "--yes"]
+        )
+        for server in servers
+    ]
+    if llm and llm.get("base_url") and llm.get("model"):
+        key = llm.get("api_key") or "none"
+        key_arg = shlex.quote(key) if key == "none" else '"$MCPRACK_LLM_KEY"'
+        lines.append(
+            " ".join(
+                ["cline", "auth", "-p", shlex.quote(llm["provider"]), "-b", shlex.quote(llm["base_url"]),
+                 "-m", shlex.quote(llm["model"]), "-k", key_arg]
+            )
+        )
+    return lines
+
+
+def recommended_llm(cfg):
+    """The LLM advertised by RECOMMENDED_LLM_* settings, as a plain dict, or
+    None when RECOMMENDED_LLM_BASE_URL / _MODEL are not both set."""
+    base_url = (cfg.get("RECOMMENDED_LLM_BASE_URL") or "").strip()
+    model = (cfg.get("RECOMMENDED_LLM_MODEL") or "").strip()
+    if not base_url or not model:
+        return None
+    context = str(cfg.get("RECOMMENDED_LLM_CONTEXT_WINDOW") or "").strip()
+    return {
+        "provider": (cfg.get("RECOMMENDED_LLM_PROVIDER") or "openai-compatible").strip(),
+        "base_url": base_url,
+        "model": model,
+        "context_window": int(context) if context.isdigit() else None,
+        "api_key": (cfg.get("RECOMMENDED_LLM_API_KEY") or "").strip() or "none",
+    }

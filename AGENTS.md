@@ -85,6 +85,14 @@ URLs remain valid either way.
 | `ALLOWED_COMMAND_DIRS` | empty | Optional allowlist for spawned `command` paths |
 | `PROXY_BEARER_ENABLED` | `true` | API tokens with `proxy:access` on the tokenless routes even without OAuth |
 | `PROXY_TOKEN_MAX_AGE_SECONDS` | empty | Path-token lifetime; empty = never expires |
+| `RECOMMENDED_AGENT` | `cline` | Client card shown first / "Recommended"; `GET /api/v1/me/agent` |
+| `RECOMMENDED_LLM_BASE_URL` / `_MODEL` | empty | LLM advertised to users (both needed); `_PROVIDER` (`openai-compatible`), `_CONTEXT_WINDOW`, `_API_KEY` (`none`, given to every user) |
+
+The `cline` format (`config_formats.render_cline_config`) emits
+`type: streamableHttp` entries **without** `${MCPRACK_TOKEN}` headers: Cline
+3.0.x does not expand `${VAR}` (verified), so `cline` must stay out of
+`BEARER_CLIENTS`. `mcprack-sync-cline` (sibling repo) also writes the
+advertised LLM into `~/.cline/data/settings/providers.json`.
 
 Config download (`/download/<client>`, `/view/<client>`,
 `/api/v1/me/config/<client>`) defaults to one aggregate `url` named `mcprack`
