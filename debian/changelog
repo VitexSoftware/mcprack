@@ -39,6 +39,7 @@ mcprack (1.9.0-1) UNRELEASED; urgency=medium
     call is approved in the page (read-only ones optionally automatically),
     executed calls are audited. Administrators allow it per user
     (users.chat_allowed, default allowed). vitex#216
+  * Suggests: cline-client, mcprack-sync-cline (both in repo.vitexsoftware.com).
  -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 12 Nov 2026 15:33:24 +0100
 
 mcprack (1.7.0-1) UNRELEASED; urgency=medium

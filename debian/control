@@ -72,6 +72,8 @@ Suggests:
  npm,
  nodejs,
  docker.io,
+ cline-client,
+ mcprack-sync-cline,
  mcp-server-abraflexi,
  mcp-server-adb,
  mcp-server-blender,
