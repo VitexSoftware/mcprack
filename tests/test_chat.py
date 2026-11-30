@@ -242,3 +242,21 @@ def test_admin_api_switches_the_permission(app, client, erin):
     assert resp.status_code == 200 and resp.get_json()["data"]["chat_allowed"] is False
     with app.app_context():
         assert db.session.get(User, erin["user"]).chat_allowed is False
+
+
+@pytest.mark.parametrize("scopes", [["config:read"], ["proxy:access"], None])
+def test_a_bearer_token_cannot_use_the_chat(app, client, erin, scopes):
+    """api_auth's request_loader logs a Bearer credential in on every route;
+    the chat must still refuse it (it would bypass the proxy:access scope)."""
+    from mcprack.models import ApiToken
+
+    with app.app_context():
+        raw, token = ApiToken.generate("t", erin["user"], scopes=scopes)
+        db.session.add(token)
+        db.session.commit()
+    headers = {"Authorization": f"Bearer {raw}"}
+    assert client.get("/chat/api/tools", headers=headers).status_code == 403
+    assert client.post("/chat/api/tool", headers=headers, json={"name": "zabbix_1_host_get", "arguments": {}}).status_code == 403
+    assert client.post("/chat/api/complete", headers=headers, json={"messages": [{"role": "user", "content": "x"}]}).status_code == 403
+    assert client.get("/chat/", headers=headers).status_code == 403
+    assert erin["calls"]["mcp"] == [] and erin["calls"]["llm"] == []

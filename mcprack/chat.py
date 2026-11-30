@@ -27,7 +27,7 @@ import time
 import urllib.error
 import urllib.request
 
-from flask import Blueprint, current_app, jsonify, render_template, request
+from flask import Blueprint, current_app, g, jsonify, render_template, request
 from flask_login import current_user, login_required
 
 from . import audit, catalog, probe
@@ -66,7 +66,14 @@ def _llm():
 
 
 def _forbidden():
-    """None when the caller may chat, else the error response (403)."""
+    """None when the caller may chat, else the error response (403).
+
+    The chat is for an interactive browser session only. api_auth's
+    request_loader also logs in a Bearer credential (API token, OAuth token,
+    internal grant) on every route; such a caller must use the MCP relay with
+    its proper scope (proxy:access) instead of driving tools through here."""
+    if getattr(g, "api_token", None) is not None:
+        return _error("the chat is available to signed-in browser sessions only", 403)
     if getattr(current_user, "chat_allowed", True):
         return None
     return _error("the chat is not enabled for your account - ask an administrator", 403)
@@ -235,7 +242,7 @@ def _error(message, status=400):
 @login_required
 def index():
     llm = _llm()
-    if not current_user.chat_allowed:
+    if getattr(g, "api_token", None) is not None or not current_user.chat_allowed:
         return render_template("chat.html", llm=None, chat_denied=True, has_servers=False), 403
     return render_template("chat.html", llm=llm, has_servers=bool(catalog._selected_enabled_allowed_servers(current_user)))
 
