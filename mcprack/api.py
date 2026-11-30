@@ -195,6 +195,7 @@ def _user_summary(user):
         "display_name": user.display_name,
         "auth_type": user.auth_type,
         "is_admin": user.is_admin,
+        "chat_allowed": bool(user.chat_allowed),
         "is_active": user.is_active,
         "mfa_enabled": mfa.is_enabled(user),
         "created_at": _iso(user.created_at),
@@ -1170,6 +1171,7 @@ def admin_users():
             email=data.get("email", ""),
             auth_type="local",
             is_admin=bool(data.get("is_admin")),
+            chat_allowed=bool(data.get("chat_allowed", True)),
         )
         user.set_password(password)
         db.session.add(user)
@@ -1203,6 +1205,8 @@ def admin_user_update(user_id):
         accounts.invalidate_sessions(user)
     if "is_admin" in data:
         user.is_admin = bool(data["is_admin"])
+    if "chat_allowed" in data:
+        user.chat_allowed = bool(data["chat_allowed"])
     if "is_active" in data:
         user.is_active_flag = bool(data["is_active"])
         if not user.is_active_flag:

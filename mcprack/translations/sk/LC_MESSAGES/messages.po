@@ -2708,3 +2708,69 @@ msgstr "Alebo nastavte Cline jeho vlastnými príkazmi"
 
 msgid "The mcp add commands carry your personal access URL - do not share them. The last command makes the recommended LLM Cline's default provider."
 msgstr "Príkazy mcp add obsahujú vašu osobnú prístupovú URL – nezdieľajte ich. Posledný príkaz nastaví odporúčané LLM ako predvoleného poskytovateľa Cline."
+
+msgid "Chat"
+msgstr "Chat"
+
+msgid "Model"
+msgstr "Model"
+
+msgid "tools: your selected MCP servers"
+msgstr "nástroje: vami vybrané MCP servery"
+
+msgid "Auto-approve read-only tools"
+msgstr "Automaticky schvaľovať nástroje len na čítanie"
+
+msgid "New chat"
+msgstr "Nový chat"
+
+msgid "No LLM is configured for this mcprack. An administrator sets RECOMMENDED_LLM_BASE_URL and RECOMMENDED_LLM_MODEL."
+msgstr "Pre tento mcprack nie je nastavené žiadne LLM. Administrátor nastaví RECOMMENDED_LLM_BASE_URL a RECOMMENDED_LLM_MODEL."
+
+msgid "You have no MCP servers selected, so the assistant has no tools."
+msgstr "Nemáte vybrané žiadne MCP servery, asistent preto nemá nástroje."
+
+msgid "Run"
+msgstr "Spustiť"
+
+msgid "Denied by the user."
+msgstr "Zamietnuté používateľom."
+
+msgid "Running…"
+msgstr "Prebieha…"
+
+msgid "Thinking…"
+msgstr "Premýšľam…"
+
+msgid "read-only"
+msgstr "len na čítanie"
+
+msgid "Tool call"
+msgstr "Volanie nástroja"
+
+msgid "Reasoning"
+msgstr "Úvaha"
+
+msgid "Error"
+msgstr "Chyba"
+
+msgid "Ask anything. The assistant can use the MCP servers you selected; you approve every tool call."
+msgstr "Opýtajte sa na čokoľvek. Asistent môže používať vami vybrané MCP servery; každé volanie nástroja schvaľujete vy."
+
+msgid "Stopped after too many tool rounds - ask again to continue."
+msgstr "Zastavené po príliš veľa kolách nástrojov – pokračujte ďalšou otázkou."
+
+msgid "Message… (Enter to send, Shift+Enter for a new line)"
+msgstr "Správa… (Enter odošle, Shift+Enter nový riadok)"
+
+msgid "Message"
+msgstr "Správa"
+
+msgid "Send"
+msgstr "Odoslať"
+
+msgid "May use the chat"
+msgstr "Smie používať chat"
+
+msgid "The chat is not enabled for your account. Ask an administrator."
+msgstr "Chat nie je pre váš účet povolený. Obráťte sa na administrátora."

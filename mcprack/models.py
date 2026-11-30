@@ -52,6 +52,9 @@ class User(UserMixin, db.Model):
     password_hash = db.Column(db.String(255), nullable=True)
     is_admin = db.Column(db.Boolean, nullable=False, default=False)
     is_active_flag = db.Column("is_active", db.Boolean, nullable=False, default=True)
+    # May use the web chat (/chat) with the recommended LLM; an administrator
+    # switches it per user, allowed by default.
+    chat_allowed = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     # Embedded in every MCP proxy path token; changing it revokes them all
     # (accounts.revoke_tokens). New accounts start at a random value (see
     # new_token_version); accounts and tokens from before this column existed

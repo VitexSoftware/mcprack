@@ -154,3 +154,48 @@ def probe(url, *, bearer=None, timeout=60.0, allow_insecure=False, transport=_po
             protocol=protocol, seconds=time.monotonic() - started,
         )
     return ProbeResult(True, "tools/list", tools=len(tools), protocol=protocol, seconds=time.monotonic() - started)
+
+
+class McpCallError(RuntimeError):
+    """A JSON-RPC call through `rpc()` failed; the message is safe to show."""
+
+
+def rpc(url, method, params=None, *, bearer=None, timeout=60.0, allow_insecure=False, transport=_post):
+    """One MCP request on a fresh session: initialize, notifications/initialized,
+    then `method` with `params`. Returns the JSON-RPC `result`; raises
+    McpCallError otherwise. Same transport rules as probe(): the credential goes
+    only over https/loopback (unless allow_insecure), redirects are not followed."""
+    if not _transport_ok(url, allow_insecure=allow_insecure):
+        raise McpCallError("refusing to send the credential over plain http to a non-loopback host")
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    if bearer:
+        headers["Authorization"] = f"Bearer {bearer}"
+
+    def call(payload, extra=None, request_id=None):
+        try:
+            status, response_headers, body = transport(url, payload, {**headers, **(extra or {})}, timeout)
+        except (OSError, ValueError) as exc:
+            raise McpCallError(f"could not connect: {_short(getattr(exc, 'reason', exc))}") from exc
+        if 300 <= status < 400:
+            raise McpCallError(f"HTTP {status} redirect - not followed")
+        if request_id is None:
+            return response_headers, None
+        message = _json_rpc_message(body, request_id)
+        if message is None:
+            raise McpCallError(f"HTTP {status}, no JSON-RPC answer")
+        if "error" in message:
+            error = message["error"]
+            raise McpCallError(_short(error.get("message") if isinstance(error, dict) else error))
+        return response_headers, message.get("result") or {}
+
+    response_headers, _result = call(
+        {
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": {"name": "mcprack-chat", "version": "1.0"}},
+        },
+        request_id=1,
+    )
+    session = {k: v for k, v in response_headers.items() if k.lower() == "mcp-session-id"}
+    call({"jsonrpc": "2.0", "method": "notifications/initialized"}, session)
+    _headers, result = call({"jsonrpc": "2.0", "id": 2, "method": method, "params": params or {}}, session, request_id=2)
+    return result

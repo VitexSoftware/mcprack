@@ -2697,3 +2697,69 @@ msgstr "Nebo nastavte Cline jeho vlastními příkazy"
 
 msgid "The mcp add commands carry your personal access URL - do not share them. The last command makes the recommended LLM Cline's default provider."
 msgstr "Příkazy mcp add obsahují vaši osobní přístupovou URL – nesdílejte je. Poslední příkaz nastaví doporučené LLM jako výchozího poskytovatele Cline."
+
+msgid "Chat"
+msgstr "Chat"
+
+msgid "Model"
+msgstr "Model"
+
+msgid "tools: your selected MCP servers"
+msgstr "nástroje: vámi vybrané MCP servery"
+
+msgid "Auto-approve read-only tools"
+msgstr "Automaticky schvalovat nástroje jen pro čtení"
+
+msgid "New chat"
+msgstr "Nový chat"
+
+msgid "No LLM is configured for this mcprack. An administrator sets RECOMMENDED_LLM_BASE_URL and RECOMMENDED_LLM_MODEL."
+msgstr "Pro tento mcprack není nastavené žádné LLM. Administrátor nastaví RECOMMENDED_LLM_BASE_URL a RECOMMENDED_LLM_MODEL."
+
+msgid "You have no MCP servers selected, so the assistant has no tools."
+msgstr "Nemáte vybrané žádné MCP servery, asistent proto nemá nástroje."
+
+msgid "Run"
+msgstr "Spustit"
+
+msgid "Denied by the user."
+msgstr "Zamítnuto uživatelem."
+
+msgid "Running…"
+msgstr "Probíhá…"
+
+msgid "Thinking…"
+msgstr "Přemýšlím…"
+
+msgid "read-only"
+msgstr "jen pro čtení"
+
+msgid "Tool call"
+msgstr "Volání nástroje"
+
+msgid "Reasoning"
+msgstr "Úvaha"
+
+msgid "Error"
+msgstr "Chyba"
+
+msgid "Ask anything. The assistant can use the MCP servers you selected; you approve every tool call."
+msgstr "Zeptejte se na cokoli. Asistent může používat vámi vybrané MCP servery; každé volání nástroje schvalujete vy."
+
+msgid "Stopped after too many tool rounds - ask again to continue."
+msgstr "Zastaveno po příliš mnoha kolech nástrojů – pokračujte dalším dotazem."
+
+msgid "Message… (Enter to send, Shift+Enter for a new line)"
+msgstr "Zpráva… (Enter odešle, Shift+Enter nový řádek)"
+
+msgid "Message"
+msgstr "Zpráva"
+
+msgid "Send"
+msgstr "Odeslat"
+
+msgid "May use the chat"
+msgstr "Smí používat chat"
+
+msgid "The chat is not enabled for your account. Ask an administrator."
+msgstr "Chat není pro váš účet povolen. Obraťte se na administrátora."

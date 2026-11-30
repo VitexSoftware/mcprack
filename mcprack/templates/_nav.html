@@ -13,6 +13,9 @@
     <div class="nav-group-title">{{ _('Workspace') }}</div>
     {{ nav_item('catalog.index', _('Overview'), 'M3 4h18v16H3zM7 8h10M7 12h6M7 16h10') }}
     {{ nav_item('catalog.servers', _('MCP servers'), 'M4 5h16M4 12h16M4 19h16M8 5v14', 'catalog.server') }}
+    {% if config.CHAT_ENABLED and config.RECOMMENDED_LLM_BASE_URL and config.RECOMMENDED_LLM_MODEL and current_user.chat_allowed %}
+    {{ nav_item('chat.index', _('Chat'), 'M4 5h16v11H9l-5 4z', 'chat.') }}
+    {% endif %}
   </div>
   {% if current_user.is_admin %}
   <div class="nav-group">

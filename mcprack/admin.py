@@ -1490,6 +1490,7 @@ def user_new():
             email=request.form.get("email", ""),
             auth_type="local",
             is_admin=request.form.get("is_admin") == "on",
+            chat_allowed=request.form.get("chat_allowed") == "on",
         )
         user.set_password(password)
         db.session.add(user)
@@ -1578,6 +1579,7 @@ def user_edit(user_id):
                 return redirect(url_for("admin.user_edit", user_id=user_id))
         user.is_admin = request.form.get("is_admin") == "on"
         user.is_active_flag = request.form.get("is_active") == "on"
+        user.chat_allowed = request.form.get("chat_allowed") == "on"
         if not user.is_active_flag:
             # a disabled account must not keep running MCP servers
             accounts.stop_processes(user)

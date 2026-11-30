@@ -1465,6 +1465,9 @@ components:
           type: boolean
         is_active:
           type: boolean
+        chat_allowed:
+          type: boolean
+          description: May use the web chat (/chat) with the recommended LLM.
         mfa_enabled:
           type: boolean
           description: Whether the user has two-factor authentication (TOTP) switched on.
@@ -1503,6 +1506,9 @@ components:
         is_admin:
           type: boolean
           default: false
+        chat_allowed:
+          type: boolean
+          default: true
 
     UserUpdate:
       type: object
@@ -1510,6 +1516,8 @@ components:
         is_admin:
           type: boolean
         is_active:
+          type: boolean
+        chat_allowed:
           type: boolean
         password:
           type: string

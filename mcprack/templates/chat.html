@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Chat') }} — mcprack{% endblock %}
+{% block content %}
+
+<section class="section chat-page">
+  <div class="chat-head">
+    <div>
+      <h1 class="mb-0">{{ _('Chat') }}</h1>
+      {% if llm %}
+      <p class="text-sm text-muted mb-0">{{ _('Model') }} <code>{{ llm.model }}</code> · {{ _('tools: your selected MCP servers') }} <span id="chat-tool-count"></span></p>
+      {% endif %}
+    </div>
+    {% if llm %}
+    <div class="chat-controls">
+      <label class="text-sm"><input type="checkbox" id="chat-auto-readonly"> {{ _('Auto-approve read-only tools') }}</label>
+      <button type="button" id="chat-new" class="btn btn-secondary">{{ _('New chat') }}</button>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if chat_denied %}
+  <div class="card">
+    <p class="mb-0">{{ _('The chat is not enabled for your account. Ask an administrator.') }}</p>
+  </div>
+  {% elif not llm %}
+  <div class="card">
+    <p class="mb-0">{{ _('No LLM is configured for this mcprack. An administrator sets RECOMMENDED_LLM_BASE_URL and RECOMMENDED_LLM_MODEL.') }}</p>
+  </div>
+  {% else %}
+  {% if not has_servers %}
+  <p class="text-sm text-muted">{{ _('You have no MCP servers selected, so the assistant has no tools.') }} <a href="{{ url_for('catalog.servers') }}">{{ _('Browse MCP servers') }}</a></p>
+  {% endif %}
+
+  <div id="chat"
+       data-complete-url="{{ url_for('chat.complete') }}"
+       data-tool-url="{{ url_for('chat.tool') }}"
+       data-tools-url="{{ url_for('chat.tools') }}"
+       data-csrf="{{ csrf_token() }}"
+       data-t-approve="{{ _('Run') }}"
+       data-t-deny="{{ _('Deny') }}"
+       data-t-denied="{{ _('Denied by the user.') }}"
+       data-t-running="{{ _('Running…') }}"
+       data-t-thinking="{{ _('Thinking…') }}"
+       data-t-readonly="{{ _('read-only') }}"
+       data-t-tool="{{ _('Tool call') }}"
+       data-t-result="{{ _('Result') }}"
+       data-t-reasoning="{{ _('Reasoning') }}"
+       data-t-error="{{ _('Error') }}"
+       data-t-empty="{{ _('Ask anything. The assistant can use the MCP servers you selected; you approve every tool call.') }}"
+       data-t-limit="{{ _('Stopped after too many tool rounds - ask again to continue.') }}">
+    <div id="chat-log" class="chat-log" aria-live="polite"></div>
+    <form id="chat-form" class="chat-form">
+      <textarea id="chat-input" rows="3" placeholder="{{ _('Message… (Enter to send, Shift+Enter for a new line)') }}" aria-label="{{ _('Message') }}"></textarea>
+      <button type="submit" id="chat-send" class="btn btn-primary">{{ _('Send') }}</button>
+    </form>
+  </div>
+  {% endif %}
+</section>
+
+{% if llm %}<script src="{{ url_for('static', filename='chat.js') }}"></script>{% endif %}
+{% endblock %}

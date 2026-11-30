@@ -62,6 +62,9 @@
           <div class="checkbox-group">
             <label><input type="checkbox" name="is_admin" {{ "checked" if user and user.is_admin else "" }}> {{ _('Admin') }}</label>
           </div>
+          <div class="checkbox-group">
+            <label><input type="checkbox" name="chat_allowed" {{ "checked" if not user or user.chat_allowed else "" }}> {{ _('May use the chat') }}</label>
+          </div>
         </div>
       </div>
 

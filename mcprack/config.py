@@ -174,6 +174,14 @@ class Config:
     RECOMMENDED_LLM_PROVIDER = os.environ.get("RECOMMENDED_LLM_PROVIDER", "openai-compatible")
     RECOMMENDED_LLM_CONTEXT_WINDOW = os.environ.get("RECOMMENDED_LLM_CONTEXT_WINDOW", "")
     RECOMMENDED_LLM_API_KEY = os.environ.get("RECOMMENDED_LLM_API_KEY", "")
+    # Web chat (/chat) with that LLM, the user's MCP servers as tools. Shown
+    # only when an LLM is advertised; CHAT_ENABLED=false hides it anyway.
+    CHAT_ENABLED = os.environ.get("CHAT_ENABLED", "true").lower() in ("true", "1", "yes")
+    CHAT_SYSTEM_PROMPT = os.environ.get("CHAT_SYSTEM_PROMPT", "")
+    CHAT_LLM_TIMEOUT = float(os.environ.get("CHAT_LLM_TIMEOUT", "100"))  # below gunicorn's --timeout 120
+    CHAT_TOOL_TIMEOUT = float(os.environ.get("CHAT_TOOL_TIMEOUT", "90"))
+    CHAT_RATE_LIMIT = os.environ.get("CHAT_RATE_LIMIT", "60 per minute")
+    CHAT_TOOL_RATE_LIMIT = os.environ.get("CHAT_TOOL_RATE_LIMIT", "120 per minute")
 
     LDAP_ENABLED = os.environ.get("LDAP_ENABLED", "false").lower() in ("true", "1", "yes")
     LDAP_SERVER = os.environ.get("LDAP_SERVER", "ldap://10.11.25.3:389")

@@ -88,6 +88,8 @@ REVIEWED_SAFE = {
     "api.tokens_create": "caller's own API token",
     "api.tokens_delete": "caller's own API token",
     "management_mcp.endpoint": "dispatches only through the REST API's per-operation demo protections",
+    "chat.complete": "asks the advertised LLM on behalf of the caller; nothing is stored",
+    "chat.tool": "runs a tool through the caller's own aggregate relay, like any MCP client",
     # OAuth endpoints (only mounted with OAUTH_ENABLED)
     "oauth.authorize": "consent for the logged-in user",
     "oauth.issue_token": "token endpoint",

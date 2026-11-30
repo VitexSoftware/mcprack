@@ -213,6 +213,7 @@ for humans is still a separate future improvement.)
 - **Secrets in Vaultwarden, plain config in the DB** — Only the values an admin marks "citlivé"/sensitive (API keys, tokens, passwords) go to Vaultwarden; everything else lives directly in mcprack's own database, no Vaultwarden round-trip needed
 - **User-level credential override** — Users can optionally provide their own credentials for any server (stored as `MCP-<server>-user-<username>` in Vaultwarden, or locally encrypted if Vaultwarden isn't configured)
 - **Recommended agent: Cline CLI + local LLM** — mcprack recommends the open-source [Cline CLI](#cline-cli-recommended-agent) (package `cline-client`) over Claude Code / Copilot, and advertises the LLM it should use (`RECOMMENDED_LLM_*`, `GET /api/v1/me/agent`); `mcprack-sync-cline` sets both up in one step
+- **Web chat** — `/chat`: talk to the recommended LLM in the browser with your selected MCP servers as tools; every tool call is approved like in Cline (read-only tools optionally automatically); administrators allow or deny it per user (allowed by default) — see [Web chat](#web-chat)
 - **Multi-client support** — Generate configs for Cline CLI (`cline`), Claude Code (secret-free `.mcp.json`, see [Claude Code](#claude-code)), Cursor, VS Code / GitHub Copilot (`claude`, `claude-code`, `cursor`, `vscode`/`copilot` API clients)
 - **Client sync utilities** — Companion packages `mcprack-sync-cline`, `mcprack-sync-claude`, `mcprack-sync-cursor`, and `mcprack-sync-vscode` pull `/api/v1/me/config/<client>` with a personal API token and keep the local IDE/desktop config files up to date (optional systemd user timers)
 - **Admin config hand-off** — Admins can view and download any user's client config from Admin → Users, for users who never log into the web UI themselves
@@ -1208,6 +1209,39 @@ Without the sync tool, *View & Copy* shows the equivalent commands
 (`cline mcp add mcprack <url> --transport streamableHttp --yes` and
 `cline auth -p openai-compatible -b <base_url> -m <model> -k none`).
 `mcprack user config verify USERNAME cline` checks the generated URL.
+
+### Web chat
+
+As soon as an LLM is advertised (`RECOMMENDED_LLM_BASE_URL` + `_MODEL`),
+every user gets **Chat** in the navigation (`/chat`): a simple browser
+counterpart of Cline. The assistant's tools are the MCP servers the user
+selected — reached through the user's own aggregate relay, so selection, ACL
+and credentials apply exactly as for any MCP client. Nothing runs on the
+mcprack host itself (no shell, no file access); give the assistant files
+through a filesystem MCP server instead.
+
+- Every tool call is shown with its arguments and runs only after the user
+  clicks **Run** (or **Deny**). Tools annotated `readOnlyHint` can be approved
+  automatically with *Auto-approve read-only tools*.
+- The conversation lives in the browser tab (sessionStorage); the server
+  stores nothing but the audit entry (`tool_call`, `chat: <tool>`) for each
+  executed tool. The system prompt is set by the server and the LLM key never
+  reaches the browser.
+- **Permission:** Admin → Users → *May use the chat* (API: `chat_allowed` on
+  `/api/v1/admin/users/<id>`). Allowed by default, so the chat is ready for
+  everybody as soon as a working LLM is configured; untick it to take it away
+  from a user.
+
+| Env | Default | Role |
+|---|---|---|
+| `CHAT_ENABLED` | `true` | `false` hides the chat for everybody |
+| `CHAT_SYSTEM_PROMPT` | built in | System prompt sent with every request |
+| `CHAT_LLM_TIMEOUT` / `CHAT_TOOL_TIMEOUT` | `100` / `90` s | Keep below gunicorn's `--timeout 120` |
+| `CHAT_RATE_LIMIT` / `CHAT_TOOL_RATE_LIMIT` | `60` / `120 per minute` | Per-client rate limits |
+
+Thinking models (Qwen3.x on llama.cpp) sometimes leave the answer in
+`reasoning_content` when tools are offered; the chat shows it as the answer,
+and otherwise shows the reasoning collapsed next to it.
 
 ### Claude Code
 

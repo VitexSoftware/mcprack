@@ -86,6 +86,7 @@ URLs remain valid either way.
 | `PROXY_BEARER_ENABLED` | `true` | API tokens with `proxy:access` on the tokenless routes even without OAuth |
 | `PROXY_TOKEN_MAX_AGE_SECONDS` | empty | Path-token lifetime; empty = never expires |
 | `RECOMMENDED_AGENT` | `cline` | Client card shown first / "Recommended"; `GET /api/v1/me/agent` |
+| `CHAT_ENABLED` | `true` | Web chat `/chat` (`chat.py`) when an LLM is advertised; per-user `User.chat_allowed` (default true, Admin → Users) |
 | `RECOMMENDED_LLM_BASE_URL` / `_MODEL` | empty | LLM advertised to users (both needed); `_PROVIDER` (`openai-compatible`), `_CONTEXT_WINDOW`, `_API_KEY` (`none`, given to every user) |
 
 The `cline` format (`config_formats.render_cline_config`) emits
@@ -93,6 +94,13 @@ The `cline` format (`config_formats.render_cline_config`) emits
 3.0.x does not expand `${VAR}` (verified), so `cline` must stay out of
 `BEARER_CLIENTS`. `mcprack-sync-cline` (sibling repo) also writes the
 advertised LLM into `~/.cline/data/settings/providers.json`.
+
+The web chat (`chat.py`) is stateless: the browser sends the conversation,
+`_clean_messages` rebuilds it from known fields (no `system` role from the
+browser), and tools run via `probe.rpc()` against the caller's **path-token
+aggregate URL** — never in-process, so the relay's ACL/selection/credential
+checks apply. Keep it that way; do not give the chat shell or file access on
+the mcprack host.
 
 Config download (`/download/<client>`, `/view/<client>`,
 `/api/v1/me/config/<client>`) defaults to one aggregate `url` named `mcprack`
