@@ -1343,8 +1343,11 @@ through a filesystem MCP server instead.
   small server icon is shown next to its tool calls in the conversation.
 - Message times are displayed in the browser. **Download Markdown** and
   **Download JSON** export the current tab's conversation without uploading
-  it to mcprack. A small pixel caterpillar animates while the model is
-  answering and celebrates when the response arrives.
+  it to mcprack. While the model is answering, a small pixel caterpillar of
+  the Larentiinae subfamily (a geometrid looper) walks across the chat: legs
+  only at the front and rear, so it pulls its back end up into a loop and
+  then stretches its front forward. It rests stiffly like a twig and
+  celebrates when the response arrives.
 - The conversation lives in the browser tab (sessionStorage); the server
   stores nothing but the audit entry (`tool_call`, `chat: <tool>`) for each
   executed tool. The system prompt is set by the server and the LLM key never
