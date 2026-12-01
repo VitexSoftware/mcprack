@@ -19,6 +19,7 @@ HARDENING_MIGRATIONS = [
     ("add_user_mfa", "add_login_throttle", "users", "totp_enabled"),
     ("add_user_mfa", "add_login_throttle", "users", "totp_last_step"),
     ("add_user_mfa", "add_login_throttle", "users", "recovery_codes"),
+    ("add_server_tool_prefix", "add_chat_presets", "mcp_servers", "tool_prefix"),
 ]
 
 
@@ -105,3 +106,22 @@ def test_add_user_mfa_leaves_existing_accounts_without_a_second_factor(file_app)
     with db.engine.begin() as conn:
         assert conn.execute(text("SELECT username FROM users WHERE id = 1")).scalar() == "old"
     upgrade()
+
+
+def test_tool_prefix_migration_fills_existing_servers_in_id_order(file_app):
+    """Existing servers get their prefix from the name; on a clash the older
+    server keeps the plain one (vitex#218)."""
+    from sqlalchemy import text
+
+    downgrade(revision="add_chat_presets")
+    with db.engine.begin() as connection:
+        for name in ("mcp-server-email", "email", "mcprack-management"):
+            connection.execute(
+                text("INSERT INTO mcp_servers (uuid, name, label, transport, command, enabled, allow_user_override) "
+                     "VALUES (:uuid, :name, :name, 'stdio', '/bin/true', 1, 1)"),
+                {"uuid": name, "name": name},
+            )
+    upgrade()
+    with db.engine.connect() as connection:
+        rows = connection.execute(text("SELECT name, tool_prefix FROM mcp_servers ORDER BY id")).all()
+    assert rows == [("mcp-server-email", "email"), ("email", "email_2"), ("mcprack-management", "management")]

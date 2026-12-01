@@ -214,6 +214,7 @@ def _server_summary(server):
     return {
         "id": server.id,
         "name": server.name,
+        "tool_prefix": server.tool_prefix,
         "label": server.label,
         "description": server.description,
         "transport": server.transport,
@@ -771,8 +772,22 @@ def admin_server_update(server_id):
     )
     if errors:
         return api_error(400, "invalid_request", "; ".join(errors))
+    new_prefix = data.get("tool_prefix", server.tool_prefix)
+    if new_prefix != server.tool_prefix:
+        from . import tool_prefix as tool_prefix_rules
+
+        problem = tool_prefix_rules.error(new_prefix)
+        if problem:
+            return api_error(400, "invalid_request", problem)
+        if McpServer.query.filter(McpServer.tool_prefix == new_prefix, McpServer.id != server.id).first():
+            return api_error(409, "conflict", f"tool_prefix '{new_prefix}' is used by another server")
+        warnings = list(warnings) + [
+            f"tool_prefix {server.tool_prefix} -> {new_prefix} renames every tool of this server in the "
+            "aggregate; clients that stored the old names (permissions, workflows) must be updated"
+        ]
 
     before = server_changes.snapshot(server)
+    server.tool_prefix = new_prefix
     admin._apply_server_fields(server, update)
     secrets_error = None
     if "env" in data or "secrets" in data:

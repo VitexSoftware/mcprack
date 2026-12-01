@@ -60,6 +60,7 @@ def snapshot(server):
         "allow_user_override": bool(server.allow_user_override),
         "auth_header_name": server.auth_header_name,
         "auth_env_key": server.auth_env_key,
+        "tool_prefix": getattr(server, "tool_prefix", None),
         "env_keys": sorted((server.env_config or {}).keys()),
         "secret_keys": sorted(server.env_var_names or []),
     }
@@ -91,8 +92,8 @@ def describe(before, after):
         )
     if before["url"] != after["url"]:
         changes.append(f"url {_clip(before['url'])} -> {_clip(after['url'])}")
-    for name in ("transport", "enabled", "allow_user_override", "auth_header_name", "auth_env_key"):
-        if before[name] != after[name]:
+    for name in ("transport", "enabled", "allow_user_override", "auth_header_name", "auth_env_key", "tool_prefix"):
+        if before.get(name) != after.get(name):
             changes.append(f"{name} {_clip(before[name])} -> {_clip(after[name])}")
     for label, key in (("env", "env_keys"), ("secret", "secret_keys")):
         added = sorted(set(after[key]) - set(before[key]))

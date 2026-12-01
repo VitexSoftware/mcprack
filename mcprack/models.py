@@ -12,6 +12,9 @@ from authlib.integrations.sqla_oauth2 import (
 from flask_login import UserMixin
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from sqlalchemy import event, select
+
+from . import tool_prefix as tool_prefix_rules
 from .extensions import db
 
 
@@ -344,6 +347,10 @@ class McpServer(db.Model):
     # random one here. Public pages are addressed by it (/servers/<uuid>).
     uuid = db.Column(db.String(36), unique=True, nullable=False, index=True, default=lambda: str(uuid_module.uuid4()))
     name = db.Column(db.String(150), unique=True, nullable=False, index=True)
+    # Stable prefix of this server's tools in the aggregate (`<prefix>__<tool>`),
+    # assigned from `name` on insert and kept when the name changes - see
+    # tool_prefix.py. Changing it renames every tool a client may have stored.
+    tool_prefix = db.Column(db.String(24), unique=True, nullable=True, index=True)
     label = db.Column(db.String(255), nullable=False)
     description = db.Column(db.Text, nullable=True)
 
@@ -746,3 +753,13 @@ class ChatPresetShare(db.Model):
 
     preset = db.relationship("ChatPreset", back_populates="shares")
     user = db.relationship("User", backref=db.backref("chat_preset_shares", cascade="all, delete-orphan"))
+
+
+@event.listens_for(McpServer, "before_insert")
+def _assign_tool_prefix(mapper, connection, server):
+    """Every new server gets its stable aggregate prefix (vitex#218)."""
+    if server.tool_prefix:
+        return
+    table = McpServer.__table__
+    taken = {row[0] for row in connection.execute(select(table.c.tool_prefix)) if row[0]}
+    server.tool_prefix = tool_prefix_rules.unique(server.name, taken)

@@ -529,6 +529,10 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/ServerDetail"
+        "400":
+          description: Invalid field, e.g. a malformed tool_prefix
+        "409":
+          description: tool_prefix is used by another server
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1535,6 +1539,13 @@ components:
           type: integer
         name:
           type: string
+        tool_prefix:
+          type: string
+          nullable: true
+          description: >-
+            Stable prefix of this server's tools in the aggregate
+            (`<tool_prefix>__<tool>`), assigned from the name when the server
+            is created and kept when it is renamed.
         label:
           type: string
         description:
@@ -1670,6 +1681,15 @@ components:
     ServerUpdate:
       allOf:
         - $ref: "#/components/schemas/ServerCreate"
+        - type: object
+          properties:
+            tool_prefix:
+              type: string
+              pattern: "^[a-z][a-z0-9_]{0,23}$"
+              description: >-
+                Renames every tool of this server in the aggregate - a contract
+                change for clients that stored the old names (the answer carries
+                a warning). Must not end with `_` or contain `__`; unique.
       description: Same shape as ServerCreate; any field omitted keeps its current value.
 
     Selection:

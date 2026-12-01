@@ -361,7 +361,9 @@ def test_aggregate_proxy_uses_only_current_selected_allowed_servers(app, client)
     assert captured["user_id"] == user_id
     assert len(captured["connectors"]) == 1
     connector = captured["connectors"][0]
-    assert connector["namespace"] == f"jenkins_{selected_id}"
+    # stable "<prefix>__<tool>" names; the old "<name>_<id>" still accepted (vitex#218)
+    assert connector["namespace"] == "jenkins_" and connector["label"] == "jenkins"
+    assert connector["legacy_namespace"] == f"jenkins_{selected_id}"
     signed_parts = connector["url"].rstrip("/").split("/")
     claims = _parse_proxy_token(signed_parts[-2])
     assert claims["u"] == user_id and claims["s"] == selected_id

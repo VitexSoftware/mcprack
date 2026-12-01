@@ -360,7 +360,7 @@ def _record_backend_failure(namespace, operation, exc):
     failures = _FAILURES.get()
     if failures is not None:
         failures.setdefault(namespace, reason)
-    logger.warning("aggregate backend %s: %s failed: %s", namespace, operation, reason)
+    logger.warning("aggregate backend %s: %s failed: %s", _display(namespace), operation, reason)
 
 
 _namespaced_client_class = None
@@ -405,7 +405,30 @@ def _namespaced_client(url, namespace, **kwargs):
     return client
 
 
-def _aggregate_guard(namespaces):
+# Clients (Claude, OpenAI-style) accept tool names of ^[a-zA-Z0-9_-]{1,64}$.
+MAX_TOOL_NAME = 64
+_TOOL_NAME = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+
+
+def _display(namespace):
+    """`cnb_cache_` (the FastMCP namespace) as people know it: `cnb_cache`."""
+    return (namespace or "").rstrip("_") or namespace
+
+
+def _short_tool_name(name):
+    """A client-acceptable stand-in for a too long or odd tool name: the start
+    of the name plus 6 hex characters of its hash - stable across restarts."""
+    import hashlib
+
+    digest = hashlib.sha256(name.encode()).hexdigest()[:6]
+    head = re.sub(r"[^a-zA-Z0-9_-]", "_", name)[: MAX_TOOL_NAME - 7]
+    return f"{head}_{digest}"
+
+
+def _aggregate_guard(namespaces, legacy=None):
+    """Middleware of the composition: backend failures (see _FAILURES), the
+    transition from `<name>_<id>_<tool>` names (`legacy`: old namespace -> new
+    namespace) and tool names a client would refuse."""
     from fastmcp.exceptions import ToolError
     from fastmcp.server.middleware import Middleware
     from mcp.types import INTERNAL_ERROR
@@ -423,9 +446,29 @@ def _aggregate_guard(namespaces):
             return McpError(ErrorData(code=INTERNAL_ERROR, message=message))
 
     ordered = sorted(namespaces, key=len, reverse=True)
+    legacy = dict(legacy or {})
+    legacy_ordered = sorted(legacy, key=len, reverse=True)
+    shortened = {}  # short name -> real name, filled by tools/list
 
     def namespace_of(tool_name):
         return next((ns for ns in ordered if tool_name.startswith(ns + "_")), None)
+
+    def real_name(name):
+        if name in shortened:
+            return shortened[name]
+        if namespace_of(name) is None:
+            for old in legacy_ordered:
+                if name.startswith(old + "_"):
+                    new = legacy[old] + "_" + name[len(old) + 1:]
+                    logger.info("aggregate tools/call: legacy tool name %s used for %s", _safe(name), _safe(new))
+                    return new
+        return name
+
+    def _safe(name):
+        return re.sub(r"[^A-Za-z0-9_.-]", "?", (name or "")[:128])
+
+    def summary_of(failures):
+        return "; ".join(f"{_display(ns)} ({reason})" for ns, reason in sorted(failures.items()))
 
     class AggregateGuard(Middleware):
         async def on_request(self, context, call_next):
@@ -439,7 +482,7 @@ def _aggregate_guard(namespaces):
             tools = await call_next(context)
             failures = _FAILURES.get() or {}
             if failures:
-                summary = "; ".join(f"{ns} ({reason})" for ns, reason in sorted(failures.items()))
+                summary = summary_of(failures)
                 logger.warning(
                     "aggregate tools/list: %d of %d MCP servers did not answer: %s",
                     len(failures), len(namespaces), summary,
@@ -448,23 +491,35 @@ def _aggregate_guard(namespaces):
                     raise protocol_error(
                         f"None of the {len(namespaces)} MCP servers of this aggregate answered: {summary}"
                     )
-            return tools
+            listed = []
+            for tool in tools:
+                if not _TOOL_NAME.match(tool.name):
+                    short = _short_tool_name(tool.name)
+                    if shortened.get(short) != tool.name:
+                        logger.warning("aggregate tools/list: tool %s is listed as %s (%d characters or odd ones)",
+                                       _safe(tool.name), short, len(tool.name))
+                    shortened[short] = tool.name
+                    tool = tool.model_copy(update={"name": short})
+                listed.append(tool)
+            return listed
 
         async def on_call_tool(self, context, call_next):
+            asked = getattr(context.message, "name", "") or ""
+            name = real_name(asked)
+            if name != asked:
+                context = context.copy(message=context.message.model_copy(update={"name": name}))
             try:
                 return await call_next(context)
             except Exception as exc:
-                name = getattr(context.message, "name", "") or ""
                 namespace = namespace_of(name)
                 reason = (_FAILURES.get() or {}).get(namespace) if namespace else None
                 if namespace is None or (reason is None and isinstance(exc, ToolError)):
                     raise  # not ours to explain: the backend's own tool error, or no such server
                 reason = reason or _failure_reason(exc)
                 logger.warning(
-                    "aggregate tools/call %s: MCP server %s failed: %s",
-                    re.sub(r"[^A-Za-z0-9_.-]", "?", name[:128]), namespace, reason,
+                    "aggregate tools/call %s: MCP server %s failed: %s", _safe(asked), _display(namespace), reason,
                 )
-                raise ToolError(f"MCP server '{namespace}' failed: {reason}") from exc
+                raise ToolError(f"MCP server '{_display(namespace)}' failed: {reason}") from exc
 
     return AggregateGuard()
 
@@ -488,7 +543,8 @@ def build_composition_server(config, proxy_factory=None):
         else:
             backend = proxy_factory(entry["url"])
         server.mount(backend, namespace=entry["namespace"])
-    server.add_middleware(_aggregate_guard(namespaces))
+    legacy = {entry["legacy_namespace"]: entry["namespace"] for entry in config["servers"] if entry.get("legacy_namespace")}
+    server.add_middleware(_aggregate_guard(namespaces, legacy))
     return server
 
 

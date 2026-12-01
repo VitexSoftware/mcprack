@@ -922,12 +922,36 @@ def user_proxy_mcp_oauth(server_id):
     return _serve_user_proxy_mcp(user, server_id)
 
 
+def _legacy_namespace(server):
+    """The aggregate's tool prefix before vitex#218: `<name>_<id>`."""
+    return f"{re.sub(r'[^A-Za-z0-9_]+', '_', server.name).strip('_') or 'server'}_{server.id}"
+
+
+def _legacy_tool_names_enabled():
+    return str(current_app.config.get("AGGREGATE_LEGACY_TOOL_NAMES", "true")).lower() in ("1", "true", "yes", "on")
+
+
+def _ensure_tool_prefixes(servers):
+    """A row written straight into the database may lack its prefix."""
+    from . import tool_prefix as tool_prefix_rules
+
+    missing = [server for server in servers if not server.tool_prefix]
+    if not missing:
+        return
+    taken = {row[0] for row in db.session.query(McpServer.tool_prefix).filter(McpServer.tool_prefix.isnot(None))}
+    for server in missing:
+        server.tool_prefix = tool_prefix_rules.unique(server.name, taken)
+        taken.add(server.tool_prefix)
+    db.session.commit()
+
+
 def _composition_fingerprint(user, servers):
     max_age = current_app.config.get("PROXY_TOKEN_MAX_AGE")
     payload = {
         "user_id": user.id,
         "token_version": user.token_version or 0,
-        "servers": [(server.id, server.name) for server in servers],
+        "servers": [(server.id, server.name, server.tool_prefix) for server in servers],
+        "legacy_tool_names": _legacy_tool_names_enabled(),
         "signing_keys": [hashlib.sha256(key.encode()).hexdigest() for key in _signing_keys()],
         "token_window": int(time.time() // max_age) if max_age and max_age > 0 else None,
     }
@@ -967,15 +991,20 @@ def _serve_user_composition(user):
     if not servers:
         abort(403)
 
+    _ensure_tool_prefixes(servers)
+    legacy = _legacy_tool_names_enabled()
     connectors = []
     for server in servers:
-        namespace = re.sub(r"[^A-Za-z0-9_]+", "_", server.name).strip("_") or "server"
-        connectors.append(
-            {
-                "namespace": f"{namespace}_{server.id}",
-                "url": _signed_proxy_relay_url(user, server),
-            }
-        )
+        connector = {
+            # FastMCP joins namespace and tool with "_": "<prefix>_" gives the
+            # stable "<prefix>__<tool>" (vitex#218).
+            "namespace": f"{server.tool_prefix}_",
+            "label": server.tool_prefix,
+            "url": _signed_proxy_relay_url(user, server),
+        }
+        if legacy:
+            connector["legacy_namespace"] = _legacy_namespace(server)
+        connectors.append(connector)
 
     try:
         port = composition_proxy.ensure_user_composition_proxy(

@@ -292,3 +292,96 @@ def test_failure_reasons_never_carry_the_relay_token():
 def test_failure_reasons_are_one_bounded_line():
     reason = composition_proxy._failure_reason(RuntimeError("bad\nINFO forged\r\n" + "x" * 500))
     assert "\n" not in reason and "\r" not in reason and len(reason) == 300
+
+
+# --- stable tool names: <prefix>__<tool>, old <name>_<id>_<tool> still callable ---------
+
+
+def _prefixed(legacy=True):
+    backend = _healthy()
+    entry = {"namespace": "cnb_cache_", "label": "cnb_cache", "url": "http://unused.test/cnb"}
+    if legacy:
+        entry["legacy_namespace"] = "mcp_server_cnb_cache_2"
+    return composition_proxy.build_composition_server({"servers": [entry]}, proxy_factory=lambda _url: backend)
+
+
+def test_tools_are_listed_with_the_stable_prefix_only():
+    from fastmcp import Client
+
+    async def run():
+        async with Client(_prefixed(), timeout=30) as client:
+            return [tool.name for tool in await client.list_tools()]
+
+    assert sorted(asyncio.run(run())) == ["cnb_cache__broken", "cnb_cache__ping"]
+
+
+def test_an_old_tool_name_still_works_during_the_transition(caplog):
+    from fastmcp import Client
+
+    async def run():
+        async with Client(_prefixed(), timeout=30) as client:
+            return (await client.call_tool("mcp_server_cnb_cache_2_ping", {})).data
+
+    with caplog.at_level("INFO", logger="mcprack.composition_proxy"):
+        assert asyncio.run(run()) == "pong"
+    assert "legacy tool name mcp_server_cnb_cache_2_ping used for cnb_cache__ping" in caplog.text
+
+
+def test_without_the_transition_an_old_name_is_unknown():
+    import pytest
+    from fastmcp import Client
+    from fastmcp.exceptions import ToolError
+
+    async def run():
+        async with Client(_prefixed(legacy=False), timeout=30) as client:
+            return await client.call_tool("mcp_server_cnb_cache_2_ping", {})
+
+    with pytest.raises(ToolError):
+        asyncio.run(run())
+
+
+def test_a_tool_name_over_64_characters_is_shortened_and_still_callable():
+    from fastmcp import Client
+
+    backend = FastMCP("long")
+    long_name = "get_" + "very_" * 14 + "long"
+
+    @backend.tool(name=long_name)
+    def long_tool() -> str:
+        return "long ok"
+
+    server = composition_proxy.build_composition_server(
+        {"servers": [{"namespace": "judr_", "label": "judr", "url": "http://unused.test/j"}]},
+        proxy_factory=lambda _url: backend,
+    )
+
+    async def run():
+        async with Client(server, timeout=30) as client:
+            names = [tool.name for tool in await client.list_tools()]
+            return names, (await client.call_tool(names[0], {})).data
+
+    names, data = asyncio.run(run())
+    assert len(names[0]) == 64 and names[0].startswith("judr__get_very_")
+    assert names[0] == composition_proxy._short_tool_name("judr__" + long_name)  # stable across restarts
+    assert data == "long ok"
+
+
+def test_failures_name_the_server_without_the_separator():
+    import pytest
+    from fastmcp import Client
+    from fastmcp.exceptions import ToolError
+
+    silent, port = _dead_port()
+    server = composition_proxy.build_composition_server(
+        {"servers": [{"namespace": "management_", "label": "management", "url": f"http://127.0.0.1:{port}/mcp",
+                      "legacy_namespace": "mcprack_management_28"}], "backend_timeout": 2}
+    )
+
+    async def run():
+        async with Client(server, timeout=30) as client:
+            return await client.call_tool("mcprack_management_28_mcprack_list_subscriptions", {})
+
+    with pytest.raises(ToolError) as failure:
+        asyncio.run(run())
+    silent.close()
+    assert "MCP server 'management' failed:" in str(failure.value)

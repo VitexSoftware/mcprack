@@ -327,6 +327,10 @@ TOOLS = [
                 "category": {"type": ["string", "null"]},
                 "env": {"type": "object", "additionalProperties": True},
                 "secrets": {"type": "object", "additionalProperties": True},
+                "tool_prefix": {
+                    "type": "string",
+                    "description": "Aggregate tool prefix; changing it renames every tool of the server for all clients.",
+                },
             },
             ("server_id",),
         ),
@@ -336,7 +340,7 @@ TOOLS = [
         "admin": True,
         "body": (
             "label", "description", "transport", "command", "args", "url",
-            "enabled", "allow_user_override", "category", "env", "secrets",
+            "enabled", "allow_user_override", "category", "env", "secrets", "tool_prefix",
         ),
     },
     {
