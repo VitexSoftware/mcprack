@@ -518,3 +518,50 @@ def test_management_relay_withholds_administrative_tools_until_mfa_is_set_up(
         {"name": "mcprack_admin_list_users", "arguments": {}},
     )
     assert "error" in refused or refused["result"]["isError"] is True
+
+
+def test_aggregate_tools_call_reaches_management_as_the_right_user(oauth_app):
+    """The aggregate (a FastMCP composition) calls every backend through its
+    signed per-server relay URL; the management backend must see the user the
+    URL was signed for. End to end over HTTP, like on a server (vitex#218)."""
+    import asyncio
+    import threading
+
+    from fastmcp import Client
+    from werkzeug.serving import make_server
+
+    from mcprack import catalog, composition_proxy
+
+    setup = _subscribe_to_management(oauth_app)
+    with oauth_app.app_context():
+        intruder = _make_user("mallory")
+        db.session.add(UserServerSelection(user_id=intruder.id, server_id=setup["other_id"]))
+        db.session.commit()
+
+    httpd = make_server("127.0.0.1", 0, oauth_app, threaded=True)
+    port = httpd.server_port
+    oauth_app.config["PUBLIC_BASE_URL"] = f"http://127.0.0.1:{port}"
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        with oauth_app.app_context(), oauth_app.test_request_context():
+            user = db.session.get(User, setup["user_id"])
+            management = McpServer.query.filter_by(name="mcprack-management").one()
+            url = catalog._signed_proxy_relay_url(user, management)
+        assert url.startswith(f"http://127.0.0.1:{port}/proxy/mcp/")
+        server = composition_proxy.build_composition_server(
+            {"servers": [{"namespace": f"mcprack_management_{management.id}", "url": url}], "backend_timeout": 20}
+        )
+
+        async def run():
+            async with Client(server, timeout=60) as client:
+                names = [tool.name for tool in await client.list_tools()]
+                result = await client.call_tool(f"mcprack_management_{management.id}_mcprack_list_subscriptions", {})
+                return names, result
+
+        names, result = asyncio.run(run())
+    finally:
+        httpd.shutdown()
+
+    assert f"mcprack_management_{management.id}_mcprack_list_subscriptions" in names
+    subscribed = [row["server_id"] for row in result.structured_content["data"]]
+    assert subscribed == [management.id]  # alice's selection, not mallory's

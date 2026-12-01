@@ -2,10 +2,12 @@
 
 import argparse
 import contextlib
+import contextvars
 import fcntl
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import time
@@ -320,24 +322,168 @@ def configured_backend_timeout():
     return seconds if seconds > 0 else BACKEND_TIMEOUT
 
 
-def _bounded_proxy(url, timeout=None):
-    from fastmcp import Client
+# --- backend failures ---------------------------------------------------------------------
+# FastMCP's aggregate only logs a failing mounted provider ("Error during
+# list_tools from provider ProxyProvider()" - no name) and answers with the
+# others, so a client whose backends all failed got an empty tool list and no
+# error (vitex#218). Each backend's client therefore records its failures under
+# its namespace for the request being served; _AggregateGuard turns them into
+# a log line per backend, an error instead of an empty list, and a tool error
+# that names the server.
+_FAILURES = contextvars.ContextVar("mcprack_backend_failures", default=None)
+# Backend URLs are signed relay URLs: /proxy/mcp/<path token>/<server id>.
+_URL_TOKEN = re.compile(r"(/proxy/mcp/(?:chat/)?)[^/\s'\"]+(?=/)")
+_GUARDED_CLIENT_METHODS = (
+    "list_tools", "list_resources", "list_resource_templates", "list_prompts",
+    "call_tool_mcp", "get_prompt", "read_resource", "read_resource_mcp",
+)
+
+
+def _failure_reason(exc, limit=300):
+    """The innermost useful message of an exception chain, without tokens."""
+    parts, seen = [], set()
+    current = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        text = str(current).strip()
+        if text:
+            parts.append(f"{type(current).__name__}: {text}")
+        current = current.__cause__ or current.__context__
+    reason = parts[-1] if parts else type(exc).__name__
+    return _URL_TOKEN.sub(r"\1<token>", reason)[:limit]
+
+
+def _record_backend_failure(namespace, operation, exc):
+    reason = _failure_reason(exc)
+    failures = _FAILURES.get()
+    if failures is not None:
+        failures.setdefault(namespace, reason)
+    logger.warning("aggregate backend %s: %s failed: %s", namespace, operation, reason)
+
+
+_namespaced_client_class = None
+
+
+def _namespaced_client(url, namespace, **kwargs):
+    """A FastMCP Client that records its failures under `namespace`. The proxy
+    copies it per request (Client.new() keeps the subclass and attribute)."""
+    global _namespaced_client_class
+    if _namespaced_client_class is None:
+        from fastmcp import Client
+
+        def guarded(name):
+            original = getattr(Client, name)
+
+            async def method(self, *args, **kw):
+                try:
+                    return await original(self, *args, **kw)
+                except Exception as exc:
+                    _record_backend_failure(self.mcprack_namespace, name, exc)
+                    raise
+
+            method.__name__ = name
+            return method
+
+        attributes = {"mcprack_namespace": None}
+
+        async def __aenter__(self):
+            try:
+                return await Client.__aenter__(self)
+            except Exception as exc:
+                _record_backend_failure(self.mcprack_namespace, "connect", exc)
+                raise
+
+        attributes["__aenter__"] = __aenter__
+        for name in _GUARDED_CLIENT_METHODS:
+            if hasattr(Client, name):
+                attributes[name] = guarded(name)
+        _namespaced_client_class = type("NamespacedClient", (Client,), attributes)
+    client = _namespaced_client_class(url, **kwargs)
+    client.mcprack_namespace = namespace
+    return client
+
+
+def _aggregate_guard(namespaces):
+    from fastmcp.exceptions import ToolError
+    from fastmcp.server.middleware import Middleware
+    from mcp.types import INTERNAL_ERROR
+
+    try:  # mcp >= 2.0
+        from mcp.shared.exceptions import MCPError
+
+        def protocol_error(message):
+            return MCPError(INTERNAL_ERROR, message)
+    except ImportError:  # pragma: no cover - mcp 1.x
+        from mcp.shared.exceptions import McpError
+        from mcp.types import ErrorData
+
+        def protocol_error(message):
+            return McpError(ErrorData(code=INTERNAL_ERROR, message=message))
+
+    ordered = sorted(namespaces, key=len, reverse=True)
+
+    def namespace_of(tool_name):
+        return next((ns for ns in ordered if tool_name.startswith(ns + "_")), None)
+
+    class AggregateGuard(Middleware):
+        async def on_request(self, context, call_next):
+            token = _FAILURES.set({})
+            try:
+                return await call_next(context)
+            finally:
+                _FAILURES.reset(token)
+
+        async def on_list_tools(self, context, call_next):
+            tools = await call_next(context)
+            failures = _FAILURES.get() or {}
+            if failures:
+                summary = "; ".join(f"{ns} ({reason})" for ns, reason in sorted(failures.items()))
+                logger.warning(
+                    "aggregate tools/list: %d of %d MCP servers did not answer: %s",
+                    len(failures), len(namespaces), summary,
+                )
+                if not tools:
+                    raise protocol_error(
+                        f"None of the {len(namespaces)} MCP servers of this aggregate answered: {summary}"
+                    )
+            return tools
+
+        async def on_call_tool(self, context, call_next):
+            try:
+                return await call_next(context)
+            except Exception as exc:
+                name = getattr(context.message, "name", "") or ""
+                namespace = namespace_of(name)
+                reason = (_FAILURES.get() or {}).get(namespace) if namespace else None
+                if namespace is None or (reason is None and isinstance(exc, ToolError)):
+                    raise  # not ours to explain: the backend's own tool error, or no such server
+                reason = reason or _failure_reason(exc)
+                logger.warning("aggregate tools/call %s: MCP server %s failed: %s", name, namespace, reason)
+                raise ToolError(f"MCP server '{namespace}' failed: {reason}") from exc
+
+    return AggregateGuard()
+
+
+def _bounded_proxy(url, timeout=None, namespace=None):
     from fastmcp.server import create_proxy
 
     seconds = BACKEND_TIMEOUT if timeout is None else timeout
-    return create_proxy(Client(url, timeout=seconds, init_timeout=seconds))
+    return create_proxy(_namespaced_client(url, namespace or url, timeout=seconds, init_timeout=seconds))
 
 
 def build_composition_server(config, proxy_factory=None):
     from fastmcp import FastMCP
 
-    if proxy_factory is None:
-        timeout = config.get("backend_timeout") or BACKEND_TIMEOUT
-        proxy_factory = lambda url: _bounded_proxy(url, timeout=timeout)  # noqa: E731
-
+    timeout = config.get("backend_timeout") or BACKEND_TIMEOUT
     server = FastMCP("mcprack-composition")
+    namespaces = [entry["namespace"] for entry in config["servers"]]
     for entry in config["servers"]:
-        server.mount(proxy_factory(entry["url"]), namespace=entry["namespace"])
+        if proxy_factory is None:
+            backend = _bounded_proxy(entry["url"], timeout=timeout, namespace=entry["namespace"])
+        else:
+            backend = proxy_factory(entry["url"])
+        server.mount(backend, namespace=entry["namespace"])
+    server.add_middleware(_aggregate_guard(namespaces))
     return server
 
 

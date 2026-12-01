@@ -38,6 +38,15 @@ def test_composition_mounts_tools_resources_and_prompts_with_namespace():
     assert [str(resource.uri) for resource in resources] == ["data://records_3/records"]
     assert [prompt.name for prompt in prompts] == ["records_3_explain_record"]
 
+def _accept_forever(listener, held):
+    """Accept and hold connections until the listener is closed."""
+    while True:
+        try:
+            held.append(listener.accept())
+        except OSError:
+            return
+
+
 def test_a_backend_that_never_answers_does_not_hide_the_others():
     """One silent backend used to make tools/list of the whole aggregate time
     out, so the client saw no tools at all."""
@@ -52,7 +61,7 @@ def test_a_backend_that_never_answers_does_not_hide_the_others():
     silent.listen(5)
     port = silent.getsockname()[1]
     held = []
-    threading.Thread(target=lambda: [held.append(silent.accept()) for _ in range(10)], daemon=True).start()
+    threading.Thread(target=_accept_forever, args=(silent, held), daemon=True).start()
 
     healthy = FastMCP("healthy")
 
@@ -140,9 +149,141 @@ def test_build_uses_the_timeout_from_the_config(monkeypatch):
     used = []
     monkeypatch.setattr(
         composition_proxy, "_bounded_proxy",
-        lambda url, timeout=None: used.append(timeout) or FastMCP("x"),
+        lambda url, timeout=None, namespace=None: used.append(timeout) or FastMCP("x"),
     )
     composition_proxy.build_composition_server(
         {"servers": [{"namespace": "a_1", "url": "http://x/mcp"}], "backend_timeout": 25}
     )
     assert used == [25]
+
+
+# --- backend failures are named, logged and never an empty answer (vitex#218) -------------
+
+
+def _dead_port():
+    """A port that accepts connections and never answers."""
+    import socket
+    import threading
+
+    silent = socket.socket()
+    silent.bind(("127.0.0.1", 0))
+    silent.listen(5)
+    threading.Thread(target=_accept_forever, args=(silent, []), daemon=True).start()
+    return silent, silent.getsockname()[1]
+
+
+def _aggregate(backends):
+    """backends: namespace -> FastMCP server, or None for a dead one."""
+    silent, port = _dead_port()
+
+    def factory(url):
+        namespace = url.rsplit("/", 1)[-1]
+        if backends[namespace] is None:
+            return composition_proxy._bounded_proxy(f"http://127.0.0.1:{port}/mcp", timeout=2, namespace=namespace)
+        return backends[namespace]
+
+    server = composition_proxy.build_composition_server(
+        {"servers": [{"namespace": ns, "url": f"http://unused.test/{ns}"} for ns in backends]},
+        proxy_factory=factory,
+    )
+    return server, silent
+
+
+def _healthy():
+    healthy = FastMCP("healthy")
+
+    @healthy.tool
+    def ping() -> str:
+        return "pong"
+
+    @healthy.tool
+    def broken() -> str:
+        raise ValueError("the backend's own failure")
+
+    return healthy
+
+
+def test_a_dead_backend_is_logged_by_name_and_the_others_stay(caplog):
+    from fastmcp import Client
+
+    server, silent = _aggregate({"ok_1": _healthy(), "email_4": None})
+
+    async def run():
+        async with Client(server, timeout=30) as client:
+            return await client.list_tools()
+
+    with caplog.at_level("WARNING", logger="mcprack.composition_proxy"):
+        tools = asyncio.run(run())
+    silent.close()
+    assert sorted(t.name for t in tools) == ["ok_1_broken", "ok_1_ping"]
+    text = caplog.text
+    assert "aggregate backend email_4" in text
+    assert "1 of 2 MCP servers did not answer: email_4 (" in text
+
+
+def test_when_every_backend_fails_tools_list_is_an_error_not_empty():
+    from fastmcp import Client
+
+    server, silent = _aggregate({"email_4": None, "judr_29": None})
+
+    async def run():
+        async with Client(server, timeout=30) as client:
+            return await client.list_tools()
+
+    import pytest
+
+    with pytest.raises(Exception) as failure:
+        asyncio.run(run())
+    silent.close()
+    message = str(failure.value)
+    assert "None of the 2 MCP servers of this aggregate answered" in message
+    assert "email_4 (" in message and "judr_29 (" in message
+
+
+def test_a_call_to_a_dead_backend_names_the_server():
+    from fastmcp import Client
+    from fastmcp.exceptions import ToolError
+
+    import pytest
+
+    server, silent = _aggregate({"ok_1": _healthy(), "management_28": None})
+
+    async def run():
+        async with Client(server, timeout=30) as client:
+            return await client.call_tool("management_28_mcprack_list_subscriptions", {})
+
+    with pytest.raises(ToolError) as failure:
+        asyncio.run(run())
+    silent.close()
+    assert "MCP server 'management_28' failed:" in str(failure.value)
+
+
+def test_a_backends_own_tool_error_is_passed_on_unchanged():
+    from fastmcp import Client
+    from fastmcp.exceptions import ToolError
+
+    import pytest
+
+    server, silent = _aggregate({"ok_1": _healthy()})
+
+    async def run():
+        async with Client(server, timeout=30) as client:
+            assert (await client.call_tool("ok_1_ping", {})).data == "pong"
+            return await client.call_tool("ok_1_broken", {})
+
+    with pytest.raises(ToolError) as failure:
+        asyncio.run(run())
+    silent.close()
+    assert "MCP server" not in str(failure.value)
+
+
+def test_failure_reasons_never_carry_the_relay_token():
+    try:
+        try:
+            raise OSError("Server error '502 Bad Gateway' for url 'https://m.example/proxy/mcp/SECRET.tok-en/28'")
+        except OSError as inner:
+            raise RuntimeError("Client failed to connect") from inner
+    except RuntimeError as exc:
+        reason = composition_proxy._failure_reason(exc)
+    assert "SECRET" not in reason
+    assert reason == "OSError: Server error '502 Bad Gateway' for url 'https://m.example/proxy/mcp/<token>/28'"
