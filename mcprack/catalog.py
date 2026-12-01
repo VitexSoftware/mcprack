@@ -15,6 +15,7 @@ from flask import (
     jsonify,
     current_app,
     flash,
+    g,
     redirect,
     render_template,
     request,
@@ -227,6 +228,33 @@ _FORWARDED_RESPONSE_HEADERS = frozenset(
 )
 
 
+def _jsonrpc_method(body):
+    try:
+        data = json.loads(body) if body else None
+    except ValueError:
+        return None
+    method = data.get("method") if isinstance(data, dict) else None
+    if method is None and isinstance(data, dict) and ("result" in data or "error" in data):
+        return "(response)"
+    return method if isinstance(method, str) else None
+
+
+def _log_relay_failure(server_name, body, status=None, reason=None):
+    """One line per failed backend request: server, user, JSON-RPC method and
+    HTTP status or cause. Never the URL (it may carry a path token) and never
+    headers. A 400/404 is usually a session the backend no longer knows - the
+    client re-initializes - so it is logged at INFO (vitex#218)."""
+    level = logging.INFO if status in (400, 404) else logging.WARNING
+    logger.log(
+        level,
+        "MCP relay to '%s' failed for user %s (%s): %s",
+        server_name,
+        getattr(g, "mcprack_relay_user_id", "?"),
+        _jsonrpc_method(body) or "?",
+        f"HTTP {status}" if status is not None else reason,
+    )
+
+
 def _relay_request(conn, path, extra_headers=None, server_name=None, transport="http"):
     """Forward the current Flask request onto an already-open http.client
     connection at `path`, and translate the upstream response (or a
@@ -300,6 +328,8 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
                 response.headers["X-Accel-Buffering"] = "no"  # ours, not the backend's: tell the proxy not to buffer
 
             result = "success" if upstream.status < 400 else "error"
+            if result == "error":
+                _log_relay_failure(server_name, body, status=upstream.status)
             if result == "success" and _is_empty_tools_list(body, payload):
                 result = "empty_tools"
                 logger.warning(
@@ -325,6 +355,7 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
                 "Upstream MCP server's answer is larger than this relay will pass on.",
             )
         except (socket.timeout, OSError, http.client.HTTPException) as exc:
+            _log_relay_failure(server_name, body, reason=f"no answer within {_seconds(conn)}: {type(exc).__name__}: {exc}")
             telemetry.record_mcp_server_call(
                 server_name, transport, "error", time.monotonic() - start_time
             )
@@ -706,6 +737,7 @@ def _serve_user_proxy_mcp(user, server_id, require_selection=True):
     """Shared relay body after the caller has authenticated `user` for
     `server_id` (path token or Bearer). `require_selection=False` only for
     the chat-only route: enabled + ACL + credentials still apply."""
+    g.mcprack_relay_user_id = user.id
     # Housekeeping only — a cleanup failure must never take the user's
     # actual proxy request down with it. (It used to: a lock-wait timeout
     # raised out of cleanup_idle_proxies() propagated as a 500 before the
@@ -896,7 +928,29 @@ def _composition_fingerprint(user, servers):
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+_single_thread_warned = False
+
+
+def _warn_if_single_threaded():
+    """The aggregate re-enters mcprack (PUBLIC_BASE_URL) once per backend while
+    the client's own request holds a worker. Without threads (gunicorn's sync
+    workers) those requests queue behind each other until the backends time
+    out - "Failed to initialize server session", tools silently missing
+    (vitex#218). Said once per process, at ERROR."""
+    global _single_thread_warned
+    if _single_thread_warned or request.environ.get("wsgi.multithread", True):
+        return
+    _single_thread_warned = True
+    logger.error(
+        "the aggregate endpoint needs a threaded WSGI server (gunicorn --worker-class gthread): "
+        "the composition calls mcprack again for every backend and single-threaded workers starve it - "
+        "do not override ExecStart of mcprack.service with --worker-class sync"
+    )
+
+
 def _serve_user_composition(user):
+    g.mcprack_relay_user_id = user.id
+    _warn_if_single_threaded()
     try:
         composition_proxy.cleanup_idle_compositions()
     except Exception:
