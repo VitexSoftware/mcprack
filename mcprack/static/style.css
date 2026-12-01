@@ -2566,7 +2566,96 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
   background: var(--color-bg-secondary);
 }
 
+.pixel-caterpillar-scene {
+  position: relative;
+  height: 34px;
+  margin-top: var(--space-xs);
+  overflow: hidden;
+  border-bottom: 1px solid var(--color-border);
+  contain: layout paint;
+}
+
+.pixel-caterpillar-scene[hidden] { display: none; }
+
+.pixel-caterpillar-mascot {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 32px;
+  height: 32px;
+  transform: translateX(0);
+  will-change: transform;
+}
+
+.pixel-caterpillar-mascot svg {
+  display: block;
+  width: 32px;
+  height: 24px;
+  overflow: visible;
+  shape-rendering: crispEdges;
+  image-rendering: pixelated;
+  transform-origin: 50% 50%;
+}
+
+.pixel-caterpillar-mascot.facing-left svg { transform: scaleX(-1); }
+.pixel-caterpillar-mascot.is-crawl svg { animation: caterpillar-crawl 420ms steps(2, end) infinite; }
+.pixel-caterpillar-mascot.is-idle svg { animation: caterpillar-idle 1.8s steps(2, end) infinite; }
+.pixel-caterpillar-mascot.is-eating svg { animation: caterpillar-munch 280ms steps(2, end) 5; }
+.pixel-caterpillar-mascot.is-drinking svg { animation: caterpillar-sip 700ms steps(2, end) 3; }
+.pixel-caterpillar-mascot.is-thinking svg { animation: caterpillar-think 1.1s steps(2, end) 2; }
+.pixel-caterpillar-mascot.is-sleeping svg { animation: caterpillar-sleep 2.2s steps(2, end) infinite; }
+.pixel-caterpillar-mascot.is-celebrating svg { animation: caterpillar-celebrate 500ms steps(2, end) 2; }
+
+.pixel-caterpillar-mascot .legs { transform-origin: 16px 18px; }
+.pixel-caterpillar-mascot.is-crawl .legs { animation: caterpillar-legs 180ms steps(2, end) infinite; }
+.pixel-caterpillar-mascot.is-idle .antennae { animation: caterpillar-antennae 2.4s steps(2, end) infinite; }
+.pixel-caterpillar-mascot.is-thinking .question { animation: caterpillar-pop 1.1s steps(2, end) 2; }
+.pixel-caterpillar-mascot.is-sleeping .zzz { animation: caterpillar-zzz 2.2s steps(2, end) infinite; }
+.pixel-caterpillar-mascot.is-eating .apple { animation: caterpillar-apple 280ms steps(2, end) 5; }
+.pixel-caterpillar-mascot.is-drinking .bubble { animation: caterpillar-bubble 700ms steps(2, end) 3; }
+
+.pixel-caterpillar-mascot .prop { display: none; }
+.pixel-caterpillar-mascot.is-eating .apple,
+.pixel-caterpillar-mascot.is-drinking .cup,
+.pixel-caterpillar-mascot.is-thinking .question,
+.pixel-caterpillar-mascot.is-sleeping .zzz { display: inline; }
+
+.pixel-caterpillar-label {
+  position: absolute;
+  right: var(--space-xs);
+  bottom: 2px;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+}
+
+@keyframes caterpillar-crawl { 0%,100% { translate: 0 0; } 50% { translate: 0 -2px; } }
+@keyframes caterpillar-idle { 0%,100% { translate: 0 0; } 50% { translate: 0 -1px; } }
+@keyframes caterpillar-munch { 0%,100% { translate: 0 0; } 50% { translate: 1px 1px; } }
+@keyframes caterpillar-sip { 0%,100% { translate: 0 0; } 50% { translate: 0 -1px; } }
+@keyframes caterpillar-think { 0%,100% { translate: 0 0; } 50% { translate: -1px 0; } }
+@keyframes caterpillar-sleep { 0%,100% { translate: 0 1px; } 50% { translate: 0 0; } }
+@keyframes caterpillar-celebrate { 0%,100% { translate: 0 0; } 50% { translate: 0 -5px; } }
+@keyframes caterpillar-legs { 0%,100% { translate: 0 0; } 50% { translate: 0 -1px; } }
+@keyframes caterpillar-antennae { 0%,100% { rotate: 0deg; } 50% { rotate: 5deg; } }
+@keyframes caterpillar-pop { 0%,100% { opacity: 0; translate: 0 2px; } 35%,75% { opacity: 1; translate: 0 0; } }
+@keyframes caterpillar-zzz { 0% { opacity: 0; translate: 0 3px; } 30%,70% { opacity: 1; } 100% { opacity: 0; translate: 3px -5px; } }
+@keyframes caterpillar-apple { 0%,100% { opacity: 1; } 50% { opacity: .65; } }
+@keyframes caterpillar-bubble { 0% { translate: 0 2px; opacity: 0; } 35% { opacity: 1; } 100% { translate: 0 -4px; opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .pixel-caterpillar-mascot svg,
+  .pixel-caterpillar-mascot .legs,
+  .pixel-caterpillar-mascot .antennae,
+  .pixel-caterpillar-mascot .question,
+  .pixel-caterpillar-mascot .zzz,
+  .pixel-caterpillar-mascot .apple,
+  .pixel-caterpillar-mascot .bubble {
+    animation: none !important;
+  }
+}
+
 .chat-msg {
+  position: relative;
   max-width: min(48rem, 92%);
   padding: var(--space-sm) var(--space-md);
   border-radius: var(--border-radius-md);
@@ -2574,6 +2663,20 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
   overflow-wrap: anywhere;
   line-height: 1.5;
 }
+
+.chat-msg-body {
+  min-width: 0;
+}
+
+.chat-msg-time {
+  display: block;
+  margin-top: var(--space-xs);
+  color: currentColor;
+  font-size: var(--font-size-xs);
+  opacity: .62;
+}
+
+.chat-user .chat-msg-time { text-align: right; }
 
 .chat-user {
   align-self: flex-end;
@@ -2613,6 +2716,29 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
   flex-wrap: wrap;
   gap: var(--space-xs);
   align-items: center;
+}
+
+.chat-tool-head strong { flex: 1; min-width: 0; }
+
+.chat-tool-server {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface);
+}
+
+.chat-tool-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: contain;
+}
+
+.chat-tool > .chat-msg-time {
+  color: var(--color-text-tertiary);
 }
 
 .chat-tool pre {
@@ -2656,14 +2782,91 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
   align-items: flex-end;
 }
 
+.chat-server-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 32px;
+  margin-top: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-md) var(--border-radius-md) 0 0;
+  background: var(--color-bg-secondary);
+}
+
+.chat-server-strip-label {
+  margin-right: var(--space-xs);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: .08em;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.chat-server-item {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.chat-server-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: contain;
+}
+
+.chat-server-item.is-inactive .chat-server-icon,
+.chat-server-item.is-limited .chat-server-icon {
+  filter: grayscale(1);
+  opacity: .45;
+}
+
+.chat-server-item.is-inactive,
+.chat-server-item.is-limited { border-color: var(--color-border-secondary, var(--color-border)); }
+.chat-server-item.is-ready { border-color: var(--color-success); }
+.chat-server-item.is-unconfigured { border-color: var(--color-warning); }
+.chat-server-item.is-error { border-color: var(--color-error); }
+
+.chat-server-item.is-unconfigured .chat-server-icon {
+  filter: sepia(1) saturate(1.8);
+}
+
+.chat-server-item.is-error .chat-server-icon {
+  filter: sepia(1) saturate(4) hue-rotate(310deg);
+}
+
 .chat-form textarea {
   flex: 1;
   min-width: 0;
   resize: vertical;
 }
 
+.chat-server-strip + .chat-form { margin-top: 0; }
+
 @media (max-width: 600px) {
   .chat-form { flex-direction: column; align-items: stretch; }
+  .chat-controls .btn { width: 100%; }
   .chat-msg, .chat-tool { max-width: 100%; width: 100%; }
 }
 

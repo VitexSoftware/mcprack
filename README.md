@@ -1336,7 +1336,15 @@ through a filesystem MCP server instead.
 
 - Every tool call is shown with its arguments and runs only after the user
   clicks **Run** (or **Deny**). Tools annotated `readOnlyHint` can be approved
-  automatically with *Auto-approve read-only tools*.
+  automatically with *Auto-approve read-only tools*. The strip directly above
+  the composer shows the user's available servers with links to their cards:
+  unselected servers are grey, subscribed servers with missing configuration
+  are orange, and subscribed servers that cannot answer are red. The same
+  small server icon is shown next to its tool calls in the conversation.
+- Message times are displayed in the browser. **Download Markdown** and
+  **Download JSON** export the current tab's conversation without uploading
+  it to mcprack. A small pixel caterpillar animates while the model is
+  answering and celebrates when the response arrives.
 - The conversation lives in the browser tab (sessionStorage); the server
   stores nothing but the audit entry (`tool_call`, `chat: <tool>`) for each
   executed tool. The system prompt is set by the server and the LLM key never

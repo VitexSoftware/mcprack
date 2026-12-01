@@ -34,12 +34,13 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from flask import Blueprint, current_app, g, jsonify, render_template, request
+from flask import Blueprint, current_app, g, jsonify, render_template, request, url_for
+from flask_babel import gettext as _
 from flask_login import current_user, login_required
 from markdown_it import MarkdownIt
 from sqlalchemy import or_
 
-from . import audit, catalog, probe
+from . import audit, catalog, probe, secret_store, vaultwarden
 from .config_formats import recommended_llm
 from .extensions import db, limiter
 from .models import ChatPreset, ChatPresetServer, ChatPresetShare, User
@@ -326,6 +327,77 @@ def _tools_note(errors):
     )[:1000]
 
 
+def _server_view(server, selected, state):
+    labels = {
+        "inactive": _("Not subscribed"),
+        "limited": _("Subscribed, outside the chat server limit"),
+        "unconfigured": _("Subscribed, needs configuration"),
+        "error": _("Subscribed, unavailable"),
+        "ready": _("Subscribed, ready"),
+    }
+    return {
+        "id": server.id,
+        "name": server.name,
+        "label": server.label or server.name,
+        "description": (server.description or "")[:200],
+        "selected": selected,
+        "state": state,
+        "status_label": labels[state],
+        "icon_url": url_for("catalog.server_icon", server_id=server.id),
+        "page_url": url_for("catalog.server_page", server_uuid=server.uuid),
+    }
+
+
+def _chat_servers(user):
+    """Server metadata plus configuration/health state for the chat strip."""
+    available = catalog._available_servers(user)
+    selected_ids = {
+        server.id for server in catalog._selected_enabled_allowed_servers(user)
+    }
+    selected = [server for server in available if server.id in selected_ids]
+    states = {server.id: "inactive" for server in available}
+    for server in selected[int(current_app.config.get("CHAT_MAX_SERVERS", 12)):]:
+        states[server.id] = "limited"
+    selected = selected[: int(current_app.config.get("CHAT_MAX_SERVERS", 12))]
+    configured = []
+    for server in selected:
+        if not (server.command or server.url):
+            states[server.id] = "unconfigured"
+            continue
+        try:
+            env = secret_store.resolve_server_env(server, user=user)
+        except (vaultwarden.VaultwardenError, secret_store.SecretStoreError):
+            states[server.id] = "error"
+            continue
+        if any(not env.get(key) for key in server.required_env_keys):
+            states[server.id] = "unconfigured"
+            continue
+        configured.append(server)
+
+    entries, errors = _user_tools(user, configured) if configured else ({}, {})
+    for server in configured:
+        states[server.id] = "error" if server.name in errors else "ready"
+
+    tools = []
+    views_by_id = {
+        server.id: _server_view(server, server.id in selected_ids, states[server.id])
+        for server in available
+    }
+    for alias, item in entries.items():
+        view = views_by_id[item["server_id"]]
+        tools.append({
+            "name": alias,
+            "title": item["title"],
+            "server": item["server"],
+            "server_id": item["server_id"],
+            "server_icon_url": view["icon_url"],
+            "server_page_url": view["page_url"],
+            "description": item["description"],
+            "read_only": item["read_only"],
+        })
+    return list(views_by_id.values()), tools, errors
+
+
 def _clean_messages(raw):
     """Rebuild the browser's conversation from known fields only. There is no
     way to send a `system` message (or anything else) through it."""
@@ -456,23 +528,16 @@ def index():
 @bp.route("/api/servers")
 @login_required
 def servers():
-    """Every server the user may put into the chat scope (typeahead)."""
+    """Every server the user may use, with chat status and identity metadata."""
     denied = _forbidden()
     if denied:
         return denied
-    selected = {server.id for server in catalog._selected_enabled_allowed_servers(current_user)}
+    views, tools, errors = _chat_servers(current_user)
     return jsonify(
-        servers=[
-            {
-                "id": server.id,
-                "name": server.name,
-                "label": server.label or server.name,
-                "description": (server.description or "")[:200],
-                "selected": server.id in selected,
-            }
-            for server in catalog._available_servers(current_user)
-        ],
-        default=sorted(selected),
+        servers=views,
+        tools=tools,
+        note=_tools_note(errors),
+        default=sorted(view["id"] for view in views if view["selected"]),
         max=int(current_app.config.get("CHAT_MAX_SERVERS", 12)),
     )
 
@@ -490,10 +555,15 @@ def tools():
     except ChatError as exc:
         return _error(str(exc))
     entries, errors = _user_tools(current_user, scope, refresh=request.args.get("refresh") == "1")
+    servers_by_id = {server.id: server for server in scope}
     return jsonify(
         tools=[
             {"name": alias, "title": t["title"], "server": t["server"], "description": t["description"],
-             "read_only": t["read_only"]}
+             "server_id": t["server_id"], "read_only": t["read_only"],
+             "server_icon_url": url_for("catalog.server_icon", server_id=t["server_id"]),
+             "server_page_url": url_for(
+                 "catalog.server_page", server_uuid=servers_by_id[t["server_id"]].uuid
+             )}
             for alias, t in entries.items()
         ],
         servers=[server.id for server in scope],
@@ -586,6 +656,17 @@ def complete():
         c["function"]["name"]: {
             "title": entries[c["function"]["name"]]["title"],
             "server": entries[c["function"]["name"]]["server"],
+            "server_id": entries[c["function"]["name"]]["server_id"],
+            "server_icon_url": url_for(
+                "catalog.server_icon", server_id=entries[c["function"]["name"]]["server_id"]
+            ),
+            "server_page_url": url_for(
+                "catalog.server_page",
+                server_uuid=next(
+                    server.uuid for server in scope
+                    if server.id == entries[c["function"]["name"]]["server_id"]
+                ),
+            ),
             "read_only": entries[c["function"]["name"]]["read_only"],
         }
         for c in calls

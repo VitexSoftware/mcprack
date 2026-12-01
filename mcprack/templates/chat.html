@@ -13,6 +13,8 @@
     {% if llm %}
     <div class="chat-controls">
       <label class="text-sm"><input type="checkbox" id="chat-auto-readonly"> {{ _('Auto-approve read-only tools') }}</label>
+      <button type="button" id="chat-download-md" class="btn btn-secondary">{{ _('Download Markdown') }}</button>
+      <button type="button" id="chat-download-json" class="btn btn-secondary">{{ _('Download JSON') }}</button>
       <button type="button" id="chat-new" class="btn btn-secondary">{{ _('New chat') }}</button>
     </div>
     {% endif %}
@@ -47,9 +49,40 @@
        data-t-result="{{ _('Result') }}"
        data-t-reasoning="{{ _('Reasoning') }}"
        data-t-error="{{ _('Error') }}"
+       data-t-servers="{{ _('MCP servers in this chat') }}"
+       data-t-export-title="{{ _('mcprack chat') }}"
+       data-servers-url="{{ url_for('chat.servers') }}"
        data-t-empty="{{ _('Ask anything. The assistant can use the MCP servers you selected; you approve every tool call.') }}"
        data-t-limit="{{ _('Stopped after too many tool rounds - ask again to continue.') }}">
     <div id="chat-log" class="chat-log" aria-live="polite"></div>
+    <div id="pixel-caterpillar-scene" class="pixel-caterpillar-scene" role="status"
+         aria-label="{{ _('Waiting for a response') }}" hidden>
+      <div id="pixel-caterpillar-mascot" class="pixel-caterpillar-mascot is-crawl" aria-hidden="true">
+        <svg viewBox="0 0 40 30" xmlns="http://www.w3.org/2000/svg">
+          <rect x="7" y="26" width="25" height="2" fill="#443b52" opacity=".28"/>
+          <g>
+            <rect x="4" y="17" width="8" height="7" fill="#244b35"/><rect x="5" y="15" width="7" height="8" fill="#397d45"/>
+            <rect x="12" y="14" width="8" height="10" fill="#244b35"/><rect x="13" y="12" width="7" height="11" fill="#65ad4b"/>
+            <rect x="20" y="13" width="8" height="10" fill="#244b35"/><rect x="21" y="11" width="7" height="11" fill="#65ad4b"/>
+            <rect x="7" y="16" width="2" height="2" fill="#a5d66a"/><rect x="15" y="13" width="2" height="2" fill="#a5d66a"/><rect x="23" y="12" width="2" height="2" fill="#a5d66a"/>
+          </g>
+          <g class="legs" fill="#244b35"><rect x="7" y="23" width="2" height="3"/><rect x="15" y="22" width="2" height="4"/><rect x="23" y="22" width="2" height="4"/></g>
+          <g>
+            <rect x="26" y="8" width="10" height="11" fill="#244b35"/><rect x="27" y="7" width="9" height="11" fill="#65ad4b"/><rect x="29" y="5" width="5" height="3" fill="#a5d66a"/>
+            <rect x="28" y="9" width="2" height="2" fill="#f1e8c8"/><rect x="33" y="9" width="2" height="2" fill="#f1e8c8"/><rect x="29" y="10" width="1" height="1" fill="#443b52"/><rect x="34" y="10" width="1" height="1" fill="#443b52"/><rect x="31" y="14" width="3" height="1" fill="#244b35"/>
+          </g>
+          <g class="antennae" fill="#244b35"><rect x="28" y="3" width="1" height="3"/><rect x="27" y="2" width="2" height="1"/><rect x="34" y="3" width="1" height="3"/><rect x="34" y="2" width="2" height="1"/></g>
+          <g class="prop apple"><rect x="1" y="19" width="5" height="5" fill="#d95757"/><rect x="2" y="18" width="3" height="1" fill="#d95757"/><rect x="3" y="17" width="1" height="2" fill="#397d45"/><rect x="2" y="20" width="1" height="1" fill="#f1e8c8"/></g>
+          <g class="prop cup"><rect x="1" y="15" width="7" height="9" fill="#83c5d5"/><rect x="2" y="17" width="5" height="5" fill="#f1e8c8"/><rect x="4" y="11" width="1" height="5" fill="#e88b43"/><rect x="3" y="22" width="1" height="1" fill="#443b52"/><rect x="5" y="22" width="1" height="1" fill="#443b52"/><g class="bubble" fill="#443b52"><rect x="8" y="12" width="2" height="2"/></g></g>
+          <g class="prop question" fill="#e8c65a"><rect x="36" y="1" width="2" height="2"/><rect x="37" y="3" width="1" height="2"/><rect x="37" y="6" width="1" height="1"/></g>
+          <g class="prop zzz" fill="#83c5d5"><rect x="34" y="1" width="4" height="1"/><rect x="36" y="2" width="1" height="1"/><rect x="34" y="3" width="4" height="1"/></g>
+        </svg>
+      </div>
+      <span class="pixel-caterpillar-label">{{ _('Thinking…') }}</span>
+    </div>
+    <nav id="chat-server-strip" class="chat-server-strip" aria-label="{{ _('MCP servers in this chat') }}">
+      <span class="chat-server-strip-label">{{ _('MCP') }}</span>
+    </nav>
     <form id="chat-form" class="chat-form">
       <textarea id="chat-input" rows="3" placeholder="{{ _('Message… (Enter to send, Shift+Enter for a new line)') }}" aria-label="{{ _('Message') }}"></textarea>
       <button type="submit" id="chat-send" class="btn btn-primary">{{ _('Send') }}</button>
@@ -58,5 +91,8 @@
   {% endif %}
 </section>
 
-{% if llm %}<script src="{{ url_for('static', filename='chat.js') }}"></script>{% endif %}
+{% if llm %}
+<script src="{{ url_for('static', filename='pixel-caterpillar.js') }}"></script>
+<script src="{{ url_for('static', filename='chat.js') }}"></script>
+{% endif %}
 {% endblock %}

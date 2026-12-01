@@ -16,6 +16,7 @@
   var STORE = 'mcprack-chat-v1';
   var MAX_ROUNDS = 15;
   var messages = [];
+  var toolMeta = {};
 
   function load(key) { try { return window.sessionStorage.getItem(key); } catch (e) { return null; } }
   function save(key, value) { try { window.sessionStorage.setItem(key, value); } catch (e) { /* private mode */ } }
@@ -31,16 +32,34 @@
     return node;
   }
   function scroll() { log.scrollTop = log.scrollHeight; }
-  function bubble(role, text) {
-    var b = el('div', 'chat-msg chat-' + role, text);
+  function timestamp(value) {
+    if (!value) return null;
+    var parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  function addTime(parent, value) {
+    var date = timestamp(value);
+    if (!date) return;
+    var time = el('time', 'chat-msg-time', date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    time.dateTime = date.toISOString();
+    time.title = date.toLocaleString();
+    parent.appendChild(time);
+  }
+  function bubble(role, text, createdAt) {
+    var b = el('div', 'chat-msg chat-' + role);
+    var body = el('div', 'chat-msg-body', text);
+    b.appendChild(body);
+    if (role === 'user' || role === 'assistant' || role === 'error') addTime(b, createdAt);
     log.appendChild(b); scroll(); return b;
   }
   // html comes only from the server's Markdown renderer, never from storage
   function setHtml(b, html) {
     if (!html) return;
+    var body = b.querySelector('.chat-msg-body');
     b.classList.add('markdown-body');
-    b.innerHTML = html;
-    Array.prototype.forEach.call(b.querySelectorAll('a[href]'), function (a) {
+    if (!body) return;
+    body.innerHTML = html;
+    Array.prototype.forEach.call(body.querySelectorAll('a[href]'), function (a) {
       a.target = '_blank'; a.rel = 'noopener noreferrer nofollow';
     });
     scroll();
@@ -61,16 +80,41 @@
     });
   }
 
-  function toolCard(call, meta) {
+  function serverIcon(meta, cls) {
+    if (!meta || !meta.server_icon_url) return null;
+    var icon = el('img', cls || 'chat-server-icon');
+    icon.src = meta.server_icon_url;
+    icon.alt = '';
+    icon.loading = 'lazy';
+    icon.width = 20;
+    icon.height = 20;
+    return icon;
+  }
+  function toolServer(head, meta) {
+    var old = head.querySelector('.chat-tool-server');
+    if (old) old.remove();
+    if (!meta || !meta.server_icon_url || !meta.server_page_url) return;
+    var link = el('a', 'chat-tool-server');
+    link.href = meta.server_page_url;
+    link.title = meta.server || meta.title || '';
+    link.setAttribute('aria-label', link.title);
+    var icon = serverIcon(meta, 'chat-tool-icon');
+    if (icon) link.appendChild(icon);
+    head.appendChild(link);
+  }
+  function toolCard(call, meta, createdAt) {
     var card = el('div', 'chat-tool');
     card.dataset.callId = call.id;
+    card.dataset.toolName = call.function.name;
     var head = el('div', 'chat-tool-head');
     head.appendChild(el('strong', null, d.tTool + ': ' + ((meta && meta.title) || call.function.name)));
+    toolServer(head, meta);
     if (meta && meta.read_only) head.appendChild(el('span', 'badge badge-success', d.tReadonly));
     card.appendChild(head);
     var args = call.function.arguments;
     try { args = JSON.stringify(JSON.parse(args || '{}'), null, 2); } catch (e) { /* show as sent */ }
     card.appendChild(el('pre', 'chat-tool-args', args));
+    addTime(card, createdAt);
     log.appendChild(card); scroll();
     return card;
   }
@@ -84,7 +128,7 @@
 
   // Ask the user (or auto-approve a read-only tool); resolves with the tool message.
   function runCall(call, meta) {
-    var card = toolCard(call, meta);
+    var card = toolCard(call, meta, new Date().toISOString());
     return new Promise(function (resolve) {
       function finish(text, isError) {
         showResult(card, text, isError);
@@ -111,31 +155,34 @@
 
   function turn(round) {
     if (round >= MAX_ROUNDS) { bubble('note', d.tLimit); return Promise.resolve(); }
-    var thinking = bubble('note', d.tThinking);
+    if (window.pixelCaterpillar) window.pixelCaterpillar.start();
     return post(d.completeUrl, { messages: messages }).then(function (res) {
-      thinking.remove();
+      if (window.pixelCaterpillar) window.pixelCaterpillar.complete();
       if (res.note) bubble('note', res.note);
       var msg = res.message;
+      msg.created_at = new Date().toISOString();
       messages.push(msg); persist();
+      Object.keys(res.tools || {}).forEach(function (name) { toolMeta[name] = res.tools[name]; });
       if (res.reasoning) {
         var thought = el('details', 'chat-reasoning');
         thought.appendChild(el('summary', null, d.tReasoning));
         thought.appendChild(el('pre', null, res.reasoning));
         log.appendChild(thought); scroll();
       }
-      if (msg.content) setHtml(bubble('assistant', msg.content), res.content_html);
+      if (msg.content) setHtml(bubble('assistant', msg.content, msg.created_at), res.content_html);
       if (!msg.tool_calls || !msg.tool_calls.length) return null;
       // one after another, in the order the model asked
       return msg.tool_calls.reduce(function (p, call) {
         return p.then(function () {
           return runCall(call, (res.tools || {})[call.function.name]).then(function (toolMsg) {
+            toolMsg.created_at = new Date().toISOString();
             messages.push(toolMsg); persist();
           });
         });
       }, Promise.resolve()).then(function () { return turn(round + 1); });
     }).catch(function (err) {
-      thinking.remove();
-      bubble('error', err.message);
+      if (window.pixelCaterpillar) window.pixelCaterpillar.stop();
+      bubble('error', err.message, new Date().toISOString());
     });
   }
 
@@ -154,10 +201,10 @@
     if (!messages.length) { bubble('note', d.tEmpty); return; }
     var replies = [];
     messages.forEach(function (m) {
-      if (m.role === 'user') bubble('user', m.content);
+      if (m.role === 'user') bubble('user', m.content, m.created_at);
       else if (m.role === 'assistant') {
-        if (m.content) replies.push({ node: bubble('assistant', m.content), text: m.content });
-        (m.tool_calls || []).forEach(function (c) { toolCard(c, null); });
+        if (m.content) replies.push({ node: bubble('assistant', m.content, m.created_at), text: m.content });
+        (m.tool_calls || []).forEach(function (c) { toolCard(c, toolMeta[c.function.name], m.created_at); });
       } else if (m.role === 'tool') {
         var match = Array.prototype.filter.call(log.querySelectorAll('.chat-tool'), function (c) {
           return c.dataset.callId === m.tool_call_id;
@@ -168,14 +215,93 @@
     renderStored(replies);
   }
 
+  function renderServerStrip(data) {
+    var strip = document.getElementById('chat-server-strip');
+    if (!strip) return;
+    Array.prototype.forEach.call(strip.querySelectorAll('.chat-server-item'), function (node) {
+      node.remove();
+    });
+    (data.servers || []).forEach(function (server) {
+      var link = el('a', 'chat-server-item is-' + server.state);
+      link.href = server.page_url;
+      link.title = server.label + ': ' + server.status_label;
+      link.setAttribute('aria-label', link.title);
+      var icon = serverIcon({
+        server_icon_url: server.icon_url,
+        server: server.label
+      });
+      if (icon) link.appendChild(icon);
+      link.appendChild(el('span', 'visually-hidden', server.label));
+      strip.appendChild(link);
+    });
+  }
+
+  function hydrateToolCards() {
+    Array.prototype.forEach.call(log.querySelectorAll('.chat-tool'), function (card) {
+      var meta = toolMeta[card.dataset.toolName];
+      if (!meta) return;
+      var head = card.querySelector('.chat-tool-head');
+      if (!head) return;
+      var title = head.querySelector('strong');
+      if (title) title.textContent = d.tTool + ': ' + (meta.title || card.dataset.toolName);
+      toolServer(head, meta);
+      if (meta.read_only && !head.querySelector('.badge-success')) {
+        head.appendChild(el('span', 'badge badge-success', d.tReadonly));
+      }
+    });
+  }
+
+  function loadServerData() {
+    if (!d.serversUrl) return;
+    fetch(d.serversUrl, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data) return;
+        (data.tools || []).forEach(function (tool) { toolMeta[tool.name] = tool; });
+        renderServerStrip(data);
+        hydrateToolCards();
+        if (data.note) bubble('note', data.note);
+        var count = document.getElementById('chat-tool-count');
+        if (count && data.tools) count.textContent = '(' + data.tools.length + ')';
+      }).catch(function () {});
+  }
+
+  function download(content, mime, extension) {
+    var url = URL.createObjectURL(new Blob([content], { type: mime }));
+    var anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'mcprack-chat-' + new Date().toISOString().slice(0, 10) + '.' + extension;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  }
+  function markdownExport() {
+    var lines = ['# ' + d.tExportTitle, ''];
+    messages.forEach(function (message) {
+      var date = timestamp(message.created_at);
+      var heading = message.role === 'user' ? 'User' : (message.role === 'tool' ? 'Tool result' : 'Assistant');
+      if (date) heading += ' - ' + date.toLocaleString();
+      lines.push('## ' + heading, '', message.content || '');
+      (message.tool_calls || []).forEach(function (call) {
+        var meta = toolMeta[call.function.name] || {};
+        lines.push('', '### Tool call: ' + (meta.title || call.function.name), '', '```json',
+          call.function.arguments || '{}', '```');
+      });
+      lines.push('');
+    });
+    return lines.join('\n');
+  }
+
   form.addEventListener('submit', function (ev) {
     ev.preventDefault();
     var text = input.value.trim();
     if (!text || send.disabled) return;
     if (!messages.length) log.textContent = '';
     input.value = '';
-    messages.push({ role: 'user', content: text }); persist();
-    bubble('user', text);
+    var userMessage = { role: 'user', content: text, created_at: new Date().toISOString() };
+    messages.push(userMessage); persist();
+    bubble('user', text, userMessage.created_at);
     busy(true);
     turn(0).then(function () { busy(false); input.focus(); });
   });
@@ -185,13 +311,19 @@
   document.getElementById('chat-new').addEventListener('click', function () {
     messages = []; persist(); render(); input.focus();
   });
-
-  fetch(d.toolsUrl, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
-    .then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (data) {
-      if (data && data.tools) document.getElementById('chat-tool-count').textContent = '(' + data.tools.length + ')';
-    }).catch(function () {});
+  document.getElementById('chat-download-md').addEventListener('click', function () {
+    download(markdownExport(), 'text/markdown;charset=utf-8', 'md');
+  });
+  document.getElementById('chat-download-json').addEventListener('click', function () {
+    download(JSON.stringify({
+      format: 'mcprack-chat',
+      version: 1,
+      exported_at: new Date().toISOString(),
+      messages: messages
+    }, null, 2), 'application/json;charset=utf-8', 'json');
+  });
 
   render();
+  loadServerData();
   input.focus();
 })();
