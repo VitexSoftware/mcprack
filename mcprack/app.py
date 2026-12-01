@@ -2,6 +2,8 @@ import os
 from urllib.parse import urlsplit
 
 import click
+from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from flask import current_app, Flask, jsonify, render_template, request, Response, session
 from flask_babel import gettext as _
 from flask_migrate import stamp
@@ -379,7 +381,19 @@ def create_app(config_object=Config):
             stamp()
         from .management_mcp import ensure_catalog_server
 
-        ensure_catalog_server()
+        if app.config.get("OAUTH_ENABLED"):
+            # The factory also runs before `flask db upgrade`: do not query
+            # current ORM models until Alembic has installed their schema.
+            with db.engine.connect() as connection:
+                current_heads = set(MigrationContext.configure(connection).get_current_heads())
+            expected_heads = set(ScriptDirectory(MIGRATIONS_DIR).get_heads())
+            if current_heads == expected_heads:
+                ensure_catalog_server()
+            else:
+                app.logger.warning(
+                    "Database migrations are pending; management catalog registration deferred. "
+                    "Run flask db upgrade and restart mcprack."
+                )
 
     from .version import get_version
 

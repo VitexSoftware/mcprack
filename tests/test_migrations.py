@@ -125,3 +125,36 @@ def test_tool_prefix_migration_fills_existing_servers_in_id_order(file_app):
     with db.engine.connect() as connection:
         rows = connection.execute(text("SELECT name, tool_prefix FROM mcp_servers ORDER BY id")).all()
     assert rows == [("mcp-server-email", "email"), ("email", "email_2"), ("mcprack-management", "management")]
+
+
+@pytest.mark.parametrize("catalog_exists", [False, True])
+def test_oauth_startup_allows_cli_upgrade_of_old_schema(tmp_path, catalog_exists, capsys):
+    class FileConfig(TestConfig):
+        SQLALCHEMY_DATABASE_URI = f"sqlite:///{tmp_path / 'oauth-upgrade.db'}"
+        OAUTH_ENABLED = catalog_exists
+
+    old_app = create_app(FileConfig)
+    with old_app.app_context():
+        downgrade(revision="add_chat_presets")
+        db.session.remove()
+
+    class OAuthConfig(FileConfig):
+        OAUTH_ENABLED = True
+
+    app = create_app(OAuthConfig)
+    assert "flask db upgrade" in capsys.readouterr().err
+    with app.app_context():
+        assert "tool_prefix" not in _columns("mcp_servers")
+
+    result = app.test_cli_runner().invoke(args=["db", "upgrade"])
+    assert result.exit_code == 0, result.output
+
+    restarted_app = create_app(OAuthConfig)
+    with restarted_app.app_context():
+        from mcprack.management_mcp import CATALOG_NAME
+        from mcprack.models import McpServer
+
+        assert "tool_prefix" in _columns("mcp_servers")
+        server = McpServer.query.filter_by(name=CATALOG_NAME).one()
+        assert server.tool_prefix == "management"
+        db.session.remove()

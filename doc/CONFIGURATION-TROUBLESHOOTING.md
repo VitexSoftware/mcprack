@@ -6,6 +6,37 @@ This guide helps diagnose and fix common MCprack configuration issues, particula
 
 ---
 
+## Worker Failed to Boot After an Upgrade (HTTP 502)
+
+Gunicorn's `Worker failed to boot` message is a summary. Read the underlying
+exception in `/var/log/mcprack/error.log`:
+
+```bash
+sudo tail -n 150 /var/log/mcprack/error.log
+```
+
+An error such as `column mcp_servers.tool_prefix does not exist` means the
+installed code is newer than the database schema. Back up the database, then
+apply migrations using the service account and its configured environment:
+
+```bash
+sudo -u mcprack sh -c 'cd /usr/lib/mcprack && set -a && . /etc/mcprack/env && set +a && FLASK_APP=mcprack.app:create_app python3 -m flask db upgrade'
+sudo systemctl restart mcprack
+curl --fail https://your-mcprack-host/health
+```
+
+Management catalog registration is deferred with a warning while migrations
+are pending; it resumes on restart after the upgrade. Startup does not
+automatically upgrade an existing Alembic-managed database.
+
+On older releases where OAuth catalog registration itself prevents the
+migration command from starting, use `OAUTH_ENABLED=false` immediately before
+`FLASK_APP=...` in the command above. This disables OAuth only in that one
+migration process; do not change `/etc/mcprack/env`. Restart normally after
+the migration succeeds.
+
+---
+
 ## Common Issue: Service Won't Start (HTTP 503)
 
 ### Symptom

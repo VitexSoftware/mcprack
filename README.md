@@ -955,6 +955,12 @@ creates an initial `admin` account (random password saved to
 full post-install configuration steps, and [repo.vitexsoftware.com](https://repo.vitexsoftware.com/)
 for other available packages.
 
+On upgrades, run `mcprack db upgrade` before restarting the service.
+With OAuth enabled, management catalog registration is deferred with a warning
+until the database reaches the bundled migration head, so it cannot block
+the migration command itself. See
+[startup and migration troubleshooting](doc/CONFIGURATION-TROUBLESHOOTING.md).
+
 ## Ansible Collection
 
 For unattended/repeatable deployments, mcprack can also be installed and
