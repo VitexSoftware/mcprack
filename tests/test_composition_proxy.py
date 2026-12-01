@@ -287,3 +287,8 @@ def test_failure_reasons_never_carry_the_relay_token():
         reason = composition_proxy._failure_reason(exc)
     assert "SECRET" not in reason
     assert reason == "OSError: Server error '502 Bad Gateway' for url 'https://m.example/proxy/mcp/<token>/28'"
+
+
+def test_failure_reasons_are_one_bounded_line():
+    reason = composition_proxy._failure_reason(RuntimeError("bad\nINFO forged\r\n" + "x" * 500))
+    assert "\n" not in reason and "\r" not in reason and len(reason) == 300

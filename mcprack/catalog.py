@@ -236,7 +236,14 @@ def _jsonrpc_method(body):
     method = data.get("method") if isinstance(data, dict) else None
     if method is None and isinstance(data, dict) and ("result" in data or "error" in data):
         return "(response)"
-    return method if isinstance(method, str) else None
+    if not isinstance(method, str):
+        return None
+    # client-controlled text going into a log line: no line breaks, bounded
+    return re.sub(r"[^A-Za-z0-9_/.:-]", "?", method[:64]) or None
+
+
+def _short_log_text(text, limit=300):
+    return "".join(ch if ch.isprintable() else "?" for ch in str(text))[:limit]
 
 
 def _log_relay_failure(server_name, body, status=None, reason=None):
@@ -251,7 +258,7 @@ def _log_relay_failure(server_name, body, status=None, reason=None):
         server_name,
         getattr(g, "mcprack_relay_user_id", "?"),
         _jsonrpc_method(body) or "?",
-        f"HTTP {status}" if status is not None else reason,
+        f"HTTP {status}" if status is not None else _short_log_text(reason),
     )
 
 

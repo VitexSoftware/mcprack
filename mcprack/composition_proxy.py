@@ -350,7 +350,9 @@ def _failure_reason(exc, limit=300):
             parts.append(f"{type(current).__name__}: {text}")
         current = current.__cause__ or current.__context__
     reason = parts[-1] if parts else type(exc).__name__
-    return _URL_TOKEN.sub(r"\1<token>", reason)[:limit]
+    reason = _URL_TOKEN.sub(r"\1<token>", reason)
+    # backend text in a log line and an error message: one line, bounded
+    return "".join(ch if ch.isprintable() else " " for ch in reason)[:limit]
 
 
 def _record_backend_failure(namespace, operation, exc):
@@ -458,7 +460,10 @@ def _aggregate_guard(namespaces):
                 if namespace is None or (reason is None and isinstance(exc, ToolError)):
                     raise  # not ours to explain: the backend's own tool error, or no such server
                 reason = reason or _failure_reason(exc)
-                logger.warning("aggregate tools/call %s: MCP server %s failed: %s", name, namespace, reason)
+                logger.warning(
+                    "aggregate tools/call %s: MCP server %s failed: %s",
+                    re.sub(r"[^A-Za-z0-9_.-]", "?", name[:128]), namespace, reason,
+                )
                 raise ToolError(f"MCP server '{namespace}' failed: {reason}") from exc
 
     return AggregateGuard()

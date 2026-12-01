@@ -72,3 +72,17 @@ def test_a_threaded_server_is_not_reported(app, caplog, monkeypatch):
         with app.test_request_context("/proxy/mcp/aggregate", environ_overrides={"wsgi.multithread": True}):
             catalog._warn_if_single_threaded()
     assert "threaded WSGI" not in caplog.text
+
+
+def test_a_forged_method_cannot_break_the_log_line(app, caplog):
+    conn = _conn(status=502)
+    with caplog.at_level("INFO", logger="mcprack.catalog"):
+        with app.test_request_context(
+            "/", method="POST",
+            json={"jsonrpc": "2.0", "id": 7, "method": "tools/call\nINFO forged entry " + "x" * 200},
+        ):
+            catalog._relay_request(conn, "/mcp", server_name="s")
+    message = next(r.getMessage() for r in caplog.records if "MCP relay to" in r.getMessage())
+    assert "\n" not in message
+    method = message.split("(", 1)[1].split(")", 1)[0]
+    assert method.startswith("tools/call?INFO?forged?entry?") and len(method) == 64
