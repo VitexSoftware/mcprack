@@ -52,8 +52,22 @@ not in the composition. Consequences:
   response, so one hung server cannot stall `tools/list`. The relay in front
   of the aggregate waits that long + 5s; every other relay keeps the fixed
   `_PROXY_REQUEST_TIMEOUT` (10s);
-- no usable server → `403`, not an empty list (all backends failing still
-  answers `200` with fewer or no tools — the reason is only in the log);
+- no usable server → `403`; every backend failing → JSON-RPC error on
+  `tools/list` ("None of the N MCP servers … answered"), not an empty list.
+  Each backend's client is a `NamespacedClient` (`_namespaced_client`) that
+  records its failures per request (`_FAILURES` ContextVar); `_aggregate_guard`
+  logs them, raises on an all-failed `tools/list` and turns a `tools/call` on a
+  failed backend into `ToolError("MCP server '<ns>' failed: …")` (a backend's
+  own tool error passes unchanged). Middleware on a *mounted* server is not
+  called by FastMCP 4.x, hence the client subclass. Reasons go through
+  `_failure_reason` (strips relay path tokens);
+- the relay logs each failed backend request (`_log_relay_failure`: server,
+  user id, JSON-RPC method, status/cause - never URL or headers);
+- it **needs threaded gunicorn workers** (`gthread`): it re-enters mcprack once
+  per backend while the client's request holds a thread. A drop-in with
+  `--worker-class sync` on magnymph starved it (2026-12-01, vitex#218:
+  `Failed to initialize server session`, `tools/list` = exactly 25 s).
+  `_warn_if_single_threaded` logs an ERROR when `wsgi.multithread` is false;
 - its stdout/stderr go to `compositions/u<user>-composition.log` (0600,
   truncated at each start; it can quote relay URLs with path tokens).
 

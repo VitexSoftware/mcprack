@@ -1026,12 +1026,64 @@ client sees all their tools, resources and prompts through a single
 connection; a backend that does not answer within 25 seconds — long enough
 for a cold start, which takes 15–20 s for a typical stdio server
 (`MCPRACK_COMPOSITION_BACKEND_TIMEOUT` in `/etc/mcprack/env`) — is left out of
-that response instead of holding up the others. Why it was left out is in
-that user's log, `user-proxies/compositions/u<user>-composition.log` in the
-proxy state directory (`/run/mcprack/` under the packaged systemd unit, else
-`/var/lib/mcprack/`).
+that response instead of holding up the others. Failures are logged by name:
+
+- the relay logs every failed backend request in mcprack's error log —
+  `MCP relay to '<server>' failed for user <id> (<method>): HTTP 502` or
+  `no answer within 10s: …` (INFO for 400/404, the usual "unknown session"
+  a client recovers from; never the URL or headers, which carry tokens);
+- the composition logs `aggregate backend <namespace>: <operation> failed:
+  <reason>` and, per `tools/list`, `N of M MCP servers did not answer: …` in
+  that user's log, `user-proxies/compositions/u<user>-composition.log` in the
+  proxy state directory (`/run/mcprack/` under the packaged systemd unit, else
+  `/var/lib/mcprack/`);
+- when **every** backend fails, `tools/list` answers a JSON-RPC error
+  ("None of the N MCP servers of this aggregate answered: …") instead of an
+  empty list, and a `tools/call` whose server failed returns
+  `MCP server '<namespace>' failed: <reason>`. A tool's own error is passed on
+  unchanged.
+
 A change of subscriptions shows up on the same URL the next time the client
-connects — nothing to download again.
+connects — nothing to download again. The composition lists its backends
+live on every request (no cache), so it sends no
+`notifications/tools/list_changed`; a client sees a backend that came back
+the next time it lists tools.
+
+### Gunicorn workers and the aggregate
+
+The aggregate **needs threaded workers** (`--worker-class gthread`, as in the
+packaged unit: 4 workers × `GUNICORN_THREADS`, default 8). The composition
+reaches every backend through mcprack's own relay (`PUBLIC_BASE_URL`), so one
+client request to `/proxy/mcp/aggregate` occupies a worker thread *and* needs
+further threads for every backend at once — a client typically asks for
+tools, prompts and resources together, i.e. about 1 + 3 × (number of servers)
+threads per user at the same moment.
+
+With `sync` workers (one request per worker) those inner requests queue
+behind the outer one until `MCPRACK_COMPOSITION_BACKEND_TIMEOUT` runs out.
+Symptoms: `tools/list` takes exactly that long (25 s) and some servers are
+missing, `tools/call` fails with `Client failed to connect: Failed to
+initialize server session`, the composition log shows `Request 'prompts/list'
+timed out`. mcprack logs `the aggregate endpoint needs a threaded WSGI server`
+(ERROR, once per worker) when it is served that way. This happened on a
+production host whose drop-in had replaced `ExecStart` with `--worker-class
+sync` (vitex#218).
+
+- **Do not override `ExecStart`** in `/etc/systemd/system/mcprack.service.d/`.
+  Change the packaged command line through its variables instead:
+
+  ```ini
+  # /etc/systemd/system/mcprack.service.d/override.conf
+  [Service]
+  Environment=GUNICORN_THREADS=16
+  Environment="GUNICORN_CMD_ARGS=--max-requests 500 --max-requests-jitter 50"
+  MemoryMax=6G
+  ```
+
+  then `systemctl daemon-reload && systemctl restart mcprack`.
+- Check: `ps -o args -C gunicorn` shows `--worker-class gthread --threads N`.
+- Size: total threads (workers × `GUNICORN_THREADS`) ≥ concurrent aggregate
+  users × (1 + 3 × their servers), plus the web UI.
 
 One URL per server is still available (`/proxy/mcp/<token>/<server_id>`, or
 `/proxy/mcp/<server_id>` with a Bearer credential): add `?mode=servers` to
