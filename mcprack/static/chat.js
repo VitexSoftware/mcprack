@@ -1,6 +1,8 @@
 // mcprack web chat: the conversation lives in this tab (sessionStorage); the
 // server asks the LLM and runs approved tool calls through the user's relay.
-// Everything the LLM or a tool returns is inserted as text, never as HTML.
+// Everything the LLM or a tool returns is inserted as text, never as HTML -
+// except assistant replies, which the server renders from Markdown with raw
+// HTML escaped (chat._markdown_html); the browser never builds HTML itself.
 (function () {
   'use strict';
   var root = document.getElementById('chat');
@@ -32,6 +34,16 @@
   function bubble(role, text) {
     var b = el('div', 'chat-msg chat-' + role, text);
     log.appendChild(b); scroll(); return b;
+  }
+  // html comes only from the server's Markdown renderer, never from storage
+  function setHtml(b, html) {
+    if (!html) return;
+    b.classList.add('markdown-body');
+    b.innerHTML = html;
+    Array.prototype.forEach.call(b.querySelectorAll('a[href]'), function (a) {
+      a.target = '_blank'; a.rel = 'noopener noreferrer nofollow';
+    });
+    scroll();
   }
   function busy(on) { send.disabled = on; input.disabled = on; }
 
@@ -111,7 +123,7 @@
         thought.appendChild(el('pre', null, res.reasoning));
         log.appendChild(thought); scroll();
       }
-      if (msg.content) bubble('assistant', msg.content);
+      if (msg.content) setHtml(bubble('assistant', msg.content), res.content_html);
       if (!msg.tool_calls || !msg.tool_calls.length) return null;
       // one after another, in the order the model asked
       return msg.tool_calls.reduce(function (p, call) {
@@ -127,13 +139,24 @@
     });
   }
 
+  // Stored replies are shown as text first, then rendered by the server again.
+  function renderStored(bubbles) {
+    if (!bubbles.length || !d.renderUrl) return;
+    post(d.renderUrl, { texts: bubbles.map(function (b) { return b.text; }) }).then(function (res) {
+      (res.html || []).forEach(function (html, i) {
+        if (bubbles[i] && bubbles[i].node.isConnected) setHtml(bubbles[i].node, html);
+      });
+    }).catch(function () { /* keep the plain text */ });
+  }
+
   function render() {
     log.textContent = '';
     if (!messages.length) { bubble('note', d.tEmpty); return; }
+    var replies = [];
     messages.forEach(function (m) {
       if (m.role === 'user') bubble('user', m.content);
       else if (m.role === 'assistant') {
-        if (m.content) bubble('assistant', m.content);
+        if (m.content) replies.push({ node: bubble('assistant', m.content), text: m.content });
         (m.tool_calls || []).forEach(function (c) { toolCard(c, null); });
       } else if (m.role === 'tool') {
         var match = Array.prototype.filter.call(log.querySelectorAll('.chat-tool'), function (c) {
@@ -142,6 +165,7 @@
         if (match.length) showResult(match[0], m.content, false);
       }
     });
+    renderStored(replies);
   }
 
   form.addEventListener('submit', function (ev) {

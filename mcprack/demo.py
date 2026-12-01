@@ -95,6 +95,7 @@ REVIEWED_SAFE = {
     "chat.complete": "asks the advertised LLM on behalf of the caller; nothing is stored",
     "chat.tool": "runs a tool through the caller's own chat relay, like any MCP client",
     "chat.agent": "asks the configured policy-agent on behalf of the caller; nothing is stored",
+    "chat.render_markdown": "renders the caller's own text as HTML; nothing is stored",
     "catalog.user_proxy_mcp_chat": "MCP relay for the web chat (short-lived token minted by the server)",
     # OAuth endpoints (only mounted with OAUTH_ENABLED)
     "oauth.authorize": "consent for the logged-in user",

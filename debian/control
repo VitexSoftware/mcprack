@@ -25,6 +25,7 @@ Depends:
  python3-flask-wtf,
  python3-flask-limiter,
  python3-flask-babel,
+ python3-markdown-it,
  python3-yaml,
  python3-jsonschema,
  python3-ldap3,

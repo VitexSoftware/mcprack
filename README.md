@@ -1238,6 +1238,13 @@ through a filesystem MCP server instead.
   `/api/v1/admin/users/<id>`). Allowed by default, so the chat is ready for
   everybody as soon as a working LLM is configured; untick it to take it away
   from a user.
+- **Markdown:** the assistant's replies are rendered from Markdown on the
+  server (`markdown-it-py`, CommonMark + tables): HTML the model writes is
+  escaped, only `http(s)`/`mailto` links are kept and images are shown as
+  links (an image would load without a click and could leak data). The text
+  sent back to the LLM stays Markdown; tool results and your own messages are
+  shown as plain text. Replies restored from the tab are rendered again via
+  `POST /chat/api/render`.
 
 | Env | Default | Role |
 |---|---|---|
@@ -1245,6 +1252,7 @@ through a filesystem MCP server instead.
 | `CHAT_SYSTEM_PROMPT` | built in | System prompt sent with every request |
 | `CHAT_LLM_TIMEOUT` / `CHAT_TOOL_TIMEOUT` | `100` / `90` s | Keep below gunicorn's `--timeout 120` |
 | `CHAT_RATE_LIMIT` / `CHAT_TOOL_RATE_LIMIT` | `60` / `120 per minute` | Per-client rate limits |
+| `CHAT_RENDER_RATE_LIMIT` | `60 per minute` | Re-rendering stored replies |
 
 Thinking models (Qwen3.x on llama.cpp) sometimes leave the answer in
 `reasoning_content` when tools are offered; the chat shows it as the answer,

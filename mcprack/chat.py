@@ -36,6 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from flask import Blueprint, current_app, g, jsonify, render_template, request
 from flask_login import current_user, login_required
+from markdown_it import MarkdownIt
 from sqlalchemy import or_
 
 from . import audit, catalog, probe
@@ -70,6 +71,23 @@ _ALIAS_UNSAFE = re.compile(r"[^A-Za-z0-9_-]")
 _tools_cache: dict = {}
 _tools_lock = threading.Lock()
 _agent_model_cache: dict = {}
+
+
+# CommonMark + tables for assistant replies. html=False escapes any HTML the
+# model writes and only http(s)/mailto/#fragment links are kept, so the
+# result is safe to insert as HTML. Images stay off:
+# a reply steered by a tool result could otherwise leak data through an image
+# URL the browser loads without a click (it renders as a plain link instead).
+_MD = MarkdownIt("commonmark", {"html": False}).enable("table").disable("image")
+_MD.validateLink = lambda url: url.strip().lower().startswith(("http://", "https://", "mailto:", "#"))
+MAX_RENDER_ITEMS = MAX_MESSAGES
+
+
+def _markdown_html(text):
+    """Assistant Markdown -> HTML for the chat page (never sent back to the LLM)."""
+    if not isinstance(text, str) or not text.strip():
+        return ""
+    return _MD.render(text)
 
 
 class ChatError(RuntimeError):
@@ -464,7 +482,8 @@ def complete():
         for c in calls
         if c["function"]["name"] in entries
     }
-    return jsonify(message=reply, tools=meta, note=tools_note, model=llm["model"], reasoning=reasoning[:20_000])
+    return jsonify(message=reply, content_html=_markdown_html(content), tools=meta, note=tools_note,
+                   model=llm["model"], reasoning=reasoning[:20_000])
 
 
 def _result_text(result):
@@ -631,7 +650,27 @@ def agent():
         error_message=f"chat: policy-agent {model}"[:500],
         duration_ms=int((time.monotonic() - started) * 1000),
     )
-    return jsonify(message={"role": "assistant", "content": content or "(no answer)"}, model=model)
+    content = content or "(no answer)"
+    return jsonify(message={"role": "assistant", "content": content}, content_html=_markdown_html(content),
+                   model=model)
+
+
+@bp.route("/api/render", methods=["POST"])
+@login_required
+@limiter.limit(lambda: current_app.config.get("CHAT_RENDER_RATE_LIMIT", "60 per minute"))
+def render_markdown():
+    """Render stored assistant replies again (the page keeps text, never HTML, in sessionStorage)."""
+    denied = _forbidden()
+    if denied:
+        return denied
+    texts = (request.get_json(silent=True) or {}).get("texts")
+    if not isinstance(texts, list) or len(texts) > MAX_RENDER_ITEMS:
+        return _error("texts must be a list of at most %d strings" % MAX_RENDER_ITEMS)
+    if not all(isinstance(t, str) and len(t) <= MAX_MESSAGE_CHARS for t in texts):
+        return _error("texts must be a list of strings")
+    if sum(len(t) for t in texts) > MAX_TOTAL_CHARS:
+        return _error("too much text")
+    return jsonify(html=[_markdown_html(t) for t in texts])
 
 
 # --- presets -----------------------------------------------------------------------------
