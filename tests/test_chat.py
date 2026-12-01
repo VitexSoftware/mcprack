@@ -1,5 +1,5 @@
 """Web chat with the recommended LLM and the caller's MCP tools (vitex#216).
-The LLM and the MCP aggregate are replaced by fakes; what is checked is what
+The LLM and the per-server chat relays are replaced by fakes; what is checked is what
 mcprack sends to them and what it lets through."""
 
 import json
@@ -13,9 +13,9 @@ from mcprack.models import AuditLogEntry, McpServer, User, UserServerSelection
 PW = "erin-long-password-1"
 LLM = {"RECOMMENDED_LLM_BASE_URL": "http://llm.test:8080/v1", "RECOMMENDED_LLM_MODEL": "qwen"}
 TOOLS = [
-    {"name": "zabbix_1_host_get", "description": "List hosts", "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}},
+    {"name": "host_get", "description": "List hosts", "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}},
      "annotations": {"readOnlyHint": True}},
-    {"name": "zabbix_1_host.delete!", "description": "Delete", "inputSchema": {"type": "object"}},
+    {"name": "host.delete!", "description": "Delete", "inputSchema": {"type": "object"}},
 ]
 
 
@@ -87,10 +87,10 @@ def test_complete_sends_system_prompt_model_and_the_users_tools(client, erin):
     assert payload["messages"][0]["role"] == "system"
     assert payload["messages"][1:] == [{"role": "user", "content": "hi"}]
     names = [t["function"]["name"] for t in payload["tools"]]
-    assert names == ["zabbix_1_host_get", "zabbix_1_host_delete_"]  # made OpenAI-safe
-    # tools come from the caller's own aggregate (path token, PUBLIC_BASE_URL)
+    assert names == ["zabbix_host_get", "zabbix_host_delete_"]  # server-prefixed, made OpenAI-safe
+    # tools come from the caller's own chat relay of that server (PUBLIC_BASE_URL)
     url, method, _ = erin["calls"]["mcp"][0]
-    assert method == "tools/list" and url.startswith("https://mcprack.example.com/proxy/mcp/aggregate/")
+    assert method == "tools/list" and url.startswith("https://mcprack.example.com/proxy/mcp/chat/")
 
 
 def test_the_browser_cannot_inject_a_system_message(client, erin):
@@ -108,22 +108,22 @@ def test_unknown_fields_are_dropped(client, erin):
 
 def test_tool_calls_come_back_with_read_only_meta(client, erin):
     erin["calls"]["answer"] = {"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [
-        {"id": "c1", "type": "function", "function": {"name": "zabbix_1_host_get", "arguments": "{\"q\": \"a\"}"}}]}}]}
+        {"id": "c1", "type": "function", "function": {"name": "zabbix_host_get", "arguments": "{\"q\": \"a\"}"}}]}}]}
     _login(client)
     data = client.post("/chat/api/complete", json={"messages": [{"role": "user", "content": "hosts?"}]}).get_json()
-    assert data["message"]["tool_calls"][0]["function"]["name"] == "zabbix_1_host_get"
-    assert data["tools"]["zabbix_1_host_get"]["read_only"] is True
+    assert data["message"]["tool_calls"][0]["function"]["name"] == "zabbix_host_get"
+    assert data["tools"]["zabbix_host_get"]["read_only"] is True
 
 
 def test_tool_runs_through_the_relay_with_the_real_name_and_is_audited(app, client, erin):
     _login(client)
-    resp = client.post("/chat/api/tool", json={"name": "zabbix_1_host_delete_", "arguments": "{}"})
+    resp = client.post("/chat/api/tool", json={"name": "zabbix_host_delete_", "arguments": "{}"})
     assert resp.get_json() == {"content": "host1\nhost2", "is_error": False}
     url, method, params = erin["calls"]["mcp"][-1]
-    assert method == "tools/call" and params == {"name": "zabbix_1_host.delete!", "arguments": {}}
+    assert method == "tools/call" and params == {"name": "host.delete!", "arguments": {}}
     with app.app_context():
         entry = AuditLogEntry.query.filter_by(action="tool_call").one()
-        assert entry.user_id == erin["user"] and "zabbix_1_host.delete!" in entry.error_message
+        assert entry.user_id == erin["user"] and "host.delete!" in entry.error_message
 
 
 def test_a_tool_the_user_does_not_have_is_refused(client, erin):
@@ -135,8 +135,8 @@ def test_a_tool_the_user_does_not_have_is_refused(client, erin):
 
 def test_bad_arguments_are_refused(client, erin):
     _login(client)
-    assert client.post("/chat/api/tool", json={"name": "zabbix_1_host_get", "arguments": "{nope"}).status_code == 400
-    assert client.post("/chat/api/tool", json={"name": "zabbix_1_host_get", "arguments": "[1]"}).status_code == 400
+    assert client.post("/chat/api/tool", json={"name": "zabbix_host_get", "arguments": "{nope"}).status_code == 400
+    assert client.post("/chat/api/tool", json={"name": "zabbix_host_get", "arguments": "[1]"}).status_code == 400
 
 
 def test_an_llm_failure_is_a_502_without_details(client, erin, monkeypatch):
@@ -226,7 +226,7 @@ def test_a_user_the_admin_disallowed_gets_403_everywhere(app, client, erin):
     assert page.status_code == 403 and 'id="chat"' not in page.get_data(as_text=True)
     assert 'href="/chat/"' not in client.get("/").get_data(as_text=True)
     assert client.post("/chat/api/complete", json={"messages": [{"role": "user", "content": "x"}]}).status_code == 403
-    assert client.post("/chat/api/tool", json={"name": "zabbix_1_host_get", "arguments": {}}).status_code == 403
+    assert client.post("/chat/api/tool", json={"name": "zabbix_host_get", "arguments": {}}).status_code == 403
     assert client.get("/chat/api/tools").status_code == 403
     assert client.post("/chat/api/render", json={"texts": ["x"]}).status_code == 403
     assert erin["calls"]["llm"] == [] and erin["calls"]["mcp"] == []
@@ -257,7 +257,7 @@ def test_a_bearer_token_cannot_use_the_chat(app, client, erin, scopes):
         db.session.commit()
     headers = {"Authorization": f"Bearer {raw}"}
     assert client.get("/chat/api/tools", headers=headers).status_code == 403
-    assert client.post("/chat/api/tool", headers=headers, json={"name": "zabbix_1_host_get", "arguments": {}}).status_code == 403
+    assert client.post("/chat/api/tool", headers=headers, json={"name": "zabbix_host_get", "arguments": {}}).status_code == 403
     assert client.post("/chat/api/complete", headers=headers, json={"messages": [{"role": "user", "content": "x"}]}).status_code == 403
     assert client.get("/chat/", headers=headers).status_code == 403
     assert client.post("/chat/api/render", headers=headers, json={"texts": ["x"]}).status_code == 403
