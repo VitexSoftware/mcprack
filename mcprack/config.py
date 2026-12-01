@@ -182,6 +182,23 @@ class Config:
     CHAT_TOOL_TIMEOUT = float(os.environ.get("CHAT_TOOL_TIMEOUT", "90"))
     CHAT_RATE_LIMIT = os.environ.get("CHAT_RATE_LIMIT", "60 per minute")
     CHAT_TOOL_RATE_LIMIT = os.environ.get("CHAT_TOOL_RATE_LIMIT", "120 per minute")
+    # Lifetime of the chat-only relay tokens (catalog._make_chat_token). They
+    # are minted per request on the server and never handed to a client.
+    CHAT_TOKEN_MAX_AGE = int(os.environ.get("CHAT_TOKEN_MAX_AGE", "600"))
+    # Servers one chat request may use; keeps tools/list fan-out bounded.
+    CHAT_MAX_SERVERS = int(os.environ.get("CHAT_MAX_SERVERS", "12"))
+    # Optional second chat engine: SpojeNetIT policy-agent (OpenAI-compatible
+    # /v1/chat/completions, default port 8780 - not llama.cpp's 8080). It runs
+    # its own agent loop over its tenant's MCP servers, so mcprack sends it
+    # text only. POLICY_AGENT_URL wins; POLICY_AGENT_PORT alone means
+    # http://127.0.0.1:<port>/v1. _MODEL is the tenant's model id (empty =
+    # the first model /v1/models lists for the key).
+    POLICY_AGENT_URL = os.environ.get("POLICY_AGENT_URL", "")
+    POLICY_AGENT_PORT = os.environ.get("POLICY_AGENT_PORT", "")
+    POLICY_AGENT_API_KEY = os.environ.get("POLICY_AGENT_API_KEY", "")
+    POLICY_AGENT_MODEL = os.environ.get("POLICY_AGENT_MODEL", "")
+    POLICY_AGENT_TITLE = os.environ.get("POLICY_AGENT_TITLE", "policy-agent")
+    CHAT_POLICY_AGENT_TIMEOUT = float(os.environ.get("CHAT_POLICY_AGENT_TIMEOUT", "110"))  # below gunicorn's 120
 
     LDAP_ENABLED = os.environ.get("LDAP_ENABLED", "false").lower() in ("true", "1", "yes")
     LDAP_SERVER = os.environ.get("LDAP_SERVER", "ldap://10.11.25.3:389")

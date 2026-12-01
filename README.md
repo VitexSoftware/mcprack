@@ -1137,6 +1137,13 @@ Flow:
    and completes the authorization-code + PKCE flow at `/oauth/authorize`.
 4. Subsequent MCP requests send `Authorization: Bearer <access_token>`.
 
+If a hosted connector (claude.ai) reports that it "couldn't register", the
+server most likely no longer knows the client ID the connector cached (owner
+deleted, database reset, client cleaned up). Remove the connector and add it
+again. Refused token requests are audited as `oauth_token_issued`/`error`
+with the OAuth error code, and clients removed by the cleanup as
+`oauth_client_removed`.
+
 Personal API tokens with the `proxy:access` scope (or unrestricted tokens)
 also work as Bearer credentials on the tokenless URL — useful for scripts
 that already hold an `mcpk_…` token. Path-token URLs keep working either

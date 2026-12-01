@@ -338,7 +338,10 @@ def _make_room_for_a_client(cfg):
     unused = ~OAuthClient.client_id.in_(db.session.query(OAuthToken.client_id).distinct()) & ~OAuthClient.client_id.in_(
         db.session.query(OAuthAuthorizationCode.client_id).distinct()
     )
-    OAuthClient.query.filter(OAuthClient.client_id_issued_at < now - ttl, unused).delete(synchronize_session=False)
+    stale = OAuthClient.query.filter(OAuthClient.client_id_issued_at < now - ttl, unused).all()
+    _audit_removed_clients(stale, "unused for longer than OAUTH_UNUSED_CLIENT_TTL_HOURS")
+    for client in stale:
+        db.session.delete(client)
     limit = int(cfg.get("OAUTH_MAX_CLIENTS", 500))
     overflow = OAuthClient.query.count() - limit + 1
     if overflow > 0:
@@ -351,11 +354,28 @@ def _make_room_for_a_client(cfg):
             .limit(overflow)
             .all()
         )
+        _audit_removed_clients(victims, "evicted: OAUTH_MAX_CLIENTS reached")
         for client in victims:
             db.session.delete(client)
     db.session.commit()
     if OAuthClient.query.count() >= limit:
         raise TemporarilyUnavailableError(description="too many registered clients; try again later")
+
+
+def _audit_removed_clients(clients, reason):
+    """A connector whose client row vanished can only re-register, and the
+    client (claude.ai) usually just says it "couldn't register" - so every
+    removal is recorded with the client's name and redirect hosts."""
+    for client in clients:
+        metadata = client.client_metadata or {}
+        hosts = ", ".join(urlsplit(u).netloc or u for u in metadata.get("redirect_uris") or [])
+        audit.log_audit_event(
+            "oauth_client_removed", "success",
+            error_message=(
+                f"client '{(metadata.get('client_name') or '')[:80]}' {client.client_id[:8]}… "
+                f"redirect {hosts}: {reason}"
+            )[:500],
+        )
 
 
 def oauth_unauthorized_response(server_id=None, resource_path=None):
@@ -528,7 +548,26 @@ def authorize():
 @bp.route("/oauth/token", methods=["POST"])
 @limiter.limit(lambda: current_app.config["OAUTH_TOKEN_RATE_LIMIT"])
 def issue_token():
-    return authorization.create_token_response()
+    response = authorization.create_token_response()
+    if 400 <= response.status_code < 500:
+        _audit_refused_token(response)
+    return response
+
+
+def _audit_refused_token(response):
+    """A refused token request used to leave nothing but a bare 400 in the
+    access log - e.g. a connector refreshing with a client id the server no
+    longer knows. Record which client, which grant and the OAuth error."""
+    body = response.get_json(silent=True) or {}
+    error = str(body.get("error") or response.status_code)[:50]
+    client_id = request.form.get("client_id") or (request.authorization.username if request.authorization else "") or ""
+    audit.log_audit_event(
+        "oauth_token_issued", "error",
+        error_code=error,
+        error_message=(
+            f"{error}: client {client_id[:8] or '-'}… grant {request.form.get('grant_type') or '-'}"
+        )[:500],
+    )
 
 
 def _register_limit_key():

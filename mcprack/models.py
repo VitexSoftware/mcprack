@@ -568,9 +568,11 @@ class AuditLogEntry(db.Model):
         "login_failed",
         "password_change",
         "oauth_client_registered",
+        "oauth_client_removed",
         "oauth_consent",
         "oauth_token_issued",
         "mfa_change",
+        "chat_preset_change",
     )
     RESULTS = ("success", "error")
 
@@ -692,3 +694,55 @@ class ConfigTemplateServer(db.Model):
 
     template = db.relationship("ConfigTemplate", back_populates="entries")
     server = db.relationship("McpServer")
+
+
+class ChatPreset(db.Model):
+    """A named set of MCP servers for the web chat, so a user loads only the
+    tools a task needs. It never changes the user's selection (what their
+    Claude/Cline configs contain): the chat reaches the servers through
+    chat-only relay tokens, with the usual enabled/ACL/credential checks.
+
+    `scope`: ``private`` (owner only), ``users`` (owner + ChatPresetShare
+    rows) or ``all`` (every user; only administrators may set it). A viewer
+    only ever gets the servers they are themselves permitted to use."""
+
+    __tablename__ = "chat_presets"
+
+    SCOPES = ("private", "users", "all")
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), nullable=False)
+    owner_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    scope = db.Column(db.String(10), nullable=False, default="private")
+    created_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
+    updated_at = db.Column(db.DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+    owner = db.relationship("User", backref=db.backref("chat_presets", cascade="all, delete-orphan"))
+    entries = db.relationship("ChatPresetServer", back_populates="preset", cascade="all, delete-orphan")
+    shares = db.relationship("ChatPresetShare", back_populates="preset", cascade="all, delete-orphan")
+
+    __table_args__ = (db.UniqueConstraint("owner_id", "name", name="uq_chat_preset_owner_name"),)
+
+    @property
+    def server_ids(self):
+        return sorted(entry.server_id for entry in self.entries)
+
+
+class ChatPresetServer(db.Model):
+    __tablename__ = "chat_preset_servers"
+
+    preset_id = db.Column(db.Integer, db.ForeignKey("chat_presets.id", ondelete="CASCADE"), primary_key=True)
+    server_id = db.Column(db.Integer, db.ForeignKey("mcp_servers.id", ondelete="CASCADE"), primary_key=True)
+
+    preset = db.relationship("ChatPreset", back_populates="entries")
+    server = db.relationship("McpServer", backref=db.backref("chat_preset_entries", cascade="all, delete-orphan"))
+
+
+class ChatPresetShare(db.Model):
+    __tablename__ = "chat_preset_shares"
+
+    preset_id = db.Column(db.Integer, db.ForeignKey("chat_presets.id", ondelete="CASCADE"), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+
+    preset = db.relationship("ChatPreset", back_populates="shares")
+    user = db.relationship("User", backref=db.backref("chat_preset_shares", cascade="all, delete-orphan"))

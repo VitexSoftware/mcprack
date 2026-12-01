@@ -1,20 +1,26 @@
-"""Web chat with the recommended LLM, using the caller's MCP servers as tools.
+"""Web chat: the recommended LLM with the caller's MCP servers as tools, or
+SpojeNetIT policy-agent as a second engine.
 
-The browser keeps the conversation; the server is stateless per request:
+The browser keeps the conversation; the server is stateless per request.
 
-- ``POST /chat/api/complete`` - the conversation so far goes to the LLM
-  advertised by RECOMMENDED_LLM_* (OpenAI-compatible ``/chat/completions``),
-  together with the tools of the caller's own aggregate endpoint. The answer is
-  either text or tool calls. The system prompt is added here, never taken from
-  the browser, and the LLM key never leaves the server.
-- ``POST /chat/api/tool`` - after the user approved a tool call in the page,
-  it is executed through the caller's aggregate relay (path-token URL on
-  PUBLIC_BASE_URL), i.e. through ``_serve_user_proxy_mcp`` with the usual
-  selection, ACL and credential handling - exactly what Cline or Claude Code
-  would get. Nothing runs on the mcprack host itself: no shell, no files.
+LLM engine (RECOMMENDED_LLM_*, OpenAI-compatible ``/chat/completions``):
 
-Like Cline, a tool call is shown to the user first; tools annotated
-``readOnlyHint`` may be approved automatically when the user ticks that box.
+- ``POST /chat/api/complete`` - the conversation goes to the LLM together with
+  the tools of the servers the chat is scoped to. The system prompt is added
+  here, never taken from the browser, and the LLM key never leaves the server.
+- ``POST /chat/api/tool`` - after the user approved a call in the page it runs
+  through that server's relay (``catalog.user_proxy_mcp_chat``, a short-lived
+  chat-only token minted here) - i.e. ``_serve_user_proxy_mcp`` with the
+  enabled/ACL/credential checks. Nothing runs on the mcprack host itself.
+
+Scope: by default the user's selected servers. The page may send ``servers``
+(ids) instead - picked by hand or from a ChatPreset - and every id is checked
+against the servers the user is permitted to use. A preset never changes the
+selection, so the user's Claude/Cline configs stay as they are.
+
+policy-agent engine (POLICY_AGENT_*): ``POST /chat/api/agent`` forwards the
+user/assistant text only. policy-agent runs its own loop over its tenant's MCP
+servers, so mcprack's scope and tool approval do not apply there.
 """
 
 from __future__ import annotations
@@ -26,21 +32,25 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 from flask import Blueprint, current_app, g, jsonify, render_template, request
 from flask_login import current_user, login_required
+from sqlalchemy import or_
 
 from . import audit, catalog, probe
 from .config_formats import recommended_llm
-from .extensions import limiter
+from .extensions import db, limiter
+from .models import ChatPreset, ChatPresetServer, ChatPresetShare, User
 
 bp = Blueprint("chat", __name__, url_prefix="/chat")
 logger = logging.getLogger(__name__)
 
 DEFAULT_SYSTEM_PROMPT = (
-    "You are an assistant inside mcprack, a catalog of MCP servers. The tools you can call are the "
-    "MCP servers this user selected in mcprack. Use them when they help to answer; the user approves "
-    "each call. Say plainly when a tool failed or you do not know. Answer in the user's language."
+    "You are an assistant inside mcprack, a catalog of MCP servers. The tools you can call come from the "
+    "MCP servers this chat is scoped to; each tool name starts with its server's name. Use them when they "
+    "help to answer; the user approves each call. Say plainly when a tool failed or you do not know. "
+    "Answer in the user's language."
 )
 MAX_MESSAGES = 200
 MAX_MESSAGE_CHARS = 100_000
@@ -49,20 +59,57 @@ MAX_TOOLS = 128
 MAX_TOOL_RESULT_CHARS = 30_000
 MAX_LLM_RESPONSE_BYTES = 4 * 1024 * 1024
 TOOLS_TTL_SECONDS = 120
+MAX_PRESET_SERVERS = 50
+MAX_PRESET_SHARES = 50
+MAX_PRESETS_PER_USER = 100
+AGENT_MAX_MESSAGES = 40  # policy-agent keeps only the last 40
+AGENT_MAX_CHARS = 60_000
 _ALIAS_UNSAFE = re.compile(r"[^A-Za-z0-9_-]")
 
+# (user id, token version, server id) -> (expires, [tool dict])
 _tools_cache: dict = {}
 _tools_lock = threading.Lock()
+_agent_model_cache: dict = {}
 
 
 class ChatError(RuntimeError):
     """Shown to the user as is - keep the message free of secrets."""
 
 
+# --- engines ----------------------------------------------------------------------------
+
+
 def _llm():
     if not current_app.config.get("CHAT_ENABLED", True):
         return None
     return recommended_llm(current_app.config)
+
+
+def _policy_agent():
+    """policy-agent connection settings, or None. POLICY_AGENT_URL wins;
+    POLICY_AGENT_PORT alone means a local agent on that port. policy-agent
+    always wants a Bearer key, so no key means no engine."""
+    cfg = current_app.config
+    if not cfg.get("CHAT_ENABLED", True):
+        return None
+    url = (cfg.get("POLICY_AGENT_URL") or "").strip().rstrip("/")
+    port = str(cfg.get("POLICY_AGENT_PORT") or "").strip()
+    if not url and port.isdigit():
+        url = f"http://127.0.0.1:{port}/v1"
+    key = (cfg.get("POLICY_AGENT_API_KEY") or "").strip()
+    if not url or not key:
+        return None
+    return {
+        "base_url": url,
+        "api_key": key,
+        "model": (cfg.get("POLICY_AGENT_MODEL") or "").strip(),
+        "title": (cfg.get("POLICY_AGENT_TITLE") or "policy-agent").strip(),
+    }
+
+
+def chat_available():
+    """Is any chat engine configured (the nav link and the drawer use it)?"""
+    return bool(_llm() or _policy_agent())
 
 
 def _forbidden():
@@ -79,23 +126,34 @@ def _forbidden():
     return _error("the chat is not enabled for your account - ask an administrator", 403)
 
 
-def _aggregate_url(user):
-    # The signed path-token URL, never the tokenless bearer one: the chat acts
-    # as this user without holding an API token.
-    token = catalog._make_composition_token(user)
-    return catalog._external_proxy_url("catalog.user_proxy_mcp_aggregate", token=token)
+# --- scope: which servers the chat uses ------------------------------------------------------
 
 
-def _mcp(user, method, params=None, timeout=None):
-    # The target is this mcprack's own PUBLIC_BASE_URL - the same self-call
-    # the composition makes - so plain http there is the operator's choice.
-    return probe.rpc(
-        _aggregate_url(user),
-        method,
-        params,
-        timeout=timeout or float(current_app.config.get("CHAT_TOOL_TIMEOUT", 90)),
-        allow_insecure=True,
-    )
+def _requested_server_ids(raw):
+    """None (= the user's selection) or a list of ints from the page."""
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        raw = [part for part in raw.split(",") if part.strip()]
+    if not isinstance(raw, list) or len(raw) > MAX_PRESET_SERVERS:
+        raise ChatError("malformed server list")
+    try:
+        return [int(item) for item in raw]
+    except (TypeError, ValueError) as exc:
+        raise ChatError("malformed server list") from exc
+
+
+def _scope_servers(user, requested):
+    """The McpServer rows a chat request may use: the user's selection by
+    default, else the requested ids the user is permitted to use (others are
+    dropped silently - the page may hold a preset made by somebody else)."""
+    if requested is None:
+        servers = catalog._selected_enabled_allowed_servers(user)
+    else:
+        wanted = set(requested)
+        servers = [server for server in catalog._available_servers(user) if server.id in wanted]
+    servers = sorted(servers, key=lambda server: server.name)
+    return servers[: int(current_app.config.get("CHAT_MAX_SERVERS", 12))]
 
 
 def _alias(name, taken):
@@ -108,48 +166,76 @@ def _alias(name, taken):
     return alias
 
 
-def _fetch_tools(user):
+def _list_tools(url, timeout):
     tools, cursor = [], None
     for _page in range(10):
-        result = _mcp(user, "tools/list", {"cursor": cursor} if cursor else {}, timeout=60)
+        result = probe.rpc(url, "tools/list", {"cursor": cursor} if cursor else {}, timeout=timeout, allow_insecure=True)
         tools.extend(t for t in result.get("tools") or [] if isinstance(t, dict) and isinstance(t.get("name"), str))
         cursor = result.get("nextCursor")
         if not cursor or len(tools) >= MAX_TOOLS:
             break
-    entries, taken = {}, set()
-    for tool in tools[:MAX_TOOLS]:
-        alias = _alias(tool["name"], taken)
-        taken.add(alias)
-        annotations = tool.get("annotations") if isinstance(tool.get("annotations"), dict) else {}
-        schema = tool.get("inputSchema") if isinstance(tool.get("inputSchema"), dict) else {}
-        entries[alias] = {
-            "name": tool["name"],
-            "title": str(tool.get("title") or annotations.get("title") or tool["name"])[:200],
-            "description": str(tool.get("description") or "")[:1024],
-            "schema": schema or {"type": "object", "properties": {}},
-            "read_only": annotations.get("readOnlyHint") is True,
-        }
-    return entries
+    return tools[:MAX_TOOLS]
 
 
-def _user_tools(user, refresh=False):
-    """alias -> tool info for `user`, cached briefly per (user, token version,
-    selected servers) so every chat turn does not cold-list the aggregate."""
-    selected = tuple(sorted(server.id for server in catalog._selected_enabled_allowed_servers(user)))
-    if not selected:
-        return {}
-    key = (user.id, user.token_version or 0, selected)
+def _user_tools(user, servers, refresh=False):
+    """(alias -> tool info, {server name: error}) for `servers`. Each server is
+    listed through its own chat relay, in parallel, and cached briefly per
+    (user, token version, server) so a chat turn does not cold-list them."""
     now = time.monotonic()
+    version = user.token_version or 0
+    found, missing = {}, []
     with _tools_lock:
-        hit = _tools_cache.get(key)
-        if hit and not refresh and hit[0] > now:
-            return hit[1]
-    entries = _fetch_tools(user)
-    with _tools_lock:
-        for stale in [k for k in _tools_cache if k[0] == user.id]:
-            del _tools_cache[stale]
-        _tools_cache[key] = (now + TOOLS_TTL_SECONDS, entries)
-    return entries
+        for server in servers:
+            hit = _tools_cache.get((user.id, version, server.id))
+            if hit and not refresh and hit[0] > now:
+                found[server.id] = hit[1]
+            else:
+                missing.append(server)
+    errors = {}
+    if missing:
+        # URLs need the app/request context, so they are built here; the
+        # threads only do HTTP.
+        timeout = min(60.0, float(current_app.config.get("CHAT_TOOL_TIMEOUT", 90)))
+        jobs = {server.id: catalog._chat_relay_url(user, server.id) for server in missing}
+        with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as pool:
+            futures = {sid: pool.submit(_list_tools, url, timeout) for sid, url in jobs.items()}
+        for server in missing:
+            try:
+                tools = futures[server.id].result()
+            except probe.McpCallError as exc:
+                errors[server.name] = str(exc)
+                continue
+            found[server.id] = tools
+            with _tools_lock:
+                _tools_cache[(user.id, version, server.id)] = (now + TOOLS_TTL_SECONDS, tools)
+
+    entries, taken = {}, set()
+    for server in servers:
+        for tool in found.get(server.id, []):
+            if len(entries) >= MAX_TOOLS:
+                break
+            alias = _alias(f"{server.name}_{tool['name']}", taken)
+            taken.add(alias)
+            annotations = tool.get("annotations") if isinstance(tool.get("annotations"), dict) else {}
+            schema = tool.get("inputSchema") if isinstance(tool.get("inputSchema"), dict) else {}
+            entries[alias] = {
+                "server_id": server.id,
+                "server": server.label or server.name,
+                "name": tool["name"],
+                "title": str(tool.get("title") or annotations.get("title") or tool["name"])[:200],
+                "description": str(tool.get("description") or "")[:1024],
+                "schema": schema or {"type": "object", "properties": {}},
+                "read_only": annotations.get("readOnlyHint") is True,
+            }
+    return entries, errors
+
+
+def _tools_note(errors):
+    if not errors:
+        return None
+    return "Some MCP servers are unavailable right now: " + "; ".join(
+        f"{name}: {message}" for name, message in sorted(errors.items())
+    )[:1000]
 
 
 def _clean_messages(raw):
@@ -238,13 +324,66 @@ def _error(message, status=400):
     return jsonify(error=message), status
 
 
+@bp.app_context_processor
+def _chat_drawer_context():
+    """`chat_drawer` for base.html: the offcanvas chat on every page, for a
+    signed-in browser session that may chat (not on /chat itself)."""
+    try:
+        show = (
+            current_user.is_authenticated
+            and getattr(g, "api_token", None) is None
+            and current_user.chat_allowed
+            and request.endpoint != "chat.index"
+            and chat_available()
+        )
+    except RuntimeError:  # outside a request
+        show = False
+    return {"chat_drawer": bool(show), "chat_available": chat_available}
+
+
+def _page_context():
+    llm, agent = _llm(), _policy_agent()
+    return {
+        "llm": llm,
+        "agent": {"title": agent["title"]} if agent else None,
+        "is_admin": bool(getattr(current_user, "is_admin", False)),
+    }
+
+
 @bp.route("/")
 @login_required
 def index():
-    llm = _llm()
     if getattr(g, "api_token", None) is not None or not current_user.chat_allowed:
-        return render_template("chat.html", llm=None, chat_denied=True, has_servers=False), 403
-    return render_template("chat.html", llm=llm, has_servers=bool(catalog._selected_enabled_allowed_servers(current_user)))
+        return render_template("chat.html", llm=None, agent=None, chat_denied=True, has_servers=False), 403
+    return render_template(
+        "chat.html",
+        has_servers=bool(catalog._selected_enabled_allowed_servers(current_user)),
+        **_page_context(),
+    )
+
+
+@bp.route("/api/servers")
+@login_required
+def servers():
+    """Every server the user may put into the chat scope (typeahead)."""
+    denied = _forbidden()
+    if denied:
+        return denied
+    selected = {server.id for server in catalog._selected_enabled_allowed_servers(current_user)}
+    return jsonify(
+        servers=[
+            {
+                "id": server.id,
+                "name": server.name,
+                "label": server.label or server.name,
+                "description": (server.description or "")[:200],
+                "selected": server.id in selected,
+            }
+            for server in catalog._available_servers(current_user)
+        ],
+        default=sorted(selected),
+        max=int(current_app.config.get("CHAT_MAX_SERVERS", 12)),
+    )
 
 
 @bp.route("/api/tools")
@@ -256,14 +395,18 @@ def tools():
     if not _llm():
         return _error("no LLM is configured for the chat", 404)
     try:
-        entries = _user_tools(current_user, refresh=request.args.get("refresh") == "1")
-    except probe.McpCallError as exc:
-        return _error(f"could not list your MCP tools: {exc}", 502)
+        scope = _scope_servers(current_user, _requested_server_ids(request.args.get("servers")))
+    except ChatError as exc:
+        return _error(str(exc))
+    entries, errors = _user_tools(current_user, scope, refresh=request.args.get("refresh") == "1")
     return jsonify(
         tools=[
-            {"name": alias, "title": t["title"], "description": t["description"], "read_only": t["read_only"]}
+            {"name": alias, "title": t["title"], "server": t["server"], "description": t["description"],
+             "read_only": t["read_only"]}
             for alias, t in entries.items()
-        ]
+        ],
+        servers=[server.id for server in scope],
+        note=_tools_note(errors),
     )
 
 
@@ -280,15 +423,13 @@ def complete():
     body = request.get_json(silent=True) or {}
     try:
         messages = _clean_messages(body.get("messages"))
+        scope = _scope_servers(current_user, _requested_server_ids(body.get("servers")))
     except ChatError as exc:
         return _error(str(exc))
 
-    try:
-        entries = _user_tools(current_user)
-        tools_note = None
-    except probe.McpCallError as exc:
-        # Talk without tools rather than not at all; say why.
-        entries, tools_note = {}, f"MCP tools are unavailable right now: {exc}"
+    # Talk without the unavailable servers rather than not at all; say why.
+    entries, errors = _user_tools(current_user, scope)
+    tools_note = _tools_note(errors)
 
     system = current_app.config.get("CHAT_SYSTEM_PROMPT") or DEFAULT_SYSTEM_PROMPT
     payload = {"model": llm["model"], "messages": [{"role": "system", "content": system}, *messages], "stream": False}
@@ -317,6 +458,7 @@ def complete():
     meta = {
         c["function"]["name"]: {
             "title": entries[c["function"]["name"]]["title"],
+            "server": entries[c["function"]["name"]]["server"],
             "read_only": entries[c["function"]["name"]]["read_only"],
         }
         for c in calls
@@ -365,18 +507,26 @@ def tool():
     if not isinstance(alias, str) or not isinstance(arguments, dict):
         return _error("malformed tool call")
     try:
-        entries = _user_tools(current_user)
-        if alias not in entries:
-            entries = _user_tools(current_user, refresh=True)
-    except probe.McpCallError as exc:
-        return _error(f"could not list your MCP tools: {exc}", 502)
+        scope = _scope_servers(current_user, _requested_server_ids(body.get("servers")))
+    except ChatError as exc:
+        return _error(str(exc))
+    entries, _errors = _user_tools(current_user, scope)
+    if alias not in entries:
+        entries, _errors = _user_tools(current_user, scope, refresh=True)
     if alias not in entries:
         return _error("this tool is not available to you")
 
-    name = entries[alias]["name"]
+    entry = entries[alias]
+    server = next(server for server in scope if server.id == entry["server_id"])
     started = time.monotonic()
     try:
-        result = _mcp(current_user, "tools/call", {"name": name, "arguments": arguments})
+        result = probe.rpc(
+            catalog._chat_relay_url(current_user, server.id),
+            "tools/call",
+            {"name": entry["name"], "arguments": arguments},
+            timeout=float(current_app.config.get("CHAT_TOOL_TIMEOUT", 90)),
+            allow_insecure=True,
+        )
         is_error = result.get("isError") is True
         text = _result_text(result)
     except probe.McpCallError as exc:
@@ -385,7 +535,279 @@ def tool():
         "tool_call",
         "error" if is_error else "success",
         user=current_user,
-        error_message=f"chat: {name}"[:500],
+        server=server,
+        error_message=f"chat: {entry['name']}"[:500],
         duration_ms=int((time.monotonic() - started) * 1000),
     )
     return jsonify(content=text, is_error=is_error)
+
+
+# --- policy-agent engine -----------------------------------------------------------------
+
+
+def _agent_request(agent, method, path, payload=None, timeout=10.0):
+    url = agent["base_url"] + path
+    headers = {"Accept": "application/json", "Authorization": f"Bearer {agent['api_key']}"}
+    data = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(payload).encode()
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            raw = response.read(MAX_LLM_RESPONSE_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        detail = exc.read(500).decode("utf-8", "replace")
+        logger.warning("chat: policy-agent answered HTTP %s: %s", exc.code, detail)
+        raise ChatError(f"policy-agent answered HTTP {exc.code}") from exc
+    except (OSError, ValueError) as exc:
+        logger.warning("chat: policy-agent unreachable: %s", exc)
+        raise ChatError("policy-agent is not reachable or did not answer in time") from exc
+    if len(raw) > MAX_LLM_RESPONSE_BYTES:
+        raise ChatError("the policy-agent answer is too large")
+    try:
+        return json.loads(raw)
+    except ValueError as exc:
+        raise ChatError("policy-agent did not answer with JSON") from exc
+
+
+def _agent_model(agent):
+    """POLICY_AGENT_MODEL, else the first model (tenant) the key may use."""
+    if agent["model"]:
+        return agent["model"]
+    key = (agent["base_url"], agent["api_key"])
+    hit = _agent_model_cache.get(key)
+    if hit and hit[0] > time.monotonic():
+        return hit[1]
+    listing = _agent_request(agent, "GET", "/models")
+    models = [m.get("id") for m in listing.get("data") or [] if isinstance(m, dict) and isinstance(m.get("id"), str)]
+    if not models:
+        raise ChatError("policy-agent offers no model (tenant) for the configured key")
+    _agent_model_cache[key] = (time.monotonic() + 300, models[0])
+    return models[0]
+
+
+@bp.route("/api/agent", methods=["POST"])
+@login_required
+@limiter.limit(lambda: current_app.config.get("CHAT_RATE_LIMIT", "60 per minute"))
+def agent():
+    denied = _forbidden()
+    if denied:
+        return denied
+    settings = _policy_agent()
+    if not settings:
+        return _error("policy-agent is not configured for the chat", 404)
+    body = request.get_json(silent=True) or {}
+    try:
+        cleaned = _clean_messages(body.get("messages"))
+    except ChatError as exc:
+        return _error(str(exc))
+    # policy-agent takes user/assistant text only and ends on a user message
+    messages = [
+        {"role": m["role"], "content": m["content"]}
+        for m in cleaned
+        if m["role"] in ("user", "assistant") and m["content"].strip()
+    ][-AGENT_MAX_MESSAGES:]
+    while messages and sum(len(m["content"]) for m in messages) > AGENT_MAX_CHARS:
+        messages.pop(0)
+    if not messages or messages[-1]["role"] != "user":
+        return _error("the last message must be a non-empty user message")
+
+    started = time.monotonic()
+    try:
+        model = _agent_model(settings)
+        answer = _agent_request(
+            settings, "POST", "/chat/completions", {"model": model, "messages": messages, "stream": False},
+            timeout=float(current_app.config.get("CHAT_POLICY_AGENT_TIMEOUT", 110)),
+        )
+        message = ((answer.get("choices") or [{}])[0]).get("message") or {}
+        content = message.get("content") if isinstance(message.get("content"), str) else ""
+    except ChatError as exc:
+        return _error(str(exc), 502)
+    except (AttributeError, TypeError, IndexError):
+        return _error("the policy-agent answer could not be read", 502)
+    audit.log_audit_event(
+        "tool_call", "success", user=current_user, server_name=settings["title"][:150],
+        error_message=f"chat: policy-agent {model}"[:500],
+        duration_ms=int((time.monotonic() - started) * 1000),
+    )
+    return jsonify(message={"role": "assistant", "content": content or "(no answer)"}, model=model)
+
+
+# --- presets -----------------------------------------------------------------------------
+
+
+def _visible_presets(user):
+    shared = db.session.query(ChatPresetShare.preset_id).filter(ChatPresetShare.user_id == user.id)
+    return (
+        ChatPreset.query.filter(
+            or_(
+                ChatPreset.owner_id == user.id,
+                ChatPreset.scope == "all",
+                (ChatPreset.scope == "users") & ChatPreset.id.in_(shared),
+            )
+        )
+        .order_by(ChatPreset.name)
+        .all()
+    )
+
+
+def _can_edit(preset, user):
+    return preset.owner_id == user.id or (bool(user.is_admin) and preset.scope == "all")
+
+
+def _preset_view(preset, user, available_ids):
+    ids = preset.server_ids
+    usable = [server_id for server_id in ids if server_id in available_ids]
+    view = {
+        "id": preset.id,
+        "name": preset.name,
+        "scope": preset.scope,
+        "owner": preset.owner.username if preset.owner else None,
+        "mine": preset.owner_id == user.id,
+        "editable": _can_edit(preset, user),
+        "server_ids": usable,
+        # servers of a shared preset the viewer may not use: only a count,
+        # never their names
+        "unavailable": len(ids) - len(usable),
+    }
+    if view["editable"]:
+        view["shared_with"] = sorted(share.user.username for share in preset.shares if share.user)
+    return view
+
+
+def _presets_payload(user):
+    available = {server.id for server in catalog._available_servers(user)}
+    return [_preset_view(preset, user, available) for preset in _visible_presets(user)]
+
+
+def _preset_from_body(body, user, preset=None):
+    """Validate name/scope/server_ids/share_with. Returns a dict or raises ChatError."""
+    name = body.get("name", preset.name if preset else None)
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
+        raise ChatError("a preset needs a name of 1 to 100 characters")
+    name = name.strip()
+    scope = body.get("scope", preset.scope if preset else "private")
+    if scope not in ChatPreset.SCOPES:
+        raise ChatError("scope must be private, users or all")
+    if scope == "all" and not user.is_admin:
+        raise ChatError("only an administrator can share a preset with everybody")
+
+    raw_ids = body.get("server_ids", preset.server_ids if preset else None)
+    if not isinstance(raw_ids, list) or not raw_ids or len(raw_ids) > MAX_PRESET_SERVERS:
+        raise ChatError(f"a preset needs 1 to {MAX_PRESET_SERVERS} servers")
+    try:
+        server_ids = sorted({int(item) for item in raw_ids})
+    except (TypeError, ValueError) as exc:
+        raise ChatError("malformed server list") from exc
+    available = {server.id for server in catalog._available_servers(user)}
+    if preset is not None:
+        # an editor keeps servers already in the preset even when they
+        # themselves cannot use them (an administrator's "all" preset)
+        available |= set(preset.server_ids)
+    if not set(server_ids) <= available:
+        raise ChatError("a preset can only contain servers you are permitted to use")
+
+    usernames = body.get("share_with", None)
+    share_users = []
+    if scope == "users":
+        if usernames is None and preset is not None:
+            share_users = [share.user for share in preset.shares if share.user]
+        else:
+            if not isinstance(usernames, list) or len(usernames) > MAX_PRESET_SHARES:
+                raise ChatError(f"share_with must list at most {MAX_PRESET_SHARES} user names")
+            wanted = {u.strip() for u in usernames if isinstance(u, str) and u.strip()}
+            wanted.discard(user.username)
+            share_users = User.query.filter(User.username.in_(wanted)).all() if wanted else []
+            unknown = wanted - {u.username for u in share_users}
+            if unknown:
+                raise ChatError("unknown user: " + ", ".join(sorted(unknown))[:200])
+        if not share_users:
+            raise ChatError("name at least one user to share the preset with")
+    return {"name": name, "scope": scope, "server_ids": server_ids, "share_users": share_users}
+
+
+def _apply(preset, data):
+    preset.name = data["name"]
+    preset.scope = data["scope"]
+    # change only the difference: replacing the collections would delete and
+    # re-insert rows with the same primary key in one flush
+    wanted_servers = set(data["server_ids"])
+    for entry in [e for e in preset.entries if e.server_id not in wanted_servers]:
+        preset.entries.remove(entry)
+    for server_id in sorted(wanted_servers - {e.server_id for e in preset.entries}):
+        preset.entries.append(ChatPresetServer(server_id=server_id))
+    wanted_users = {u.id for u in data["share_users"]}
+    for share in [s for s in preset.shares if s.user_id not in wanted_users]:
+        preset.shares.remove(share)
+    for user_id in sorted(wanted_users - {s.user_id for s in preset.shares}):
+        preset.shares.append(ChatPresetShare(user_id=user_id))
+
+
+def _audit_preset(verb, preset):
+    audit.log_audit_event(
+        "chat_preset_change", "success", user=current_user,
+        error_message=(
+            f"{verb} chat preset '{preset.name}' ({preset.scope}, {len(preset.entries)} servers"
+            + (f", shared with {len(preset.shares)} users" if preset.scope == "users" else "")
+            + ")"
+        )[:500],
+    )
+
+
+@bp.route("/api/presets", methods=["GET", "POST"])
+@login_required
+def presets():
+    denied = _forbidden()
+    if denied:
+        return denied
+    if request.method == "GET":
+        return jsonify(presets=_presets_payload(current_user))
+    if ChatPreset.query.filter_by(owner_id=current_user.id).count() >= MAX_PRESETS_PER_USER:
+        return _error(f"you can keep at most {MAX_PRESETS_PER_USER} presets")
+    try:
+        data = _preset_from_body(request.get_json(silent=True) or {}, current_user)
+    except ChatError as exc:
+        return _error(str(exc))
+    if ChatPreset.query.filter_by(owner_id=current_user.id, name=data["name"]).first():
+        return _error("you already have a preset with this name", 409)
+    preset = ChatPreset(owner_id=current_user.id)
+    _apply(preset, data)
+    db.session.add(preset)
+    db.session.commit()
+    _audit_preset("created", preset)
+    available = {server.id for server in catalog._available_servers(current_user)}
+    return jsonify(preset=_preset_view(preset, current_user, available)), 201
+
+
+@bp.route("/api/presets/<int:preset_id>", methods=["PUT", "DELETE"])
+@login_required
+def preset(preset_id):
+    denied = _forbidden()
+    if denied:
+        return denied
+    item = db.session.get(ChatPreset, preset_id)
+    # somebody else's preset you cannot edit looks like no preset at all
+    if item is None or not _can_edit(item, current_user):
+        return _error("no such preset", 404)
+    if request.method == "DELETE":
+        _audit_preset("deleted", item)
+        db.session.delete(item)
+        db.session.commit()
+        return jsonify(deleted=preset_id)
+    try:
+        data = _preset_from_body(request.get_json(silent=True) or {}, current_user, preset=item)
+    except ChatError as exc:
+        return _error(str(exc))
+    if data["scope"] == "all" and item.scope != "all" and not current_user.is_admin:
+        return _error("only an administrator can share a preset with everybody")
+    clash = ChatPreset.query.filter(
+        ChatPreset.owner_id == item.owner_id, ChatPreset.name == data["name"], ChatPreset.id != item.id
+    ).first()
+    if clash:
+        return _error("a preset with this name already exists", 409)
+    _apply(item, data)
+    db.session.commit()
+    _audit_preset("updated", item)
+    available = {server.id for server in catalog._available_servers(current_user)}
+    return jsonify(preset=_preset_view(item, current_user, available))

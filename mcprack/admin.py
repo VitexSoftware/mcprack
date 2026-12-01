@@ -1118,8 +1118,9 @@ def install_uninstall(server_id):
     server = db.get_or_404(McpServer, server_id)
     server_name = server.name
 
-    for selection in UserServerSelection.query.filter_by(server_id=server.id).all():
-        user_proxy.stop_user_server_proxy(selection.user_id, server.id)
+    # every user's process, not only the subscribers': the web chat runs
+    # permitted servers that are not selected, too
+    user_proxy.stop_server_proxies(server.id)
 
     installer.uninstall(server)
 

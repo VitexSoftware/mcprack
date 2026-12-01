@@ -441,3 +441,34 @@ def test_a_looser_database_match_is_not_trusted(oauth_app):
     assert not oauth._stored_value_matches(digest, digest)
     assert not oauth._stored_value_matches(digest, digest.upper())
     assert not oauth._stored_value_matches(digest, " " + digest)
+
+
+# --- diagnosability: a vanished client must leave a trace ---------------------------
+
+
+def test_a_refresh_with_a_client_the_server_no_longer_knows_is_audited(oauth_app, oauth_client):
+    """29 Nov 2026: claude.ai's client row was gone, its refresh got a bare 400
+    and the connector then only said it "couldn't register"."""
+    client_id, tokens = _obtain_tokens(oauth_app, oauth_client)
+    OAuthToken.query.delete()
+    OAuthClient.query.delete()
+    db.session.commit()
+
+    assert _refresh(oauth_client, client_id, tokens["refresh_token"]).status_code in (400, 401)
+
+    entry = AuditLogEntry.query.filter_by(action="oauth_token_issued", result="error").one()
+    assert entry.error_code == "invalid_client"
+    assert client_id[:8] in entry.error_message and "refresh_token" in entry.error_message
+    assert tokens["refresh_token"] not in entry.error_message
+
+
+def test_swept_and_evicted_clients_are_audited(oauth_app, oauth_client):
+    oauth_app.config["OAUTH_UNUSED_CLIENT_TTL_HOURS"] = 24
+    stale = _register(oauth_client, ["https://claude.ai/api/mcp/auth_callback"], name="claudeai").get_json()["client_id"]
+    _age(stale, 2 * 86400)
+
+    _register(oauth_client, ["http://localhost:3/cb"])
+
+    entry = AuditLogEntry.query.filter_by(action="oauth_client_removed").one()
+    assert "claudeai" in entry.error_message and stale[:8] in entry.error_message
+    assert "claude.ai" in entry.error_message

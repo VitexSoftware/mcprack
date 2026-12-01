@@ -78,6 +78,9 @@ RENDERERS = {
 
 PROXY_TOKEN_SALT = "mcprack-user-proxy"
 COMPOSITION_TOKEN_SALT = "mcprack-user-composition"
+# Chat-only relay tokens: a separate salt, so a token from a config file can
+# never be replayed on the chat route (which skips the selection check).
+CHAT_TOKEN_SALT = "mcprack-chat-relay"
 
 
 def _signing_keys():
@@ -118,6 +121,36 @@ def _make_composition_token(user):
         user = db.session.get(User, user)
     serializer = URLSafeTimedSerializer(_signing_keys(), salt=COMPOSITION_TOKEN_SALT)
     return serializer.dumps({"u": user.id, "v": user.token_version or 0})
+
+
+def _make_chat_token(user, server_id):
+    """Short-lived relay token for the web chat (chat.py), minted per request
+    on the server and never sent to a browser or written into a config. It
+    is accepted only by user_proxy_mcp_chat, which serves a server the user
+    is permitted to use even when it is not in their selection - a chat
+    preset must not rewrite what their other clients are configured with."""
+    serializer = URLSafeTimedSerializer(_signing_keys(), salt=CHAT_TOKEN_SALT)
+    return serializer.dumps({"u": user.id, "s": server_id, "v": user.token_version or 0})
+
+
+def _parse_chat_token(token):
+    serializer = URLSafeTimedSerializer(_signing_keys(), salt=CHAT_TOKEN_SALT)
+    try:
+        return serializer.loads(token, max_age=int(current_app.config.get("CHAT_TOKEN_MAX_AGE", 600)))
+    except (BadSignature, SignatureExpired):
+        return None
+
+
+def _chat_relay_url(user, server_id):
+    return _external_proxy_url("catalog.user_proxy_mcp_chat", token=_make_chat_token(user, server_id), server_id=server_id)
+
+
+def _available_servers(user):
+    """Every enabled server `user` is permitted to use, selected or not."""
+    allowed = _allowed_enabled_server_ids(user.id)
+    if not allowed:
+        return []
+    return McpServer.query.filter(McpServer.id.in_(allowed)).order_by(McpServer.label, McpServer.name).all()
 
 
 def _parse_composition_token(token):
@@ -669,9 +702,10 @@ def _redact_env_values(text, env):
     return text
 
 
-def _serve_user_proxy_mcp(user, server_id):
+def _serve_user_proxy_mcp(user, server_id, require_selection=True):
     """Shared relay body after the caller has authenticated `user` for
-    `server_id` (path token or Bearer)."""
+    `server_id` (path token or Bearer). `require_selection=False` only for
+    the chat-only route: enabled + ACL + credentials still apply."""
     # Housekeeping only — a cleanup failure must never take the user's
     # actual proxy request down with it. (It used to: a lock-wait timeout
     # raised out of cleanup_idle_proxies() propagated as a 500 before the
@@ -688,9 +722,10 @@ def _serve_user_proxy_mcp(user, server_id):
     if server.id not in _allowed_enabled_server_ids(user.id):
         abort(403)
 
-    selected = UserServerSelection.query.filter_by(user_id=user.id, server_id=server.id).first()
-    if not selected:
-        abort(403)
+    if require_selection:
+        selected = UserServerSelection.query.filter_by(user_id=user.id, server_id=server.id).first()
+        if not selected:
+            abort(403)
 
     from . import management_mcp
 
@@ -803,6 +838,19 @@ def user_proxy_mcp(token, server_id):
     if not user.is_active or data.get("v", 0) != (user.token_version or 0):
         abort(403)
     return _serve_user_proxy_mcp(user, server_id)
+
+
+@bp.route("/proxy/mcp/chat/<token>/<int:server_id>", methods=["POST", "DELETE"])
+def user_proxy_mcp_chat(token, server_id):
+    """Relay for the web chat only (see _make_chat_token): the user's
+    selection is not required, everything else is the ordinary relay."""
+    data = _parse_chat_token(token)
+    if not data or data.get("s") != server_id:
+        abort(403)
+    user = db.get_or_404(User, data.get("u"))
+    if not user.is_active or not user.chat_allowed or data.get("v", 0) != (user.token_version or 0):
+        abort(403)
+    return _serve_user_proxy_mcp(user, server_id, require_selection=False)
 
 
 @bp.route("/proxy/mcp/<int:server_id>", methods=["GET", "POST", "DELETE", "OPTIONS"])
@@ -932,6 +980,7 @@ def user_proxy_mcp_aggregate_bearer():
 # reconnecting to this URL never send one.
 csrf.exempt(user_proxy_mcp)
 csrf.exempt(user_proxy_mcp_oauth)
+csrf.exempt(user_proxy_mcp_chat)
 csrf.exempt(user_proxy_mcp_aggregate)
 csrf.exempt(user_proxy_mcp_aggregate_bearer)
 
