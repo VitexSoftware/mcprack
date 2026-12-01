@@ -1032,7 +1032,7 @@ that response instead of holding up the others. Failures are logged by name:
   `MCP relay to '<server>' failed for user <id> (<method>): HTTP 502` or
   `no answer within 10s: …` (INFO for 400/404, the usual "unknown session"
   a client recovers from; never the URL or headers, which carry tokens);
-- the composition logs `aggregate backend <namespace>: <operation> failed:
+- the composition logs `aggregate backend <prefix>: <operation> failed:
   <reason>` and, per `tools/list`, `N of M MCP servers did not answer: …` in
   that user's log, `user-proxies/compositions/u<user>-composition.log` in the
   proxy state directory (`/run/mcprack/` under the packaged systemd unit, else
@@ -1040,7 +1040,7 @@ that response instead of holding up the others. Failures are logged by name:
 - when **every** backend fails, `tools/list` answers a JSON-RPC error
   ("None of the N MCP servers of this aggregate answered: …") instead of an
   empty list, and a `tools/call` whose server failed returns
-  `MCP server '<namespace>' failed: <reason>`. A tool's own error is passed on
+  `MCP server '<prefix>' failed: <reason>`. A tool's own error is passed on
   unchanged.
 
 A change of subscriptions shows up on the same URL the next time the client
@@ -1048,6 +1048,32 @@ connects — nothing to download again. The composition lists its backends
 live on every request (no cache), so it sends no
 `notifications/tools/list_changed`; a client sees a backend that came back
 the next time it lists tools.
+
+### Tool names in the aggregate
+
+Every server's tools are named `<tool_prefix>__<tool>`, e.g.
+`cnb_cache__get_rate` or `management__mcprack_list_subscriptions` (resources
+and prompts likewise). `tool_prefix` is assigned once, when the server is
+registered, from its name without `mcp-server-` / `mcprack-` and similar
+noise (`mcp-server-cnb-cache` → `cnb_cache`; a clash gets `_2`, `_3`), and is
+**kept** when the server is renamed - unlike the database id, so deleting and
+re-registering a server, or moving to another mcprack, does not rename the
+tools clients have stored in permissions or workflows. Existing servers got
+theirs from their name during the upgrade (`add_server_tool_prefix`).
+
+- It is shown as `tool_prefix` in `GET /api/v1/admin/servers/<id>` and can be
+  changed with `PUT` (`^[a-z][a-z0-9_]{0,23}$`, no `__`, not ending in `_`,
+  unique; `409` on a clash). Changing it renames every tool of that server for
+  all clients - the answer carries a warning and the change is audited.
+- A tool name longer than 64 characters or with characters clients refuse
+  (`^[a-zA-Z0-9_-]{1,64}$`) is listed shortened, with 6 hex characters of its
+  hash (stable), and still callable under that name.
+- **Transition**: before vitex#218 the names were `<name>_<id>_<tool>`
+  (`mcp_server_cnb_cache_2_get_rate`). `tools/list` shows only the new names;
+  `tools/call` still accepts the old ones (logged at INFO as `legacy tool name
+  … used`) while `AGGREGATE_LEGACY_TOOL_NAMES=true` (default). Turn it off in
+  `/etc/mcprack/env` once the clients have moved.
+- The per-server URLs (`?mode=servers`) and the web chat are unaffected.
 
 ### Gunicorn workers and the aggregate
 

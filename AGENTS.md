@@ -16,7 +16,8 @@ relay URL per selected server instead:
 - `/proxy/mcp/<token>/<server_id>` or `/proxy/mcp/<server_id>` when OAuth is on
 
 The aggregate exposes only the user's currently **selected**, **enabled**, and
-**permitted** servers, namespaced by server name. Individual relay URLs are
+**permitted** servers, namespaced by `McpServer.tool_prefix` (tools are
+`<prefix>__<tool>`; see below). Individual relay URLs are
 also shown on a server card after those same checks.
 
 ```text
@@ -61,6 +62,15 @@ not in the composition. Consequences:
   own tool error passes unchanged). Middleware on a *mounted* server is not
   called by FastMCP 4.x, hence the client subclass. Reasons go through
   `_failure_reason` (strips relay path tokens);
+- tool names are `<tool_prefix>__<tool>` (vitex#218): the connector's FastMCP
+  namespace is `"<prefix>_"`. `tool_prefix` (`tool_prefix.py`) is set by a
+  `before_insert` hook and the `add_server_tool_prefix` migration (rules copied
+  into it - keep them frozen there), never on rename; only `PUT
+  /api/v1/admin/servers/<id>` changes it. `_aggregate_guard` maps the old
+  `<name>_<id>_<tool>` names on `tools/call` while `AGGREGATE_LEGACY_TOOL_NAMES`
+  is true, and lists names that break `^[a-zA-Z0-9_-]{1,64}$` shortened with a
+  hash (mapped back on call). Prefixes and the flag are in
+  `_composition_fingerprint`;
 - the relay logs each failed backend request (`_log_relay_failure`: server,
   user id, JSON-RPC method, status/cause - never URL or headers);
 - it **needs threaded gunicorn workers** (`gthread`): it re-enters mcprack once

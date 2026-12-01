@@ -185,6 +185,10 @@ BW_BIN=/usr/bin/bw
 # 90 days. Fresh installs only; remove the line for no expiry.
 PROXY_TOKEN_MAX_AGE_SECONDS=7776000
 
+# Aggregate tool names are <tool_prefix>__<tool>; the old <name>_<id>_<tool>
+# names stay callable while this is true (vitex#218). Set false once clients moved.
+#AGGREGATE_LEGACY_TOOL_NAMES=true
+
 # --- Recommended agent and LLM (Cline CLI + mcprack-sync-cline) ---
 # Advertised to users (catalog page, GET /api/v1/me/agent) and written into
 # Cline by `mcprack-sync-cline sync`. The key is given to every user.
