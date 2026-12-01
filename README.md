@@ -1176,10 +1176,33 @@ Server side, advertise the LLM in `/etc/mcprack/env`:
 ```sh
 RECOMMENDED_LLM_BASE_URL=http://10.11.182.105:8080/v1   # OpenAI-compatible (llama.cpp)
 RECOMMENDED_LLM_MODEL=/var/lib/llm/Qwen3.5-9B-Q6_K.gguf
-RECOMMENDED_LLM_CONTEXT_WINDOW=65536                    # optional
+RECOMMENDED_LLM_CONTEXT_WINDOW=131072                   # the server's real -c; strongly advised
+#RECOMMENDED_LLM_MAX_INPUT_TOKENS=65536                 # default: half the window
+#RECOMMENDED_LLM_MAX_OUTPUT_TOKENS=16384                # default: min(16384, window / 8)
 #RECOMMENDED_LLM_PROVIDER=openai-compatible             # default
 #RECOMMENDED_LLM_API_KEY=none                           # handed to every user!
 ```
+
+**Context budget.** Set `RECOMMENDED_LLM_CONTEXT_WINDOW` to exactly what the
+LLM server was started with (llama.cpp `-c`), not a smaller "safe" value -
+mcprack derives the margins itself and advertises them as `max_input_tokens`
+and `max_output_tokens`:
+
+- Clients estimate tokens from characters (Cline about 4 per token), while
+  the Qwen tokenizer measures 2.1 (JSON) to 3.9 (Python) characters per token,
+  so their estimate can be half the real size. Cline compacts the conversation
+  at 90 % of `maxInputTokens`; `mcprack-sync-cline` writes `contextWindow`,
+  `maxInputTokens` (half the window) and `maxTokens` into
+  `~/.cline/data/settings/models.json`, so the compaction runs before the
+  server refuses a request. With only `contextWindow` = the server limit, Cline
+  compacted only after `request (N tokens) exceeds the available context size`.
+- The web chat cuts each request to `(window - max_output_tokens) × 0.9`
+  estimated at 2.5 characters per token: it leaves out the oldest turns
+  (a turn starts with a user message, so a tool call keeps its result), then
+  shortens the oldest tool results, and says so in a note. It sends
+  `max_tokens = max_output_tokens`. If the server still reports an overflow,
+  the request is retried once with the budget scaled by the token count the
+  server reported; a second overflow answers `413` ("start a new chat").
 
 `GET /api/v1/me/agent` (scope `config:read`; management MCP tool
 `mcprack_get_recommended_agent`) returns
@@ -1253,6 +1276,10 @@ through a filesystem MCP server instead.
 | `CHAT_LLM_TIMEOUT` / `CHAT_TOOL_TIMEOUT` | `100` / `90` s | Keep below gunicorn's `--timeout 120` |
 | `CHAT_RATE_LIMIT` / `CHAT_TOOL_RATE_LIMIT` | `60` / `120 per minute` | Per-client rate limits |
 | `CHAT_RENDER_RATE_LIMIT` | `60 per minute` | Re-rendering stored replies |
+
+Long conversations are cut to the LLM's context window per request (the tab
+keeps the whole history) - see *Context budget* under
+[Cline CLI](#cline-cli-recommended-agent).
 
 Thinking models (Qwen3.x on llama.cpp) sometimes leave the answer in
 `reasoning_content` when tools are offered; the chat shows it as the answer,

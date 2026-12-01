@@ -314,3 +314,102 @@ def test_render_endpoint(client, erin):
 def test_the_page_carries_the_render_url(client, erin):
     _login(client)
     assert 'data-render-url="/chat/api/render"' in client.get("/chat/").get_data(as_text=True)
+
+
+# --- context budget ------------------------------------------------------------------------
+
+
+def _turns(n, size):
+    out = []
+    for i in range(n):
+        out += [{"role": "user", "content": f"q{i} " + "u" * size},
+                {"role": "assistant", "content": "", "tool_calls": [
+                    {"id": f"c{i}", "type": "function", "function": {"name": "zabbix_host_get", "arguments": "{}"}}]},
+                {"role": "tool", "tool_call_id": f"c{i}", "content": "t" * size},
+                {"role": "assistant", "content": f"a{i}"}]
+    return out
+
+
+def test_fit_drops_whole_turns_from_the_start():
+    messages = _turns(4, 2500)  # ~1000 tokens a message
+    sent, dropped, shortened = chat._fit_messages(messages, 100, 2600)
+    assert dropped == 12 and shortened == 0
+    assert sent[0] == {"role": "user", "content": "q3 " + "u" * 2500}  # starts with a user message
+    assert [m["role"] for m in sent] == ["user", "assistant", "tool", "assistant"]
+    assert chat._fit_messages(messages, 100, 10**6) == (messages, 0, 0)
+
+
+def test_fit_shortens_the_last_turns_tool_result_then_gives_up():
+    messages = _turns(1, 25_000)
+    sent, dropped, shortened = chat._fit_messages(messages, 0, 13_000)
+    assert dropped == 0 and shortened == 1
+    assert "characters left out to fit the model's context" in sent[2]["content"]
+    assert messages[2]["content"] == "t" * 25_000  # the caller's list is untouched
+    assert sum(chat._estimate_tokens(m) for m in sent) <= 13_000
+    with pytest.raises(chat.ContextOverflow):
+        chat._fit_messages(messages, 0, 500)
+
+
+def test_complete_cuts_the_conversation_to_the_window_and_says_so(app, client, erin):
+    app.config.update(RECOMMENDED_LLM_CONTEXT_WINDOW="16384")  # budget (16384-2048)*0.9
+    _login(client)
+    data = client.post("/chat/api/complete", json={"messages": _turns(6, 5000) + [{"role": "user", "content": "now"}]}).get_json()
+    payload = erin["calls"]["llm"][0]
+    assert payload["max_tokens"] == 2048
+    sent = payload["messages"][1:]
+    assert sent[-1] == {"role": "user", "content": "now"} and sent[0]["role"] == "user"
+    assert len(sent) < 25
+    assert "older messages were left out" in data["note"]
+
+
+def test_without_a_window_nothing_is_cut(client, erin):
+    _login(client)
+    messages = _turns(6, 5000) + [{"role": "user", "content": "now"}]
+    client.post("/chat/api/complete", json={"messages": messages})
+    payload = erin["calls"]["llm"][0]
+    assert "max_tokens" not in payload and len(payload["messages"]) == len(messages) + 1
+
+
+def test_a_context_overflow_is_retried_once_with_a_smaller_budget(app, client, erin, monkeypatch):
+    app.config.update(RECOMMENDED_LLM_CONTEXT_WINDOW="65536")
+    seen = []
+
+    def overflowing(llm, payload, timeout):
+        seen.append(len(payload["messages"]))
+        if len(seen) == 1:
+            raise chat.ContextOverflow(used=90000, limit=65536)
+        return {"choices": [{"message": {"role": "assistant", "content": "ok"}}]}
+
+    monkeypatch.setattr(chat, "_llm_request", overflowing)
+    _login(client)
+    resp = client.post("/chat/api/complete", json={"messages": _turns(8, 20000) + [{"role": "user", "content": "now"}]})
+    assert resp.status_code == 200 and resp.get_json()["message"]["content"] == "ok"
+    assert len(seen) == 2 and seen[1] < seen[0]
+
+
+def test_a_second_overflow_is_a_413(app, client, erin, monkeypatch):
+    def always(llm, payload, timeout):
+        raise chat.ContextOverflow()
+
+    monkeypatch.setattr(chat, "_llm_request", always)
+    _login(client)
+    resp = client.post("/chat/api/complete", json={"messages": [{"role": "user", "content": "x"}]})
+    assert resp.status_code == 413 and "start a new chat" in resp.get_json()["error"]
+
+
+@pytest.mark.parametrize("detail,counts", [
+    ('{"error":{"code":400,"message":"request (65663 tokens) exceeds the available context size (65536 tokens), try increasing it"}}',
+     (65663, 65536)),
+    ('{"error":{"message":"Context size has been exceeded."}}', (None, None)),
+])
+def test_llama_cpp_overflow_errors_are_recognised(monkeypatch, detail, counts):
+    import io
+    import urllib.error
+
+    def fake_urlopen(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(detail.encode()))
+
+    monkeypatch.setattr(chat.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(chat.ContextOverflow) as info:
+        chat._llm_request({"base_url": "http://llm.test/v1", "api_key": "none"}, {}, 1)
+    assert (info.value.used, info.value.limit) == counts

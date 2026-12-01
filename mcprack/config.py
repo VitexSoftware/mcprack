@@ -173,6 +173,9 @@ class Config:
     RECOMMENDED_LLM_MODEL = os.environ.get("RECOMMENDED_LLM_MODEL", "")
     RECOMMENDED_LLM_PROVIDER = os.environ.get("RECOMMENDED_LLM_PROVIDER", "openai-compatible")
     RECOMMENDED_LLM_CONTEXT_WINDOW = os.environ.get("RECOMMENDED_LLM_CONTEXT_WINDOW", "")
+    # Default: half the context window / min(16384, window / 8) - config_formats.llm_token_budget()
+    RECOMMENDED_LLM_MAX_INPUT_TOKENS = os.environ.get("RECOMMENDED_LLM_MAX_INPUT_TOKENS", "")
+    RECOMMENDED_LLM_MAX_OUTPUT_TOKENS = os.environ.get("RECOMMENDED_LLM_MAX_OUTPUT_TOKENS", "")
     RECOMMENDED_LLM_API_KEY = os.environ.get("RECOMMENDED_LLM_API_KEY", "")
     # Web chat (/chat) with that LLM, the user's MCP servers as tools. Shown
     # only when an LLM is advertised; CHAT_ENABLED=false hides it anyway.

@@ -177,18 +177,57 @@ def cline_commands(servers, llm=None):
     return lines
 
 
+# Share of the context window a client may fill before it has to compact the
+# conversation. Clients estimate tokens from characters (Cline: ~4 per token);
+# the Qwen tokenizer measures 2.1 (JSON) to 3.9 (Python) characters per token,
+# so a client's estimate can be about half the real size. Cline compacts at 90 %
+# of maxInputTokens: with half the window that is still below the server limit
+# for JSON-heavy tool output, with room for one large tool result and the answer.
+CLIENT_INPUT_SHARE = 0.5
+MAX_OUTPUT_TOKENS_DEFAULT = 16384
+
+
+def _positive_int(cfg, key):
+    value = str(cfg.get(key) or "").strip()
+    return int(value) if value.isdigit() and int(value) > 0 else None
+
+
+def llm_token_budget(context_window, max_input=None, max_output=None):
+    """(max_input_tokens, max_output_tokens) for a model with `context_window`
+    tokens (the server's real limit, llama-server -c). Explicit values win;
+    the input budget never leaves less than the output budget free."""
+    if not context_window:
+        return max_input, max_output
+    output = max_output or min(MAX_OUTPUT_TOKENS_DEFAULT, context_window // 8)
+    output = min(output, context_window // 2)
+    budget = max_input or int(context_window * CLIENT_INPUT_SHARE)
+    return max(1, min(budget, context_window - output)), output
+
+
 def recommended_llm(cfg):
     """The LLM advertised by RECOMMENDED_LLM_* settings, as a plain dict, or
-    None when RECOMMENDED_LLM_BASE_URL / _MODEL are not both set."""
+    None when RECOMMENDED_LLM_BASE_URL / _MODEL are not both set.
+
+    `context_window` is the server's real context size; `max_input_tokens` is
+    how much of it a client should fill before compacting the conversation and
+    `max_output_tokens` how long one answer (reasoning included) may get - see
+    llm_token_budget()."""
     base_url = (cfg.get("RECOMMENDED_LLM_BASE_URL") or "").strip()
     model = (cfg.get("RECOMMENDED_LLM_MODEL") or "").strip()
     if not base_url or not model:
         return None
-    context = str(cfg.get("RECOMMENDED_LLM_CONTEXT_WINDOW") or "").strip()
+    context = _positive_int(cfg, "RECOMMENDED_LLM_CONTEXT_WINDOW")
+    max_input, max_output = llm_token_budget(
+        context,
+        _positive_int(cfg, "RECOMMENDED_LLM_MAX_INPUT_TOKENS"),
+        _positive_int(cfg, "RECOMMENDED_LLM_MAX_OUTPUT_TOKENS"),
+    )
     return {
         "provider": (cfg.get("RECOMMENDED_LLM_PROVIDER") or "openai-compatible").strip(),
         "base_url": base_url,
         "model": model,
-        "context_window": int(context) if context.isdigit() else None,
+        "context_window": context,
+        "max_input_tokens": max_input,
+        "max_output_tokens": max_output,
         "api_key": (cfg.get("RECOMMENDED_LLM_API_KEY") or "").strip() or "none",
     }

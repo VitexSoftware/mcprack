@@ -94,6 +94,76 @@ class ChatError(RuntimeError):
     """Shown to the user as is - keep the message free of secrets."""
 
 
+class ContextOverflow(ChatError):
+    """The LLM refused the request as larger than its context window.
+    `used` / `limit` are the token counts it reported, when it did."""
+
+    def __init__(self, used=None, limit=None):
+        super().__init__("the conversation does not fit into the model's context - start a new chat")
+        self.used, self.limit = used, limit
+
+
+# --- context budget ----------------------------------------------------------------------
+# The browser sends the whole conversation every time; the server cuts it to
+# what the model can take. Tokens are estimated from characters: the Qwen
+# tokenizer measured 2.1 (JSON) to 3.9 (Python) characters per token, so 2.5
+# errs on the safe side for the JSON-heavy tool results MCP servers return.
+CHARS_PER_TOKEN = 2.5
+CONTEXT_SAFETY = 0.9  # share of (context - answer) the estimate may fill
+MIN_TOOL_RESULT_CHARS = 500
+_OVERFLOW_COUNTS = re.compile(r"\((\d+) tokens\) exceeds the available context size \((\d+) tokens\)")
+_OVERFLOW_HINTS = ("exceeds the available context", "context size has been exceeded", "context length",
+                   "maximum context", "context_length_exceeded", "too many tokens")
+
+
+def _estimate_tokens(obj):
+    return int(len(json.dumps(obj, ensure_ascii=False)) / CHARS_PER_TOKEN) + 1
+
+
+def _input_budget(llm):
+    """Tokens the request (system prompt, tools, conversation) may take, or None
+    when the context window is not advertised."""
+    if not llm.get("context_window"):
+        return None
+    answer = llm.get("max_output_tokens") or 0
+    return max(1, int((llm["context_window"] - answer) * CONTEXT_SAFETY))
+
+
+def _fit_messages(messages, fixed_tokens, budget):
+    """Cut `messages` to `budget` tokens (with `fixed_tokens` already taken by
+    the system prompt and tool definitions). Drops whole turns from the start -
+    a turn begins with a user message, so a tool call never loses its result -
+    then shortens the oldest tool results of the last turn. Returns
+    (messages, dropped message count, shortened tool result count); raises
+    ContextOverflow when even that does not fit."""
+    turns = []
+    for message in messages:
+        if message["role"] == "user" or not turns:
+            turns.append([])
+        turns[-1].append(message)
+    sizes = [sum(_estimate_tokens(m) for m in turn) for turn in turns]
+    dropped = 0
+    while len(turns) > 1 and fixed_tokens + sum(sizes) > budget:
+        dropped += len(turns.pop(0))
+        sizes.pop(0)
+    kept = [dict(m) for turn in turns for m in turn]
+    excess = fixed_tokens + sum(sizes) - budget
+    shortened = 0
+    for message in kept:
+        if excess <= 0:
+            break
+        if message["role"] != "tool" or len(message["content"]) <= MIN_TOOL_RESULT_CHARS:
+            continue
+        cut = min(len(message["content"]) - MIN_TOOL_RESULT_CHARS, int(excess * CHARS_PER_TOKEN) + 200)
+        keep = len(message["content"]) - cut
+        message["content"] = message["content"][:keep] + f"\n[... {cut} characters left out to fit the model's context]"
+        excess -= int(cut / CHARS_PER_TOKEN)
+        shortened += 1
+    if excess > 0:
+        raise ContextOverflow()
+    return kept, dropped, shortened
+
+
 # --- engines ----------------------------------------------------------------------------
 
 
@@ -326,6 +396,9 @@ def _llm_request(llm, payload, timeout):
     except urllib.error.HTTPError as exc:
         detail = exc.read(500).decode("utf-8", "replace")
         logger.warning("chat: LLM answered HTTP %s: %s", exc.code, detail)
+        if exc.code in (400, 413) and any(hint in detail.lower() for hint in _OVERFLOW_HINTS):
+            counts = _OVERFLOW_COUNTS.search(detail)
+            raise ContextOverflow(*(int(n) for n in counts.groups()) if counts else ()) from exc
         raise ChatError(f"the LLM answered HTTP {exc.code}") from exc
     except (OSError, ValueError) as exc:
         logger.warning("chat: LLM unreachable: %s", exc)
@@ -450,14 +523,39 @@ def complete():
     tools_note = _tools_note(errors)
 
     system = current_app.config.get("CHAT_SYSTEM_PROMPT") or DEFAULT_SYSTEM_PROMPT
-    payload = {"model": llm["model"], "messages": [{"role": "system", "content": system}, *messages], "stream": False}
+    payload = {"model": llm["model"], "stream": False}
+    if llm.get("max_output_tokens"):
+        payload["max_tokens"] = llm["max_output_tokens"]
     if entries:
         payload["tools"] = [
             {"type": "function", "function": {"name": alias, "description": t["description"], "parameters": t["schema"]}}
             for alias, t in entries.items()
         ]
+    fixed = _estimate_tokens(payload.get("tools") or []) + _estimate_tokens({"role": "system", "content": system})
+    budget = _input_budget(llm)
+    timeout = float(current_app.config.get("CHAT_LLM_TIMEOUT", 100))
     try:
-        answer = _llm_request(llm, payload, float(current_app.config.get("CHAT_LLM_TIMEOUT", 100)))
+        for attempt in (1, 2):
+            if budget is None:
+                sent, dropped, shortened = messages, 0, 0
+            else:
+                sent, dropped, shortened = _fit_messages(messages, fixed, budget)
+            payload["messages"] = [{"role": "system", "content": system}, *sent]
+            try:
+                answer = _llm_request(llm, payload, timeout)
+                break
+            except ContextOverflow as exc:
+                if attempt == 2:
+                    raise
+                # Our estimate was too low for this text: scale it by what the
+                # server counted (or cut a third) and try once more.
+                estimate = fixed + sum(_estimate_tokens(m) for m in sent)
+                answer_room = llm.get("max_output_tokens") or 0
+                if exc.used and exc.limit and exc.used > 0:
+                    budget = int(estimate * (exc.limit - answer_room) / exc.used * CONTEXT_SAFETY)
+                else:
+                    budget = int(estimate * 0.66)
+                logger.info("chat: context overflow (%s/%s tokens), retrying with a budget of %s", exc.used, exc.limit, budget)
         choice = (answer.get("choices") or [{}])[0]
         message = choice.get("message") or {}
         content = message.get("content") if isinstance(message.get("content"), str) else ""
@@ -467,8 +565,19 @@ def complete():
         # the whole answer into reasoning_content and leave content empty.
         if not content.strip() and not calls and reasoning.strip():
             content, reasoning = reasoning.strip(), ""
+    except ContextOverflow as exc:
+        return _error(str(exc), 413)
     except (ChatError, AttributeError, TypeError, IndexError) as exc:
         return _error(str(exc) if isinstance(exc, ChatError) else "the LLM answer could not be read", 502)
+
+    if dropped or shortened:
+        parts = []
+        if dropped:
+            parts.append(f"{dropped} older messages were left out")
+        if shortened:
+            parts.append(f"{shortened} tool results were shortened")
+        fit_note = " and ".join(parts) + " to fit the model's context window - start a new chat for a fresh topic."
+        tools_note = f"{tools_note} {fit_note}" if tools_note else fit_note
 
     reply = {"role": "assistant", "content": content}
     if calls:

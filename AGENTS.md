@@ -87,7 +87,7 @@ URLs remain valid either way.
 | `PROXY_TOKEN_MAX_AGE_SECONDS` | empty | Path-token lifetime; empty = never expires |
 | `RECOMMENDED_AGENT` | `cline` | Client card shown first / "Recommended"; `GET /api/v1/me/agent` |
 | `CHAT_ENABLED` | `true` | Web chat `/chat` (`chat.py`) when an LLM is advertised; per-user `User.chat_allowed` (default true, Admin → Users) |
-| `RECOMMENDED_LLM_BASE_URL` / `_MODEL` | empty | LLM advertised to users (both needed); `_PROVIDER` (`openai-compatible`), `_CONTEXT_WINDOW`, `_API_KEY` (`none`, given to every user) |
+| `RECOMMENDED_LLM_BASE_URL` / `_MODEL` | empty | LLM advertised to users (both needed); `_PROVIDER` (`openai-compatible`), `_CONTEXT_WINDOW` (= server `-c`; `_MAX_INPUT_TOKENS` / `_MAX_OUTPUT_TOKENS` derived by `config_formats.llm_token_budget`, used by mcprack-sync-cline and the chat's per-request trimming), `_API_KEY` (`none`, given to every user) |
 
 The `cline` format (`config_formats.render_cline_config`) emits
 `type: streamableHttp` entries **without** `${MCPRACK_TOKEN}` headers: Cline

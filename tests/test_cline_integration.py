@@ -83,8 +83,24 @@ def test_recommended_llm_needs_url_and_model():
         "base_url": "http://10.11.182.105:8080/v1",
         "model": "/var/lib/llm/Qwen3.5-9B-Q6_K.gguf",
         "context_window": 65536,
+        "max_input_tokens": 32768,  # half the window: clients under-estimate tokens
+        "max_output_tokens": 8192,  # window / 8
         "api_key": "none",
     }
+
+
+def test_llm_token_budget():
+    budget = config_formats.llm_token_budget
+    assert budget(None) == (None, None)
+    assert budget(131072) == (65536, 16384)  # output capped at 16384
+    assert budget(8192) == (4096, 1024)
+    assert budget(131072, 100000, 4096) == (100000, 4096)
+    assert budget(131072, 200000, None) == (131072 - 16384, 16384)  # never leaves less than the answer
+    assert budget(1000, None, 900) == (500, 500)  # the answer takes at most half
+    llm = config_formats.recommended_llm({**LLM, "RECOMMENDED_LLM_MAX_INPUT_TOKENS": "40000",
+                                          "RECOMMENDED_LLM_MAX_OUTPUT_TOKENS": "x"})
+    assert (llm["max_input_tokens"], llm["max_output_tokens"]) == (40000, 8192)
+    assert config_formats.recommended_llm({**LLM, "RECOMMENDED_LLM_CONTEXT_WINDOW": ""})["max_input_tokens"] is None
 
 
 # --- web + API ----------------------------------------------------------------------------
