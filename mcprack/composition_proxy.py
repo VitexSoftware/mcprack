@@ -554,7 +554,13 @@ def _serve(config_path, port):
     server = build_composition_server(config)
 
     logging.basicConfig(level=logging.WARNING)
-    server.run(transport="streamable-http", host="127.0.0.1", port=port, show_banner=False)
+    # Stateless: the process is restarted whenever the user's selection changes
+    # (or after the idle reap); a session id issued by the old process would
+    # then be "Session not found" forever for clients that do not re-initialize
+    # (Cline 3.0.x). Nothing in the composition needs per-session state.
+    server.run(
+        transport="streamable-http", host="127.0.0.1", port=port, show_banner=False, stateless_http=True,
+    )
 
 
 def main():

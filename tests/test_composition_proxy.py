@@ -385,3 +385,48 @@ def test_failures_name_the_server_without_the_separator():
         asyncio.run(run())
     silent.close()
     assert "MCP server 'management' failed:" in str(failure.value)
+
+
+def test_composition_runs_stateless(tmp_path, monkeypatch):
+    """A restart (selection change, idle reap) must not leave clients holding a
+    session id the new process rejects with "Session not found"."""
+    config = tmp_path / "config.json"
+    config.write_text('{"servers": [{"namespace": "cnb_cache_", "url": "http://unused.test/mcp"}]}')
+    seen = {}
+    monkeypatch.setattr(FastMCP, "run", lambda self, **kwargs: seen.update(kwargs))
+
+    composition_proxy._serve(str(config), 18999)
+
+    assert seen["stateless_http"] is True
+    assert seen["transport"] == "streamable-http"
+
+
+def test_stateless_composition_ignores_a_stale_session_id():
+    from starlette.testclient import TestClient
+
+    backend = FastMCP("backend")
+
+    @backend.tool
+    def ping() -> str:
+        return "pong"
+
+    server = composition_proxy.build_composition_server(
+        {"servers": [{"namespace": "cnb_cache_", "url": "http://unused.test/mcp"}]},
+        proxy_factory=lambda _url: backend,
+    )
+    headers = {
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        # Issued by a composition process that no longer exists.
+        "Mcp-Session-Id": "0123456789abcdef0123456789abcdef",
+        "Mcp-Protocol-Version": "2025-06-18",
+    }
+    with TestClient(server.http_app(transport="streamable-http", stateless_http=True)) as client:
+        response = client.post(
+            "/mcp",
+            headers=headers,
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+        )
+    assert response.status_code == 200, response.text
+    assert "Session not found" not in response.text
+    assert "cnb_cache__ping" in response.text

@@ -1055,6 +1055,12 @@ live on every request (no cache), so it sends no
 `notifications/tools/list_changed`; a client sees a backend that came back
 the next time it lists tools.
 
+The composition is restarted when the subscriptions change and after 15 idle
+minutes. It runs stateless (no `Mcp-Session-Id`), so a client connected
+before the restart - for instance an agent that has just subscribed a server
+through `mcprack-management` - keeps working without reconnecting instead of
+getting `Session not found`.
+
 ### Tool names in the aggregate
 
 Every server's tools are named `<tool_prefix>__<tool>`, e.g.

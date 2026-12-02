@@ -47,7 +47,10 @@ not in the composition. Consequences:
 
 - the mcprack host must be able to reach its own `PUBLIC_BASE_URL`;
 - the process is restarted when `_composition_fingerprint` changes (server
-  set, token version, signing keys);
+  set, token version, signing keys); it runs **stateless** (`stateless_http`),
+  so that restart - e.g. after `management__mcprack_subscribe` - and the idle
+  reap are invisible to clients. A stateful composition answered every later
+  request with "Session not found", and Cline 3.0.x never re-initializes;
 - a backend that does not answer within `MCPRACK_COMPOSITION_BACKEND_TIMEOUT`
   (default 25s - above a cold start, measured at 19s) is left out of that
   response, so one hung server cannot stall `tools/list`. The relay in front
