@@ -110,6 +110,7 @@
     head.appendChild(el('strong', null, d.tTool + ': ' + ((meta && meta.title) || call.function.name)));
     toolServer(head, meta);
     if (meta && meta.read_only) head.appendChild(el('span', 'badge badge-success', d.tReadonly));
+    if (meta && meta.destructive) head.appendChild(el('span', 'badge badge-error', d.tDestructive));
     card.appendChild(head);
     var args = call.function.arguments;
     try { args = JSON.stringify(JSON.parse(args || '{}'), null, 2); } catch (e) { /* show as sent */ }
@@ -155,10 +156,58 @@
       always.addEventListener('click', function () { run(true); });
       ok.addEventListener('click', function () { run(false); });
       no.addEventListener('click', function () { actions.remove(); finish(d.tDenied, true); });
-      actions.appendChild(ok); actions.appendChild(always); actions.appendChild(no);
+      actions.appendChild(ok);
+      // a destructive tool is approved call by call; the server refuses "always" for it too
+      if (!(meta && meta.destructive)) actions.appendChild(always);
+      actions.appendChild(no);
       card.appendChild(actions); scroll();
       if (meta && (meta.always_approved || (meta.read_only && autoRo.checked))) run(false); else ok.focus();
     });
+  }
+
+  // "Always run" approvals: list and revoke (vitex#265)
+  var approvalsBox = document.getElementById('chat-approvals');
+  var approvalsList = document.getElementById('chat-approvals-list');
+  var revokeAll = document.getElementById('chat-approvals-revoke-all');
+  function forgetApproval(serverId, toolName) {
+    Object.keys(toolMeta).forEach(function (alias) {
+      var m = toolMeta[alias];
+      if (m && (serverId === null || (m.server_id === serverId && m.tool_name === toolName))) m.always_approved = false;
+    });
+  }
+  function revoke(body) {
+    return post(d.revokeUrl, body).then(function () {
+      forgetApproval(body.all ? null : body.server_id, body.tool_name);
+      return loadApprovals();
+    }).catch(function (err) { bubble('error', err.message); });
+  }
+  function loadApprovals() {
+    return fetch(d.approvalsUrl, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        var items = (data && data.approvals) || [];
+        approvalsList.textContent = '';
+        revokeAll.hidden = items.length === 0;
+        if (!items.length) { approvalsList.appendChild(el('li', 'text-sm text-muted', d.tNoApprovals)); return; }
+        items.forEach(function (item) {
+          var li = el('li', 'chat-approval');
+          li.appendChild(el('span', null, item.server + ' · '));
+          li.appendChild(el('code', null, item.tool_name));
+          if (item.expired) li.appendChild(el('span', 'badge badge-warning', d.tApprovalExpired));
+          var btn = el('button', 'btn btn-secondary btn-sm', d.tRevoke); btn.type = 'button';
+          btn.addEventListener('click', function () {
+            btn.disabled = true;
+            revoke({ server_id: item.server_id, tool_name: item.tool_name });
+          });
+          li.appendChild(btn);
+          approvalsList.appendChild(li);
+        });
+      })
+      .catch(function () { /* the list is optional; the chat keeps working */ });
+  }
+  if (approvalsBox) {
+    approvalsBox.addEventListener('toggle', function () { if (approvalsBox.open) loadApprovals(); });
+    revokeAll.addEventListener('click', function () { revoke({ all: true }); });
   }
 
   function turn(round) {

@@ -190,6 +190,8 @@ class Config:
     CHAT_TOKEN_MAX_AGE = int(os.environ.get("CHAT_TOKEN_MAX_AGE", "600"))
     # Servers one chat request may use; keeps tools/list fan-out bounded.
     CHAT_MAX_SERVERS = int(os.environ.get("CHAT_MAX_SERVERS", "12"))
+    # "Always run" chat approvals lapse after this many days; 0 = never (vitex#265)
+    CHAT_TOOL_APPROVAL_DAYS = int(os.environ.get("CHAT_TOOL_APPROVAL_DAYS", "90"))
     # Optional second chat engine: SpojeNetIT policy-agent (OpenAI-compatible
     # /v1/chat/completions, default port 8780 - not llama.cpp's 8080). It runs
     # its own agent loop over its tenant's MCP servers, so mcprack sends it

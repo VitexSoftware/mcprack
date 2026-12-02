@@ -25,6 +25,7 @@ servers, so mcprack's scope and tool approval do not apply there.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -33,6 +34,7 @@ import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, current_app, g, jsonify, render_template, request, url_for
 from flask_babel import gettext as _
@@ -266,6 +268,49 @@ def _list_tools(url, timeout):
     return tools[:MAX_TOOLS]
 
 
+def approval_fingerprint(server, tool):
+    """What an "Always run" approval was given for: the tool's name, schema,
+    annotations and description and how its server is reached. Any change
+    (an admin pointing the server elsewhere, a tool changing its arguments or
+    claiming to be read-only) makes the approval stop counting (vitex#265).
+    Credentials are left out on purpose - they are never hashed into the db."""
+    data = {
+        "tool": {
+            "name": tool.get("name"),
+            "inputSchema": tool.get("inputSchema"),
+            "annotations": tool.get("annotations"),
+            "description": tool.get("description"),
+        },
+        "server": {
+            "transport": server.transport,
+            "command": server.command,
+            "args": server.args_json,
+            "url": server.url,
+            "tool_prefix": server.tool_prefix,
+        },
+    }
+    return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _approval_expiry():
+    """Oldest still valid approval time, or None when approvals never expire."""
+    days = int(current_app.config.get("CHAT_TOOL_APPROVAL_DAYS", 90) or 0)
+    return datetime.now(timezone.utc) - timedelta(days=days) if days > 0 else None
+
+
+def _aware(value):
+    if value is not None and value.tzinfo is None:  # SQLite drops the zone
+        value = value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def _approval_valid(row, fingerprint, oldest):
+    if not row.fingerprint or row.fingerprint != fingerprint:
+        return False
+    created = _aware(row.created_at)
+    return oldest is None or (created is not None and created >= oldest)
+
+
 def _user_tools(user, servers, refresh=False):
     """(alias -> tool info, {server name: error}) for `servers`. Each server is
     listed through its own chat relay, in parallel, and cached briefly per
@@ -299,9 +344,10 @@ def _user_tools(user, servers, refresh=False):
                 _tools_cache[(user.id, version, server.id)] = (now + TOOLS_TTL_SECONDS, tools)
 
     approvals = {
-        (row.server_id, row.tool_name)
+        (row.server_id, row.tool_name): row
         for row in ChatToolApproval.query.filter_by(user_id=user.id).all()
     }
+    oldest = _approval_expiry()
     entries, taken = {}, set()
     for server in servers:
         for tool in found.get(server.id, []):
@@ -311,6 +357,8 @@ def _user_tools(user, servers, refresh=False):
             taken.add(alias)
             annotations = tool.get("annotations") if isinstance(tool.get("annotations"), dict) else {}
             schema = tool.get("inputSchema") if isinstance(tool.get("inputSchema"), dict) else {}
+            fingerprint = approval_fingerprint(server, tool)
+            approval = approvals.get((server.id, tool["name"]))
             entries[alias] = {
                 "server_id": server.id,
                 "server": server.label or server.name,
@@ -319,7 +367,12 @@ def _user_tools(user, servers, refresh=False):
                 "description": str(tool.get("description") or "")[:1024],
                 "schema": schema or {"type": "object", "properties": {}},
                 "read_only": annotations.get("readOnlyHint") is True,
-                "always_approved": (server.id, tool["name"]) in approvals,
+                # MCP defaults destructiveHint to true; only an explicit claim
+                # counts here, otherwise every unannotated tool would qualify.
+                "destructive": annotations.get("readOnlyHint") is not True
+                and annotations.get("destructiveHint") is True,
+                "fingerprint": fingerprint,
+                "always_approved": approval is not None and _approval_valid(approval, fingerprint, oldest),
             }
     return entries, errors
 
@@ -399,6 +452,7 @@ def _chat_servers(user):
             "server_page_url": view["page_url"],
             "description": item["description"],
             "read_only": item["read_only"],
+            "destructive": item["destructive"],
             "always_approved": item["always_approved"],
         })
     return list(views_by_id.values()), tools, errors
@@ -566,7 +620,8 @@ def tools():
         tools=[
             {"name": alias, "title": t["title"], "server": t["server"], "description": t["description"],
              "server_id": t["server_id"], "read_only": t["read_only"],
-             "always_approved": t["always_approved"],
+             "always_approved": t["always_approved"], "destructive": t["destructive"],
+             "tool_name": t["name"],
              "server_icon_url": url_for("catalog.server_icon", server_id=t["server_id"]),
              "server_page_url": url_for(
                  "catalog.server_page", server_uuid=servers_by_id[t["server_id"]].uuid
@@ -676,6 +731,8 @@ def complete():
             ),
             "read_only": entries[c["function"]["name"]]["read_only"],
             "always_approved": entries[c["function"]["name"]]["always_approved"],
+            "destructive": entries[c["function"]["name"]]["destructive"],
+            "tool_name": entries[c["function"]["name"]]["name"],
         }
         for c in calls
         if c["function"]["name"] in entries
@@ -741,14 +798,22 @@ def tool():
     entry = entries[alias]
     server = next(server for server in scope if server.id == entry["server_id"])
     if always_approve:
+        if entry["destructive"]:
+            return _error("a destructive tool cannot be approved permanently; approve each call")
         if len(entry["name"]) > 256:
             return _error("the tool name is too long for a persistent approval")
         key = (current_user.id, server.id, entry["name"])
-        if db.session.get(ChatToolApproval, key) is None:
-            db.session.add(ChatToolApproval(
-                user_id=current_user.id, server_id=server.id, tool_name=entry["name"],
-            ))
-            db.session.commit()
+        approval = db.session.get(ChatToolApproval, key)
+        if approval is None:
+            approval = ChatToolApproval(user_id=current_user.id, server_id=server.id, tool_name=entry["name"])
+            db.session.add(approval)
+        approval.fingerprint = entry["fingerprint"]
+        approval.created_at = datetime.now(timezone.utc)
+        db.session.commit()
+        audit.log_audit_event(
+            "chat_tool_approval", "success", user=current_user, server=server,
+            error_message=f"always run: {entry['name']}"[:500],
+        )
     started = time.monotonic()
     try:
         result = probe.rpc(
@@ -774,6 +839,57 @@ def tool():
     if always_approve:
         response["always_approved"] = True
     return jsonify(response)
+
+
+@bp.route("/api/approvals")
+@login_required
+def approvals():
+    """The caller's "Always run" approvals, so they can be reviewed and revoked."""
+    denied = _forbidden()
+    if denied:
+        return denied
+    oldest = _approval_expiry()
+    rows = ChatToolApproval.query.filter_by(user_id=current_user.id).all()
+    items = []
+    for row in sorted(rows, key=lambda r: (r.server.name if r.server else "", r.tool_name)):
+        created = _aware(row.created_at)
+        items.append({
+            "server_id": row.server_id,
+            "server": (row.server.label or row.server.name) if row.server else str(row.server_id),
+            "tool_name": row.tool_name,
+            "created_at": created.isoformat() if created else None,
+            "expires_at": (created + timedelta(days=int(current_app.config.get("CHAT_TOOL_APPROVAL_DAYS", 90))))
+            .isoformat() if created and oldest is not None else None,
+            "expired": oldest is not None and (created is None or created < oldest),
+        })
+    return jsonify(approvals=items)
+
+
+@bp.route("/api/approvals/revoke", methods=["POST"])
+@login_required
+def revoke_approvals():
+    """Revoke one approval ({server_id, tool_name}) or all of them ({all: true})."""
+    denied = _forbidden()
+    if denied:
+        return denied
+    body = request.get_json(silent=True) or {}
+    query = ChatToolApproval.query.filter_by(user_id=current_user.id)
+    if body.get("all") is True:
+        label = "all"
+    else:
+        server_id, tool_name = body.get("server_id"), body.get("tool_name")
+        if isinstance(server_id, bool) or not isinstance(server_id, int) or not isinstance(tool_name, str):
+            return _error("server_id (integer) and tool_name (string), or all: true, are required")
+        query = query.filter_by(server_id=server_id, tool_name=tool_name)
+        label = tool_name
+    removed = query.delete(synchronize_session=False)
+    db.session.commit()
+    if removed:
+        audit.log_audit_event(
+            "chat_tool_approval", "success", user=current_user,
+            error_message=f"revoked: {label}"[:500],
+        )
+    return jsonify(revoked=removed)
 
 
 # --- policy-agent engine -----------------------------------------------------------------

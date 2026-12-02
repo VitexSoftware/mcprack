@@ -57,6 +57,21 @@ Future calls to that tool run without prompting, including with different
 arguments, in new chats, and on other devices. Other tools and other users
 are unaffected. Server access, selection, enabled state and credentials are
 still checked on every call. Demo mode refuses saving permanent approvals.
+
+An approval stops counting, and the chat asks again, when:
+
+- the tool changes its input schema, annotations or description, or the
+  server's transport, command, args, URL or tool prefix change (the approval
+  stores a SHA-256 fingerprint of these; credentials are not part of it);
+- it is older than `CHAT_TOOL_APPROVAL_DAYS` (default `90`, `0` = never);
+- the user's permission for the server is revoked (the approvals are deleted
+  and do not come back when access is granted again).
+
+Tools annotated `destructiveHint: true` can only be approved call by call.
+Users review and revoke their approvals under *Always-run tools* on the chat
+page. Each grant and revocation is written to the audit log as
+`chat_tool_approval`. Approvals saved before the fingerprint existed
+(`add_chat_tool_approval_fingerprint` migration) are asked for once more.
 Existing installations must run `flask db upgrade` to create the approval table.
 
 ### Which values count as secret

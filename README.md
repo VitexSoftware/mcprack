@@ -1340,7 +1340,16 @@ through a filesystem MCP server instead.
   the call and permanently approves that specific tool on that server for
   the signed-in user, with any arguments, including in new chats and on other
   devices. This does not bypass server access, selection or credential checks.
-  Persistent approvals cannot be saved in demo mode. The strip directly above
+  An approval is bound to a fingerprint of the tool (name, input schema,
+  annotations, description) and of how its server is reached (transport,
+  command, args, URL, tool prefix): when any of it changes, the chat asks
+  again. Approvals also lapse after `CHAT_TOOL_APPROVAL_DAYS` (default 90,
+  `0` = never) and are deleted when the user loses access to the server.
+  Tools annotated `destructiveHint: true` get no **Always run** button and the
+  server refuses it. *Always-run tools* on the chat page lists the approvals
+  with **Revoke** / **Revoke all** (`GET /chat/api/approvals`,
+  `POST /chat/api/approvals/revoke`); granting and revoking is audited
+  (`chat_tool_approval`). Persistent approvals cannot be saved in demo mode. The strip directly above
   the composer shows the user's available servers with links to their cards:
   unselected servers are grey, subscribed servers with missing configuration
   are orange, and subscribed servers that cannot answer are red. The same

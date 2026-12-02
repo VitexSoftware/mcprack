@@ -2728,6 +2728,30 @@ msgstr "Spustit vždy"
 msgid "Permanently approve this tool for your account, with any arguments, including in new chats."
 msgstr "Trvale schválit tento nástroj pro váš účet s libovolnými argumenty, a to i v nových chatech."
 
+msgid "Always-run tools"
+msgstr "Vždy spouštěné nástroje"
+
+msgid "These tools run without asking. An approval lapses when the tool or its server changes, when you lose access to the server, or after %(days)s days."
+msgstr "Tyto nástroje se spouštějí bez ptaní. Schválení zanikne, když se nástroj nebo jeho server změní, když ztratíte přístup k serveru, nebo po %(days)s dnech."
+
+msgid "These tools run without asking. An approval lapses when the tool or its server changes, or when you lose access to the server."
+msgstr "Tyto nástroje se spouštějí bez ptaní. Schválení zanikne, když se nástroj nebo jeho server změní, nebo když ztratíte přístup k serveru."
+
+msgid "Revoke all"
+msgstr "Odvolat vše"
+
+msgid "Revoke"
+msgstr "Odvolat"
+
+msgid "No tool is approved permanently."
+msgstr "Žádný nástroj není schválený natrvalo."
+
+msgid "expired"
+msgstr "vypršelo"
+
+msgid "destructive"
+msgstr "destruktivní"
+
 msgid "Denied by the user."
 msgstr "Zamítnuto uživatelem."
 

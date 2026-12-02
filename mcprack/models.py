@@ -504,6 +504,10 @@ class ChatToolApproval(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     server_id = db.Column(db.Integer, db.ForeignKey("mcp_servers.id", ondelete="CASCADE"), primary_key=True)
     tool_name = db.Column(db.String(256), primary_key=True)
+    # chat.approval_fingerprint() of the tool and server when approved; the
+    # approval only counts while it still matches (vitex#265).
+    fingerprint = db.Column(db.String(64), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
 
     user = db.relationship("User", backref=db.backref("chat_tool_approvals", cascade="all, delete-orphan"))
     server = db.relationship("McpServer", backref=db.backref("chat_tool_approvals", cascade="all, delete-orphan"))
@@ -593,6 +597,7 @@ class AuditLogEntry(db.Model):
         "oauth_token_issued",
         "mfa_change",
         "chat_preset_change",
+        "chat_tool_approval",
     )
     RESULTS = ("success", "error")
 
@@ -776,3 +781,28 @@ def _assign_tool_prefix(mapper, connection, server):
     table = McpServer.__table__
     taken = {row[0] for row in connection.execute(select(table.c.tool_prefix)) if row[0]}
     server.tool_prefix = tool_prefix_rules.unique(server.name, taken)
+
+
+
+def _forget_chat_approvals(connection, permission):
+    table = ChatToolApproval.__table__
+    connection.execute(
+        table.delete().where(
+            table.c.user_id == permission.user_id, table.c.server_id == permission.server_id
+        )
+    )
+
+
+@event.listens_for(UserServerPermission, "after_insert")
+@event.listens_for(UserServerPermission, "after_update")
+def _forget_chat_approvals_on_deny(mapper, connection, permission):
+    """Access to a server taken away -> the user's "Always run" approvals for
+    it go too, so granting access again does not bring them back (vitex#265).
+    Calls are refused without access anyway; this only stops the resurrection."""
+    if not permission.is_allowed:
+        _forget_chat_approvals(connection, permission)
+
+
+@event.listens_for(UserServerPermission, "after_delete")
+def _forget_chat_approvals_on_removed_grant(mapper, connection, permission):
+    _forget_chat_approvals(connection, permission)

@@ -250,6 +250,125 @@ def test_single_run_does_not_persist_and_always_run_cannot_bypass_revoked_access
     assert erin["calls"]["mcp"] == []
 
 
+def _approve(client, alias="zabbix_host_delete_"):
+    response = client.post("/chat/api/tool", json={"name": alias, "arguments": {}, "always_approve": True})
+    assert response.status_code == 200, response.get_json()
+
+
+def _approved(client, alias="zabbix_host_delete_"):
+    chat._tools_cache.clear()
+    tools = client.get("/chat/api/tools").get_json()["tools"]
+    return next(tool for tool in tools if tool["name"] == alias)["always_approved"]
+
+
+def test_approval_lapses_when_the_tool_changes(client, erin, monkeypatch):
+    _login(client)
+    _approve(client)
+    assert _approved(client) is True
+    changed = [dict(TOOLS[0]), dict(TOOLS[1], inputSchema={"type": "object", "properties": {"all": {"type": "boolean"}}})]
+    monkeypatch.setitem(globals(), "TOOLS", changed)
+    assert _approved(client) is False
+    # a tool that starts claiming to be harmless is not trusted on an old approval either
+    monkeypatch.setitem(globals(), "TOOLS", [TOOLS[0], dict(TOOLS[1], annotations={"readOnlyHint": True})])
+    assert _approved(client) is False
+
+
+def test_approval_lapses_when_the_server_is_pointed_elsewhere(app, client, erin):
+    _login(client)
+    _approve(client)
+    with app.app_context():
+        server = McpServer.query.filter_by(name="zabbix").one()
+        server.command = "/usr/bin/other-zabbix"
+        db.session.commit()
+    assert _approved(client) is False
+    _approve(client)  # approving again binds the approval to the new server
+    assert _approved(client) is True
+    assert ChatToolApproval.query.count() == 1
+
+
+def test_an_approval_without_fingerprint_does_not_count(app, client, erin):
+    with app.app_context():
+        server = McpServer.query.filter_by(name="zabbix").one()
+        db.session.add(ChatToolApproval(user_id=erin["user"], server_id=server.id, tool_name="host.delete!"))
+        db.session.commit()
+    _login(client)
+    assert _approved(client) is False
+
+
+def test_approvals_expire(app, client, erin):
+    from datetime import datetime, timedelta, timezone
+    _login(client)
+    _approve(client)
+    with app.app_context():
+        row = ChatToolApproval.query.one()
+        row.created_at = datetime.now(timezone.utc) - timedelta(days=91)
+        db.session.commit()
+    assert _approved(client) is False
+    listing = client.get("/chat/api/approvals").get_json()["approvals"]
+    assert listing[0]["expired"] is True
+    app.config["CHAT_TOOL_APPROVAL_DAYS"] = 0  # never expire
+    assert _approved(client) is True
+
+
+def test_destructive_tool_cannot_be_approved_permanently(client, erin, monkeypatch):
+    monkeypatch.setitem(globals(), "TOOLS", TOOLS + [
+        {"name": "host_purge", "inputSchema": {"type": "object"}, "annotations": {"destructiveHint": True}},
+    ])
+    _login(client)
+    response = client.post("/chat/api/tool", json={"name": "zabbix_host_purge", "arguments": {}, "always_approve": True})
+    assert response.status_code == 400 and "destructive" in response.get_json()["error"]
+    assert ChatToolApproval.query.count() == 0
+    assert all(method != "tools/call" for _, method, _ in erin["calls"]["mcp"])
+    tools = {tool["name"]: tool for tool in client.get("/chat/api/tools").get_json()["tools"]}
+    assert tools["zabbix_host_purge"]["destructive"] is True
+    assert tools["zabbix_host_delete_"]["destructive"] is False  # unannotated: not claimed destructive
+    assert client.post("/chat/api/tool", json={"name": "zabbix_host_purge", "arguments": {}}).status_code == 200
+
+
+def test_approvals_are_listed_and_revoked_only_for_the_caller(app, client, erin):
+    _login(client)
+    _approve(client)
+    _approve(client, "zabbix_host_get")
+    with app.app_context():
+        server = McpServer.query.filter_by(name="zabbix").one()
+        other = User(username="other", auth_type="local")
+        db.session.add(other)
+        db.session.flush()
+        db.session.add(ChatToolApproval(user_id=other.id, server_id=server.id, tool_name="host_get", fingerprint="x"))
+        db.session.commit()
+        server_id = server.id
+    listing = client.get("/chat/api/approvals").get_json()["approvals"]
+    assert [item["tool_name"] for item in listing] == ["host.delete!", "host_get"]
+    assert listing[0]["server"] == "Zabbix" and listing[0]["expired"] is False and listing[0]["expires_at"]
+
+    assert client.post("/chat/api/approvals/revoke", json={"server_id": server_id}).status_code == 400
+    response = client.post("/chat/api/approvals/revoke", json={"server_id": server_id, "tool_name": "host.delete!"})
+    assert response.get_json() == {"revoked": 1}
+    assert _approved(client) is False
+    assert client.post("/chat/api/approvals/revoke", json={"all": True}).get_json() == {"revoked": 1}
+    assert client.get("/chat/api/approvals").get_json() == {"approvals": []}
+    assert ChatToolApproval.query.count() == 1  # the other user's approval is untouched
+    actions = [e.error_message for e in AuditLogEntry.query.filter_by(action="chat_tool_approval")]
+    assert "always run: host.delete!" in actions and "revoked: host.delete!" in actions and "revoked: all" in actions
+
+
+def test_revoking_access_forgets_the_approvals(app, client, erin):
+    _login(client)
+    _approve(client)
+    with app.app_context():
+        server = McpServer.query.filter_by(name="zabbix").one()
+        permission = UserServerPermission(user_id=erin["user"], server_id=server.id, is_allowed=True)
+        db.session.add(permission)
+        db.session.commit()
+        assert ChatToolApproval.query.count() == 1  # a grant keeps them
+        permission.is_allowed = False
+        db.session.commit()
+        assert ChatToolApproval.query.count() == 0
+        permission.is_allowed = True  # access back: the approval stays gone
+        db.session.commit()
+    assert _approved(client) is False
+
+
 def test_bad_arguments_are_refused(client, erin):
     _login(client)
     assert client.post("/chat/api/tool", json={"name": "zabbix_host_get", "arguments": "{nope"}).status_code == 400

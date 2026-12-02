@@ -21,6 +21,7 @@ HARDENING_MIGRATIONS = [
     ("add_user_mfa", "add_login_throttle", "users", "recovery_codes"),
     ("add_server_tool_prefix", "add_chat_presets", "mcp_servers", "tool_prefix"),
     ("add_chat_tool_approvals", "add_server_tool_prefix", "chat_tool_approvals", "tool_name"),
+    ("add_chat_tool_approval_fingerprint", "add_chat_tool_approvals", "chat_tool_approvals", "fingerprint"),
 ]
 
 

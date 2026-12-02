@@ -33,7 +33,20 @@
   <p class="text-sm text-muted">{{ _('You have no MCP servers selected, so the assistant has no tools.') }} <a href="{{ url_for('catalog.servers') }}">{{ _('Browse MCP servers') }}</a></p>
   {% endif %}
 
+  <details id="chat-approvals" class="chat-approvals">
+    <summary>{{ _('Always-run tools') }}</summary>
+    <p class="text-sm text-muted">{{ _('These tools run without asking. An approval lapses when the tool or its server changes, when you lose access to the server, or after %(days)s days.', days=config.get('CHAT_TOOL_APPROVAL_DAYS', 90)) if config.get('CHAT_TOOL_APPROVAL_DAYS', 90) else _('These tools run without asking. An approval lapses when the tool or its server changes, or when you lose access to the server.') }}</p>
+    <ul id="chat-approvals-list" class="chat-approvals-list"></ul>
+    <button type="button" id="chat-approvals-revoke-all" class="btn btn-secondary" hidden>{{ _('Revoke all') }}</button>
+  </details>
+
   <div id="chat"
+       data-approvals-url="{{ url_for('chat.approvals') }}"
+       data-revoke-url="{{ url_for('chat.revoke_approvals') }}"
+       data-t-revoke="{{ _('Revoke') }}"
+       data-t-no-approvals="{{ _('No tool is approved permanently.') }}"
+       data-t-approval-expired="{{ _('expired') }}"
+       data-t-destructive="{{ _('destructive') }}"
        data-complete-url="{{ url_for('chat.complete') }}"
        data-tool-url="{{ url_for('chat.tool') }}"
        data-tools-url="{{ url_for('chat.tools') }}"
