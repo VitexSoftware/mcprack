@@ -357,3 +357,12 @@ key names (no typos) and any default values. Format: MCP Registry `server.json`
   a pre-filled default. Keys already configured are not suggested again.
 - A manifest takes precedence over registry lookup, package source scan and
   docker inspect, and works for servers not installed through mcprack.
+- The same entries are what an AI agent sees through the `mcprack-management`
+  tool `mcprack_get_configuration_schema`: `format` (`string`, `number`,
+  `boolean`, `filepath`) becomes the key's `type`, plus `isRequired`, `isSecret`,
+  `default`, `choices` and `placeholder` (an example value, never for secrets).
+  The agent then asks the user for exactly the keys in `missing_required`.
+  Values a user stores are checked against `type` and `choices`. Declare every
+  key the server reads, with its `format`, so the agent can configure the
+  server without guessing; mcp-server-abraflexi is a complete example.
+- Manifests up to 4 MiB are read (the tool list makes large ones).

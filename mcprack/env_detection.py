@@ -75,6 +75,9 @@ def _bare_package_name(package_spec):
     return spec.split("@")[0].strip()
 
 
+VALUE_TYPES = ("string", "number", "boolean", "filepath")
+
+
 def _env_vars_from_manifest_dict(data):
     """Maps the MCP Registry / bundled server.json shape:
     environmentVariables: [{name, description, isRequired, isSecret, default, choices}]
@@ -112,6 +115,13 @@ def _env_vars_from_manifest_dict(data):
         choices = entry.get("choices")
         if isinstance(choices, list) and choices:
             suggestion["choices"] = [str(c) for c in choices]
+        # Registry `format`: what kind of value the server parses. Agents
+        # use it to ask the user for the right thing (vitex#268).
+        value_type = entry.get("format")
+        suggestion["type"] = value_type if value_type in VALUE_TYPES else "string"
+        placeholder = entry.get("placeholder")
+        if isinstance(placeholder, str) and placeholder and not secret:
+            suggestion["placeholder"] = placeholder
         results.append(suggestion)
     return results
 
@@ -388,7 +398,9 @@ def _dedupe(suggestions):
 # The second location lets a companion package describe a server whose
 # upstream package it does not control.
 MANIFEST_DIRS = ("/usr/share", "/usr/share/mcprack/manifests")
-MANIFEST_MAX_BYTES = 256 * 1024
+# server.json carries the full tool list (inputSchema included): servers with
+# a few hundred tools are well past 256 KiB (mcp-server-unifi: 384 KB).
+MANIFEST_MAX_BYTES = 4 * 1024 * 1024
 _SAFE_BASENAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
@@ -400,6 +412,29 @@ def _manifest_candidates(command):
         Path(MANIFEST_DIRS[0]) / name / "server.json",
         Path(MANIFEST_DIRS[1]) / f"{name}.json",
     ]
+
+
+def _system_manifest(server):
+    """The parsed manifest installed for `server`'s command, or None."""
+    for path in _manifest_candidates(getattr(server, "command", None)):
+        try:
+            if not path.is_file() or path.stat().st_size > MANIFEST_MAX_BYTES:
+                continue
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            logger.debug("env_detection: unreadable manifest %s", path, exc_info=True)
+            continue
+        if isinstance(data, dict):
+            return data
+    return None
+
+
+def manifest_description(server):
+    """`description` of the installed manifest - a catalog fallback for a
+    server row the admin left without one. Never raises."""
+    data = _system_manifest(server)
+    description = data.get("description") if data else None
+    return description.strip() if isinstance(description, str) and description.strip() else None
 
 
 def from_system_manifest(server):

@@ -254,9 +254,32 @@ def test_api_put_override_rejects_non_string_values(app, client):
         server_id = server.id
     _login(client)
 
-    resp = client.put(f"/api/v1/me/overrides/{server_id}", json={"env": {"API_TOKEN": 12345}})
-
+    resp = client.put(f"/api/v1/me/overrides/{server_id}", json={"env": {"API_TOKEN": ["12345"]}})
     assert resp.status_code == 400
+
+    resp = client.put(f"/api/v1/me/overrides/{server_id}", json={"env": {"API_TOKEN": {"v": 1}}})
+    assert resp.status_code == 400
+
+
+def test_api_put_override_stores_json_scalars_as_strings(app, client):
+    """An agent sends booleans and numbers as JSON (the management tool's schema
+    allows them); they reach the server's environment as strings."""
+    app.config["BW_SERVER"] = ""  # local encrypted store: no `bw` round trip in a unit test
+    with app.app_context():
+        server = _server()
+        _user()
+        server_id = server.id
+    _login(client)
+
+    resp = client.put(
+        f"/api/v1/me/overrides/{server_id}",
+        json={"env": {"API_TOKEN": 12345, "READ_ONLY_TOKEN": True, "UNSET_TOKEN": None}},
+    )
+    assert resp.status_code == 200, resp.get_json()
+    assert sorted(resp.get_json()["data"]["env_keys"]) == ["API_TOKEN", "READ_ONLY_TOKEN"]
+
+    stored = client.get(f"/api/v1/me/overrides/{server_id}?reveal=1").get_json()["data"]["env"]
+    assert stored == {"API_TOKEN": "12345", "READ_ONLY_TOKEN": "true"}
 
 
 def test_user_html_editor_rejects_process_altering_names(app, client):

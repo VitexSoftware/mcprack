@@ -445,7 +445,8 @@ curl -b cookies.txt -X POST http://localhost:5000/api/v1/tokens \
 **Coverage:** `/me` (profile), `/tokens` (self-service API tokens),
 `/servers` + `/admin/servers` (catalog, admin CRUD), `/me/catalog` (the
 catalog with the caller's permission and subscription state),
-`/servers/{serverId}/configuration-schema` (which values a user may set),
+`/servers/{serverId}/configuration-schema` (which values a user may set, with
+type, default and choices, and which required ones are still missing),
 `/me/selections` (+ `/me/selections/{serverId}` to subscribe or unsubscribe
 one server), `/me/access-requests` (+ `/me/access-requests/{serverId}` to
 ask for a server), `/admin/access-requests` (review and approve or deny),

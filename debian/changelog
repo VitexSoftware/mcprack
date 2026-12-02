@@ -3,6 +3,9 @@ mcprack (1.9.0-1) UNRELEASED; urgency=medium
   * Add a per-user FastMCP composition endpoint and aggregate client configs.
   * Run the aggregate composition stateless: a restart after a subscription
     change no longer leaves clients with "Session not found" (vitex#218).
+  * mcprack_get_configuration_schema: key types, choices and placeholders from
+    server.json, plus configured / missing_required / ready; stored values
+    are checked against the declared type; manifests up to 4 MiB (vitex#268).
   * Breaks: python3-httpx2 (<< 2.10.0): the aggregate's streamable-HTTP
     backends need httpx2.EventSource(max_event_size=...) (python3-mcp 2.3).
   * Separate the user home page from server discovery and subscriptions.

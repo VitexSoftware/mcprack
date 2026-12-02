@@ -149,6 +149,18 @@ capability by adding the REST endpoint first, then a `TOOLS` entry with the
 right annotations (`READ_ONLY` / `CREATE` / `ASSIGN` / `DESTRUCTIVE`) and
 `"admin": True` where needed — never by writing to the database from a tool.
 
+Configuring a server through an agent (vitex#268):
+`mcprack_get_configuration_schema` returns `catalog.get_server_known_keys()`
+- the installed `server.json` manifest first, with `format` carried as `type`
+(`env_detection._env_vars_from_manifest_dict`), plus `choices` /
+`placeholder` - and `_configuration_status()`: `configured`,
+`missing_required` (no user value, no admin value, no default), `ready`; key
+names only, never values. `env_policy.validate_override` checks submitted
+values against `type` / `choices` for keys the manifest declares, and the
+override PUT stores JSON booleans/numbers as strings (`_scalar_env_values`;
+`null` drops the key). The fix for an agent that cannot configure a server is
+usually a complete `environmentVariables` list in that server's `server.json`.
+
 Two ways in:
 
 - **Catalog server** — with `OAUTH_ENABLED`, `ensure_catalog_server()` (called

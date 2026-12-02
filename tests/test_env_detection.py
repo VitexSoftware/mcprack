@@ -42,8 +42,8 @@ def test_from_registry_maps_environment_variables():
     ):
         results = env_detection._from_registry("foo-mcp==1.0", "pip")
 
-    assert {"name": "API_KEY", "required": True, "secret": True, "description": "key", "source": "registry"} in results
-    assert {"name": "LOG_LEVEL", "required": False, "secret": False, "description": None, "source": "registry"} in results
+    assert {"name": "API_KEY", "required": True, "secret": True, "description": "key", "source": "registry", "type": "string"} in results
+    assert {"name": "LOG_LEVEL", "required": False, "secret": False, "description": None, "source": "registry", "type": "string"} in results
 
 
 def test_from_registry_no_match_returns_empty():
@@ -94,7 +94,7 @@ def test_from_bundled_manifest_pip_server_json(tmp_path):
     )
     results = env_detection._from_bundled_manifest(str(tmp_path), "pip", "foo-mcp==1.0")
     assert results == [
-        {"name": "REQ_TOKEN", "required": True, "secret": True, "description": None, "source": "manifest"}
+        {"name": "REQ_TOKEN", "required": True, "secret": True, "description": None, "source": "manifest", "type": "string"}
     ]
 
 

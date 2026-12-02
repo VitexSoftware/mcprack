@@ -1163,6 +1163,14 @@ paths:
       operationId: getServerConfigurationSchema
       tags: [overrides]
       summary: Get allowed per-user configuration keys
+      description: >-
+        Every key the server reads (from its installed server.json manifest,
+        detected variables and the administrator's settings) with `type`
+        (string, number, boolean, filepath), `required`, `sensitive`,
+        `default`, optional `choices` and `placeholder`; plus the caller's
+        `configured` key names, the required keys that still have no value
+        (`missing_required`) and `ready`. Never returns values. The three
+        status fields are null while the credential store is unreachable.
       parameters:
         - $ref: "#/components/parameters/ServerId"
       responses:

@@ -1129,7 +1129,12 @@ def get_server_known_keys(server):
                 "sensitive": bool(s.get("secret")),
                 "default": s.get("default") or "",
                 "source": s.get("source"),
+                "type": s.get("type") or "string",
             }
+            if s.get("choices"):
+                known[name]["choices"] = list(s["choices"])
+            if s.get("placeholder"):
+                known[name]["placeholder"] = s["placeholder"]
 
     for k, v in (server.env_config or {}).items():
         entry = known.setdefault(
@@ -1141,6 +1146,7 @@ def get_server_known_keys(server):
                 "sensitive": False,
                 "default": "",
                 "source": "admin",
+                "type": "string",
             },
         )
         entry["default"] = v
@@ -1156,6 +1162,7 @@ def get_server_known_keys(server):
                 "sensitive": True,
                 "default": "",
                 "source": "admin",
+                "type": "string",
             },
         )
         entry["sensitive"] = True
@@ -1172,6 +1179,7 @@ def get_server_known_keys(server):
                 "sensitive": False,
                 "default": "",
                 "source": "required",
+                "type": "string",
             },
         )
         entry["required"] = True

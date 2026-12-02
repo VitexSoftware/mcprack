@@ -176,10 +176,33 @@ def is_credential_key(name):
     return bool(words) and words[-1] in _CREDENTIAL_WORDS
 
 
-def _known_keys(server):
+def _known_entries(server):
     from . import catalog  # local import: catalog imports this module
 
-    return {item["key"] for item in catalog.get_server_known_keys(server)}
+    return {item["key"]: item for item in catalog.get_server_known_keys(server)}
+
+
+BOOLEAN_VALUES = ("true", "false", "1", "0", "yes", "no")
+
+
+def check_typed_value(entry, value):
+    """None when `value` (a string) fits the `type` / `choices` the server's
+    manifest declares for the key; an empty value always fits (= unset)."""
+    if value == "":
+        return None
+    name = entry["key"]
+    choices = entry.get("choices")
+    if choices and value not in choices:
+        return f"The value for '{name}' must be one of: {', '.join(choices)}."
+    value_type = entry.get("type") or "string"
+    if value_type == "boolean" and value.lower() not in BOOLEAN_VALUES:
+        return f"The value for '{name}' must be true or false."
+    if value_type == "number":
+        try:
+            float(value)
+        except ValueError:
+            return f"The value for '{name}' must be a number."
+    return None
 
 
 def validate_override(server, values, *, demo_mode=None):
@@ -193,15 +216,15 @@ def validate_override(server, values, *, demo_mode=None):
     if len(values) > MAX_KEYS:
         errors.append(f"Too many variables (limit {MAX_KEYS}).")
     declared = admin_declared_keys(server)
-    known = None  # manifest lookup only when needed
+    known = _known_entries(server) if values else {}
 
     for name, value in values.items():
         # The denylist and the value rules apply to everything a user submits,
         # declared or not: a declared HTTPS_PROXY is the admin's to set.
         problem = check_key_name(name) or check_value(name, value)
+        if not problem and name in known:
+            problem = check_typed_value(known[name], value)
         if not problem and name not in declared and (demo_mode or not (any_key or is_credential_key(name))):
-            if known is None:
-                known = _known_keys(server)
             if name not in known:
                 if demo_mode:
                     problem = (

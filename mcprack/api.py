@@ -27,6 +27,7 @@ from . import accounts
 from . import admin
 from . import audit
 from . import catalog
+from . import env_detection
 from . import env_policy
 from . import mfa
 from . import server_changes
@@ -391,6 +392,23 @@ def _override_response(server, target_user, reveal):
     return data, None
 
 
+def _scalar_env_values(values):
+    """An agent sends READ_ONLY: true or ABRAFLEXI_TIMEOUT: 300 as JSON - store
+    them as the strings the server's environment gets. A null leaves the key
+    out (the request replaces the whole override). Anything else is left for
+    env_policy to reject."""
+    result = {}
+    for name, value in values.items():
+        if value is None:
+            continue
+        if isinstance(value, bool):
+            value = "true" if value else "false"
+        elif isinstance(value, (int, float)):
+            value = str(value)
+        result[name] = value
+    return result
+
+
 def _override_put_payload(server, target_user):
     """Validate a PUT body for the two override setters and work out which
     keys this write stores as secrets. Returns (values, secret_keys, None),
@@ -407,6 +425,7 @@ def _override_put_payload(server, target_user):
     values = data.get("env")
     if not isinstance(values, dict):
         return None, None, api_error(400, "invalid_request", "env must be an object of key/value pairs")
+    values = _scalar_env_values(values)
     problems = env_policy.validate_override(server, values)
     if problems:
         return None, None, api_error(400, "invalid_env", " ".join(problems))
@@ -632,13 +651,39 @@ def server_configuration_schema(server_id):
         abort(403)
     if not server.allow_user_override:
         abort(403)
-    return api_ok(
-        {
-            "server_id": server.id,
-            "server_name": server.name,
-            "properties": catalog.get_server_known_keys(server),
-        }
-    )
+    properties = catalog.get_server_known_keys(server)
+    data = {
+        "server_id": server.id,
+        "server_name": server.name,
+        "label": server.label,
+        "description": server.description or env_detection.manifest_description(server),
+        "properties": properties,
+    }
+    data.update(_configuration_status(server, current_user, properties))
+    return api_ok(data)
+
+
+def _configuration_status(server, user, properties):
+    """Which keys `user` has set and which required ones still have no value
+    anywhere (user override, administrator value or a default) - key names
+    only, never values. With the secret store unreachable the status is
+    unknown (None) rather than an error: the schema itself is still useful."""
+    try:
+        non_secret, secret = secret_store.load_user_override(server, user)
+    except (vaultwarden.VaultwardenError, secret_store.SecretStoreError):
+        return {"configured": None, "missing_required": None, "ready": None}
+    configured = sorted(key for key, value in {**non_secret, **secret}.items() if value not in (None, ""))
+    admin_values = {key for key, value in (server.env_config or {}).items() if value not in (None, "")}
+    admin_values.update(server.env_var_names or [])
+    missing = [
+        item["key"]
+        for item in properties
+        if item.get("required")
+        and item["key"] not in configured
+        and item["key"] not in admin_values
+        and not item.get("default")
+    ]
+    return {"configured": configured, "missing_required": missing, "ready": not missing}
 
 
 @bp.route("/me/access-requests", methods=["GET"])

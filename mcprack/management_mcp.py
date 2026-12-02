@@ -154,7 +154,16 @@ TOOLS = [
     {
         "name": "mcprack_get_configuration_schema",
         "title": "Get Configuration Schema",
-        "description": "Describe a server's allowed user configuration keys without revealing values.",
+        "description": (
+            "Describe what a server needs before it can work: every configuration key with its "
+            "type (string, number, boolean, filepath), whether it is required or sensitive, its "
+            "default, allowed choices and an example (placeholder); plus which keys the user has "
+            "already set (configured), which required keys still have no value (missing_required) "
+            "and whether the server is ready. Never returns values. Ask the user for each "
+            "missing_required key (and any optional one they want to change), then store them with "
+            "mcprack_set_configuration, listing sensitive keys in secret_keys. A key left out uses "
+            "its default."
+        ),
         "inputSchema": _schema(
             {"server_id": {"type": "integer", "description": "MCP server id."}},
             ("server_id",),
@@ -178,7 +187,10 @@ TOOLS = [
     {
         "name": "mcprack_set_configuration",
         "title": "Set Server Configuration",
-        "description": "Replace the authenticated user's complete configuration for one MCP server.",
+        "description": (
+            "Replace the authenticated user's complete configuration for one MCP server. Values "
+            "are checked against the types and choices from mcprack_get_configuration_schema."
+        ),
         "inputSchema": _schema(
             {
                 "server_id": {"type": "integer", "description": "MCP server id."},
