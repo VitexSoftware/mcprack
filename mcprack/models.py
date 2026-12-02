@@ -496,6 +496,19 @@ class UserServerSelection(db.Model):
     server = db.relationship("McpServer", back_populates="selections")
 
 
+class ChatToolApproval(db.Model):
+    """Persistent consent for one real MCP tool on one server, never an alias."""
+
+    __tablename__ = "chat_tool_approvals"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    server_id = db.Column(db.Integer, db.ForeignKey("mcp_servers.id", ondelete="CASCADE"), primary_key=True)
+    tool_name = db.Column(db.String(256), primary_key=True)
+
+    user = db.relationship("User", backref=db.backref("chat_tool_approvals", cascade="all, delete-orphan"))
+    server = db.relationship("McpServer", backref=db.backref("chat_tool_approvals", cascade="all, delete-orphan"))
+
+
 class UserServerOverride(db.Model):
     """One user's personal configuration for one server, layered on top of
     the admin's defaults — they inherit everything the admin set and

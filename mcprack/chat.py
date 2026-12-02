@@ -43,7 +43,7 @@ from sqlalchemy import or_
 from . import audit, catalog, probe, secret_store, vaultwarden
 from .config_formats import recommended_llm
 from .extensions import db, limiter
-from .models import ChatPreset, ChatPresetServer, ChatPresetShare, User
+from .models import ChatPreset, ChatPresetServer, ChatPresetShare, ChatToolApproval, User
 
 bp = Blueprint("chat", __name__, url_prefix="/chat")
 logger = logging.getLogger(__name__)
@@ -298,6 +298,10 @@ def _user_tools(user, servers, refresh=False):
             with _tools_lock:
                 _tools_cache[(user.id, version, server.id)] = (now + TOOLS_TTL_SECONDS, tools)
 
+    approvals = {
+        (row.server_id, row.tool_name)
+        for row in ChatToolApproval.query.filter_by(user_id=user.id).all()
+    }
     entries, taken = {}, set()
     for server in servers:
         for tool in found.get(server.id, []):
@@ -315,6 +319,7 @@ def _user_tools(user, servers, refresh=False):
                 "description": str(tool.get("description") or "")[:1024],
                 "schema": schema or {"type": "object", "properties": {}},
                 "read_only": annotations.get("readOnlyHint") is True,
+                "always_approved": (server.id, tool["name"]) in approvals,
             }
     return entries, errors
 
@@ -394,6 +399,7 @@ def _chat_servers(user):
             "server_page_url": view["page_url"],
             "description": item["description"],
             "read_only": item["read_only"],
+            "always_approved": item["always_approved"],
         })
     return list(views_by_id.values()), tools, errors
 
@@ -560,6 +566,7 @@ def tools():
         tools=[
             {"name": alias, "title": t["title"], "server": t["server"], "description": t["description"],
              "server_id": t["server_id"], "read_only": t["read_only"],
+             "always_approved": t["always_approved"],
              "server_icon_url": url_for("catalog.server_icon", server_id=t["server_id"]),
              "server_page_url": url_for(
                  "catalog.server_page", server_uuid=servers_by_id[t["server_id"]].uuid
@@ -668,6 +675,7 @@ def complete():
                 ),
             ),
             "read_only": entries[c["function"]["name"]]["read_only"],
+            "always_approved": entries[c["function"]["name"]]["always_approved"],
         }
         for c in calls
         if c["function"]["name"] in entries
@@ -708,6 +716,11 @@ def tool():
         return _error("no LLM is configured for the chat", 404)
     body = request.get_json(silent=True) or {}
     alias, arguments = body.get("name"), body.get("arguments", "{}")
+    always_approve = body.get("always_approve", False)
+    if not isinstance(always_approve, bool):
+        return _error("always_approve must be a boolean")
+    if always_approve and current_app.config.get("DEMO_MODE"):
+        return _error("persistent tool approvals are disabled in demo mode", 403)
     if isinstance(arguments, str):
         try:
             arguments = json.loads(arguments or "{}")
@@ -727,6 +740,15 @@ def tool():
 
     entry = entries[alias]
     server = next(server for server in scope if server.id == entry["server_id"])
+    if always_approve:
+        if len(entry["name"]) > 256:
+            return _error("the tool name is too long for a persistent approval")
+        key = (current_user.id, server.id, entry["name"])
+        if db.session.get(ChatToolApproval, key) is None:
+            db.session.add(ChatToolApproval(
+                user_id=current_user.id, server_id=server.id, tool_name=entry["name"],
+            ))
+            db.session.commit()
     started = time.monotonic()
     try:
         result = probe.rpc(
@@ -748,7 +770,10 @@ def tool():
         error_message=f"chat: {entry['name']}"[:500],
         duration_ms=int((time.monotonic() - started) * 1000),
     )
-    return jsonify(content=text, is_error=is_error)
+    response = {"content": text, "is_error": is_error}
+    if always_approve:
+        response["always_approved"] = True
+    return jsonify(response)
 
 
 # --- policy-agent engine -----------------------------------------------------------------

@@ -40,6 +40,8 @@
        data-render-url="{{ url_for('chat.render_markdown') }}"
        data-csrf="{{ csrf_token() }}"
        data-t-approve="{{ _('Run') }}"
+       data-t-always-approve="{{ _('Always run') }}"
+       data-t-always-approve-hint="{{ _('Permanently approve this tool for your account, with any arguments, including in new chats.') }}"
        data-t-deny="{{ _('Deny') }}"
        data-t-denied="{{ _('Denied by the user.') }}"
        data-t-running="{{ _('Running…') }}"

@@ -48,6 +48,17 @@ secrets are never displayed in these status indicators. Users with access can
 open **User configuration** when self-service overrides are enabled; an
 administrator can still manage personal settings when self-service is disabled.
 
+### Web chat tool approval
+
+In the web chat, **Run** approves one tool call and **Deny** refuses it.
+**Always run** executes the call and saves a permanent approval in the database
+for the signed-in user, the specific server, and the real MCP tool name.
+Future calls to that tool run without prompting, including with different
+arguments, in new chats, and on other devices. Other tools and other users
+are unaffected. Server access, selection, enabled state and credentials are
+still checked on every call. Demo mode refuses saving permanent approvals.
+Existing installations must run `flask db upgrade` to create the approval table.
+
 ### Which values count as secret
 
 `secret_store.override_key_is_secret()` is the single rule, and every

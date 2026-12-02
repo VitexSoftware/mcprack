@@ -93,7 +93,7 @@ REVIEWED_SAFE = {
     "api.tokens_delete": "caller's own API token",
     "management_mcp.endpoint": "dispatches only through the REST API's per-operation demo protections",
     "chat.complete": "asks the advertised LLM on behalf of the caller; nothing is stored",
-    "chat.tool": "runs a tool through the caller's own chat relay, like any MCP client",
+    "chat.tool": "runs a tool through the caller's own chat relay; the view refuses persistent approvals in demo mode",
     "chat.agent": "asks the configured policy-agent on behalf of the caller; nothing is stored",
     "chat.render_markdown": "renders the caller's own text as HTML; nothing is stored",
     "catalog.user_proxy_mcp_chat": "MCP relay for the web chat (short-lived token minted by the server)",

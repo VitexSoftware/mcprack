@@ -1336,7 +1336,11 @@ through a filesystem MCP server instead.
 
 - Every tool call is shown with its arguments and runs only after the user
   clicks **Run** (or **Deny**). Tools annotated `readOnlyHint` can be approved
-  automatically with *Auto-approve read-only tools*. The strip directly above
+  automatically with *Auto-approve read-only tools*. **Always run** executes
+  the call and permanently approves that specific tool on that server for
+  the signed-in user, with any arguments, including in new chats and on other
+  devices. This does not bypass server access, selection or credential checks.
+  Persistent approvals cannot be saved in demo mode. The strip directly above
   the composer shows the user's available servers with links to their cards:
   unselected servers are grey, subscribed servers with missing configuration
   are orange, and subscribed servers that cannot answer are red. The same
@@ -1349,9 +1353,9 @@ through a filesystem MCP server instead.
   then stretches its front forward. It rests stiffly like a twig and
   celebrates when the response arrives.
 - The conversation lives in the browser tab (sessionStorage); the server
-  stores nothing but the audit entry (`tool_call`, `chat: <tool>`) for each
-  executed tool. The system prompt is set by the server and the LLM key never
-  reaches the browser.
+  stores persistent tool approvals and the audit entry (`tool_call`,
+  `chat: <tool>`) for each executed tool, not the conversation. The system
+  prompt is set by the server and the LLM key never reaches the browser.
 - **Permission:** Admin → Users → *May use the chat* (API: `chat_allowed` on
   `/api/v1/admin/users/<id>`). Allowed by default, so the chat is ready for
   everybody as soon as a working LLM is configured; untick it to take it away

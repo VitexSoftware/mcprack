@@ -2732,6 +2732,7 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 
 .chat-tool-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-sm);
   margin-top: var(--space-sm);
 }

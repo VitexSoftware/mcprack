@@ -2722,6 +2722,12 @@ msgstr "Nemáte vybrané žádné MCP servery, asistent proto nemá nástroje."
 msgid "Run"
 msgstr "Spustit"
 
+msgid "Always run"
+msgstr "Spustit vždy"
+
+msgid "Permanently approve this tool for your account, with any arguments, including in new chats."
+msgstr "Trvale schválit tento nástroj pro váš účet s libovolnými argumenty, a to i v nových chatech."
+
 msgid "Denied by the user."
 msgstr "Zamítnuto uživatelem."
 

@@ -134,22 +134,30 @@
         showResult(card, text, isError);
         resolve({ role: 'tool', tool_call_id: call.id, content: text });
       }
-      function run() {
+      function run(alwaysApprove) {
         actions.remove();
         var status = el('div', 'text-sm text-muted', d.tRunning);
         card.appendChild(status);
-        post(d.toolUrl, { name: call.function.name, arguments: call.function.arguments })
-          .then(function (res) { status.remove(); finish(res.content, res.is_error); })
+        post(d.toolUrl, {
+          name: call.function.name, arguments: call.function.arguments, always_approve: alwaysApprove === true
+        })
+          .then(function (res) {
+            if (res.always_approved && meta) meta.always_approved = true;
+            status.remove(); finish(res.content, res.is_error);
+          })
           .catch(function (err) { status.remove(); finish('Tool call failed: ' + err.message, true); });
       }
       var actions = el('div', 'chat-tool-actions');
       var ok = el('button', 'btn btn-primary', d.tApprove); ok.type = 'button';
       var no = el('button', 'btn btn-secondary', d.tDeny); no.type = 'button';
-      ok.addEventListener('click', run);
+      var always = el('button', 'btn btn-secondary', d.tAlwaysApprove); always.type = 'button';
+      always.title = d.tAlwaysApproveHint;
+      always.addEventListener('click', function () { run(true); });
+      ok.addEventListener('click', function () { run(false); });
       no.addEventListener('click', function () { actions.remove(); finish(d.tDenied, true); });
-      actions.appendChild(ok); actions.appendChild(no);
+      actions.appendChild(ok); actions.appendChild(always); actions.appendChild(no);
       card.appendChild(actions); scroll();
-      if (meta && meta.read_only && autoRo.checked) run(); else ok.focus();
+      if (meta && (meta.always_approved || (meta.read_only && autoRo.checked))) run(false); else ok.focus();
     });
   }
 

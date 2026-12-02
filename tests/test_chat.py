@@ -8,7 +8,7 @@ import pytest
 
 from mcprack import chat, probe
 from mcprack.extensions import db
-from mcprack.models import AuditLogEntry, McpServer, User, UserServerSelection
+from mcprack.models import AuditLogEntry, ChatToolApproval, McpServer, User, UserServerPermission, UserServerSelection
 
 PW = "erin-long-password-1"
 LLM = {"RECOMMENDED_LLM_BASE_URL": "http://llm.test:8080/v1", "RECOMMENDED_LLM_MODEL": "qwen"}
@@ -177,6 +177,77 @@ def test_a_tool_the_user_does_not_have_is_refused(client, erin):
     resp = client.post("/chat/api/tool", json={"name": "rm_rf", "arguments": {}})
     assert resp.status_code == 400
     assert all(m != "tools/call" for _u, m, _p in erin["calls"]["mcp"])
+
+
+def test_always_run_is_persistent_specific_to_user_server_and_real_tool(app, client, erin):
+    _login(client)
+    body = {"name": "zabbix_host_delete_", "arguments": "{}", "always_approve": True}
+    for _ in range(2):
+        response = client.post("/chat/api/tool", json=body)
+        assert response.status_code == 200 and response.get_json()["always_approved"] is True
+    with app.app_context():
+        approval = ChatToolApproval.query.one()
+        assert approval.user_id == erin["user"]
+        assert approval.tool_name == "host.delete!"
+        other = User(username="other", auth_type="local")
+        db.session.add(other)
+        server = McpServer.query.filter_by(name="zabbix").one()
+        db.session.flush()
+        entries, _ = chat._user_tools(other, [server])
+        assert not any(tool["always_approved"] for tool in entries.values())
+        second = McpServer(name="second", label="Second", transport="stdio", command="/bin/true", enabled=True)
+        db.session.add(second)
+        db.session.commit()
+        entries, _ = chat._user_tools(db.session.get(User, erin["user"]), [second])
+        assert not any(tool["always_approved"] for tool in entries.values())
+        # A rename changes OpenAI aliases, not the approved server/tool identity.
+        server.name = "renamed"
+        db.session.commit()
+
+    client.post("/logout")
+    _login(client)
+    listing = client.get("/chat/api/tools").get_json()["tools"]
+    approved = next(tool for tool in listing if tool["name"] == "renamed_host_delete_")
+    assert approved["always_approved"] is True
+    assert next(tool for tool in listing if tool["name"] == "renamed_host_get")["always_approved"] is False
+    erin["calls"]["answer"] = {"choices": [{"message": {"tool_calls": [
+        {"id": "c1", "function": {"name": "renamed_host_delete_", "arguments": "{}"}}
+    ]}}]}
+    data = client.post("/chat/api/complete", json={"messages": [{"role": "user", "content": "again"}]}).get_json()
+    assert data["tools"]["renamed_host_delete_"]["always_approved"] is True
+    assert client.post("/chat/api/tool", json={
+        "name": "renamed_host_delete_", "arguments": {"id": "different"}
+    }).status_code == 200
+    assert erin["calls"]["mcp"][-1][2]["arguments"] == {"id": "different"}
+
+
+@pytest.mark.parametrize("body,status", [
+    ({"name": "unknown", "arguments": {}, "always_approve": True}, 400),
+    ({"name": "zabbix_host_get", "arguments": "[1]", "always_approve": True}, 400),
+    ({"name": "zabbix_host_get", "arguments": {}, "always_approve": "true"}, 400),
+    ({"name": "zabbix_host_get", "arguments": {}, "always_approve": True}, 403),
+])
+def test_invalid_or_demo_approval_is_not_saved(app, client, erin, body, status):
+    app.config["DEMO_MODE"] = status == 403
+    _login(client)
+    assert client.post("/chat/api/tool", json=body).status_code == status
+    assert ChatToolApproval.query.count() == 0
+    assert all(method != "tools/call" for _, method, _ in erin["calls"]["mcp"])
+
+
+def test_single_run_does_not_persist_and_always_run_cannot_bypass_revoked_access(app, client, erin):
+    _login(client)
+    body = {"name": "zabbix_host_get", "arguments": {}}
+    assert client.post("/chat/api/tool", json=body).status_code == 200
+    assert ChatToolApproval.query.count() == 0
+    assert client.post("/chat/api/tool", json={**body, "always_approve": True}).status_code == 200
+    with app.app_context():
+        server = McpServer.query.filter_by(name="zabbix").one()
+        db.session.add(UserServerPermission(user_id=erin["user"], server_id=server.id, is_allowed=False))
+        db.session.commit()
+    erin["calls"]["mcp"].clear()
+    assert client.post("/chat/api/tool", json=body).status_code == 400
+    assert erin["calls"]["mcp"] == []
 
 
 def test_bad_arguments_are_refused(client, erin):
