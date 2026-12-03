@@ -7,7 +7,7 @@ from alembic.script import ScriptDirectory
 from flask import current_app, Flask, jsonify, render_template, request, Response, session
 from flask_babel import gettext as _
 from flask_migrate import stamp
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 from werkzeug.exceptions import SecurityError
 
 from .config import Config
@@ -20,6 +20,10 @@ from .secret_store import INSECURE_DEFAULT_SECRET_KEY
 # work the same whether mcprack is run from a git checkout, a Debian
 # install, or a plain `pip install mcprack`, regardless of cwd.
 MIGRATIONS_DIR = os.path.join(os.path.dirname(__file__), "migrations")
+
+LEGACY_MIGRATION_REVISIONS = {
+    "add_chat_tool_approval_fingerprint": "add_chat_approval_fingerprint",
+}
 
 
 _PLACEHOLDER_PREFIXES = ("change", "dev-", "dev_", "example", "test", "secret", "password", "default", "insecure")
@@ -367,6 +371,27 @@ def create_app(config_object=Config):
 
     from . import models  # noqa: F401 - Register models for table creation
     with app.app_context():
+        if inspect(db.engine).has_table("alembic_version"):
+            with db.engine.begin() as connection:
+                for old_revision, new_revision in LEGACY_MIGRATION_REVISIONS.items():
+                    result = connection.execute(
+                        text(
+                            "UPDATE alembic_version "
+                            "SET version_num = :new_revision "
+                            "WHERE version_num = :old_revision"
+                        ),
+                        {
+                            "old_revision": old_revision,
+                            "new_revision": new_revision,
+                        },
+                    )
+                    if result.rowcount:
+                        app.logger.warning(
+                            "Renamed legacy Alembic revision %s to %s.",
+                            old_revision,
+                            new_revision,
+                        )
+
         # Once Alembic has taken ownership of this database (alembic_version
         # exists), let `flask db upgrade` own all schema evolution. Calling
         # create_all() here too would create tables for any model whose

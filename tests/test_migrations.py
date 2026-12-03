@@ -1,6 +1,8 @@
 """Every hardening migration must be reversible: downgrade to its parent and
 upgrade again on a real (file) database, with the schema as expected."""
 
+from pathlib import Path
+
 import pytest
 from flask_migrate import downgrade, upgrade
 from sqlalchemy import inspect
@@ -21,7 +23,7 @@ HARDENING_MIGRATIONS = [
     ("add_user_mfa", "add_login_throttle", "users", "recovery_codes"),
     ("add_server_tool_prefix", "add_chat_presets", "mcp_servers", "tool_prefix"),
     ("add_chat_tool_approvals", "add_server_tool_prefix", "chat_tool_approvals", "tool_name"),
-    ("add_chat_tool_approval_fingerprint", "add_chat_tool_approvals", "chat_tool_approvals", "fingerprint"),
+    ("add_chat_approval_fingerprint", "add_chat_tool_approvals", "chat_tool_approvals", "fingerprint"),
 ]
 
 
@@ -53,6 +55,51 @@ def test_migration_round_trips(file_app, revision, parent, table, column):
 
     upgrade()
     assert column in _columns(table)
+
+
+def test_revision_ids_fit_alembic_version_column(file_app):
+    from mcprack.app import MIGRATIONS_DIR
+    from alembic.script import ScriptDirectory
+
+    revisions = ScriptDirectory(MIGRATIONS_DIR).walk_revisions()
+    assert all(len(revision.revision) <= 32 for revision in revisions)
+
+
+def test_legacy_fingerprint_revision_is_normalized(tmp_path):
+    from sqlalchemy import text
+
+    class FileConfig(TestConfig):
+        SQLALCHEMY_DATABASE_URI = f"sqlite:///{tmp_path / 'legacy-revision.db'}"
+
+    app = create_app(FileConfig)
+    with app.app_context():
+        with db.engine.begin() as connection:
+            connection.execute(
+                text(
+                    "UPDATE alembic_version "
+                    "SET version_num = 'add_chat_tool_approval_fingerprint'"
+                )
+            )
+        db.session.remove()
+
+    restarted_app = create_app(FileConfig)
+    with restarted_app.app_context():
+        with db.engine.connect() as connection:
+            revision = connection.execute(
+                text("SELECT version_num FROM alembic_version")
+            ).scalar_one()
+        assert revision == "add_chat_approval_fingerprint"
+        db.session.remove()
+
+
+def test_debian_postinst_fails_if_database_migration_fails():
+    postinst = (Path(__file__).parents[1] / "debian" / "postinst").read_text()
+
+    migration_command = "FLASK_APP=mcprack.app:create_app python3 -m flask db upgrade"
+    assert migration_command in postinst
+    migration_block = postinst.split(migration_command, 1)[1].split("\n    fi", 1)[0]
+    assert "exit 1" in migration_block
+    assert '2>/dev/null' not in migration_block
 
 
 def test_materialize_server_permissions_keeps_everybodys_current_access(file_app):

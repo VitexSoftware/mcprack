@@ -71,7 +71,7 @@ Tools annotated `destructiveHint: true` can only be approved call by call.
 Users review and revoke their approvals under *Always-run tools* on the chat
 page. Each grant and revocation is written to the audit log as
 `chat_tool_approval`. Approvals saved before the fingerprint existed
-(`add_chat_tool_approval_fingerprint` migration) are asked for once more.
+(`add_chat_approval_fingerprint` migration) are asked for once more.
 Existing installations must run `flask db upgrade` to create the approval table.
 
 ### Which values count as secret

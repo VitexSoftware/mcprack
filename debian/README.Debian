@@ -19,7 +19,9 @@ The installer will ask for:
 
 All configuration is saved to `/etc/mcprack/env`. Database migrations
 (`flask db upgrade`, via Alembic) run automatically on every install and
-upgrade. If no admin account exists yet, an `admin` account with a randomly
+upgrade. A failed migration aborts package configuration (and therefore `apt
+upgrade`) and is printed in full; fix the cause and rerun `dpkg --configure -a`.
+If no admin account exists yet, an `admin` account with a randomly
 generated password is created automatically — the password is written to
 `/etc/mcprack/admin-credentials` (root-only, mode 0600) and printed once
 during an interactive install.

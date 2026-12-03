@@ -238,10 +238,13 @@ ENV_FILE
     # up in /etc/mcprack/env (freshly written above, or left untouched on an
     # upgrade). db.create_all() at app startup remains a harmless additional
     # safety net, but this is what actually applies migrations/versions/.
-    if ! su -s /bin/sh mcprack -c "cd /usr/lib/mcprack && set -a; . /etc/mcprack/env; set +a; FLASK_APP=mcprack.app:create_app python3 -m flask db upgrade" 2>/dev/null; then
-      echo "⚠️  Database migration failed — check /etc/mcprack/env and run manually:" >&2
+    if ! su -s /bin/sh mcprack -c "cd /usr/lib/mcprack && set -a; . /etc/mcprack/env; set +a; FLASK_APP=mcprack.app:create_app python3 -m flask db upgrade"; then
+      echo "❌  Database migration failed; package configuration aborted." >&2
+      echo "Fix the database/configuration error, then re-run 'dpkg --configure -a'." >&2
+      echo "To retry the migration manually:" >&2
       echo "     su - mcprack -s /bin/sh" >&2
-      echo "     cd /usr/lib/mcprack && source /etc/mcprack/env && flask db upgrade" >&2
+      echo "     cd /usr/lib/mcprack && . /etc/mcprack/env && flask db upgrade" >&2
+      exit 1
     fi
 
     # Create the initial admin account if no admin exists yet (covers fresh

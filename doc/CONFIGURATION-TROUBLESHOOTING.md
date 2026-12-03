@@ -27,7 +27,10 @@ curl --fail https://your-mcprack-host/health
 
 Management catalog registration is deferred with a warning while migrations
 are pending; it resumes on restart after the upgrade. Startup does not
-automatically upgrade an existing Alembic-managed database.
+automatically upgrade an existing Alembic-managed database. Debian package
+installation and upgrades do run the migration, but now fail configuration
+when it fails instead of continuing on the old schema. After repairing the
+database or `/etc/mcprack/env`, rerun `sudo dpkg --configure -a`.
 
 On older releases where OAuth catalog registration itself prevents the
 migration command from starting, use `OAUTH_ENABLED=false` immediately before
@@ -307,8 +310,11 @@ sudo chmod 0600 /var/lib/mcprack/mcprack.db 2>/dev/null || true
 → Run: `sudo chmod 0640 /etc/mcprack/env && sudo chown root:mcprack /etc/mcprack/env`
 
 ### "Database migration failed"
+→ Treat this as a failed package configuration; apt did not silently accept
+the old schema.
 → Check `/etc/mcprack/env` has SQLALCHEMY_DATABASE_URI (or let it use default SQLite)
 → Run: `sudo su - mcprack -s /bin/sh -c "cd /usr/lib/mcprack && source /etc/mcprack/env && flask db upgrade"`
+→ Then: `sudo dpkg --configure -a`
 
 ### "Failed to connect to Vaultwarden"
 → Verify VAULTWARDEN_URL and VAULTWARDEN_ADMIN_TOKEN in `/etc/mcprack/env`

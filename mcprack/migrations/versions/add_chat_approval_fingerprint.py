@@ -3,14 +3,14 @@
 An approval made before this revision has no fingerprint and therefore no
 longer counts: the user is asked once more (vitex#265).
 
-Revision ID: add_chat_tool_approval_fingerprint
+Revision ID: add_chat_approval_fingerprint
 Revises: add_chat_tool_approvals
 """
 
 from alembic import op
 import sqlalchemy as sa
 
-revision = "add_chat_tool_approval_fingerprint"
+revision = "add_chat_approval_fingerprint"
 down_revision = "add_chat_tool_approvals"
 branch_labels = None
 depends_on = None

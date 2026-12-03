@@ -956,7 +956,11 @@ creates an initial `admin` account (random password saved to
 full post-install configuration steps, and [repo.vitexsoftware.com](https://repo.vitexsoftware.com/)
 for other available packages.
 
-On upgrades, run `mcprack db upgrade` before restarting the service.
+The package maintainer script runs `mcprack db upgrade` automatically on every
+install and upgrade. If a migration fails, package configuration fails with the
+database error and must be retried after the problem is fixed; apt does not
+silently continue with the old schema. The service remains compatible with
+manual recovery by running `mcprack db upgrade` before restarting it.
 With OAuth enabled, management catalog registration is deferred with a warning
 until the database reaches the bundled migration head, so it cannot block
 the migration command itself. See
