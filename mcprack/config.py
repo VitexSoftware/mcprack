@@ -190,6 +190,9 @@ class Config:
     CHAT_TOKEN_MAX_AGE = int(os.environ.get("CHAT_TOKEN_MAX_AGE", "600"))
     # Servers one chat request may use; keeps tools/list fan-out bounded.
     CHAT_MAX_SERVERS = int(os.environ.get("CHAT_MAX_SERVERS", "12"))
+    CHAT_MAX_TOOLS = int(os.environ.get("CHAT_MAX_TOOLS", "128"))
+    if CHAT_MAX_TOOLS < 1:
+        raise ValueError("CHAT_MAX_TOOLS must be a positive integer")
     # "Always run" chat approvals lapse after this many days; 0 = never (vitex#265)
     CHAT_TOOL_APPROVAL_DAYS = int(os.environ.get("CHAT_TOOL_APPROVAL_DAYS", "90"))
     # Optional second chat engine: SpojeNetIT policy-agent (OpenAI-compatible

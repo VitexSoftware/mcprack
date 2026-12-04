@@ -54,7 +54,7 @@ DEFAULT_SYSTEM_PROMPT = (
     "You are an assistant inside mcprack, a catalog of MCP servers. The tools you can call come from the "
     "MCP servers this chat is scoped to; each tool name starts with its server's name. Use them when they "
     "help to answer; the user approves each call. Say plainly when a tool failed or you do not know. "
-    "Answer in the user's language."
+    "After a tool result, use it to answer and do not repeat an identical call. Answer in the user's language."
 )
 MAX_MESSAGES = 200
 MAX_MESSAGE_CHARS = 100_000
@@ -70,7 +70,7 @@ AGENT_MAX_MESSAGES = 40  # policy-agent keeps only the last 40
 AGENT_MAX_CHARS = 60_000
 _ALIAS_UNSAFE = re.compile(r"[^A-Za-z0-9_-]")
 
-# (user id, token version, server id) -> (expires, [tool dict])
+# (user id, token version, server id, limit) -> (expires, tools, incomplete)
 _tools_cache: dict = {}
 _tools_lock = threading.Lock()
 _agent_model_cache: dict = {}
@@ -257,15 +257,15 @@ def _alias(name, taken):
     return alias
 
 
-def _list_tools(url, timeout):
+def _list_tools(url, timeout, limit):
     tools, cursor = [], None
     for _page in range(10):
         result = probe.rpc(url, "tools/list", {"cursor": cursor} if cursor else {}, timeout=timeout, allow_insecure=True)
         tools.extend(t for t in result.get("tools") or [] if isinstance(t, dict) and isinstance(t.get("name"), str))
         cursor = result.get("nextCursor")
-        if not cursor or len(tools) >= MAX_TOOLS:
+        if not cursor or len(tools) > limit:
             break
-    return tools[:MAX_TOOLS]
+    return tools[:limit + 1], bool(cursor or len(tools) > limit)
 
 
 def approval_fingerprint(server, tool):
@@ -312,17 +312,21 @@ def _approval_valid(row, fingerprint, oldest):
 
 
 def _user_tools(user, servers, refresh=False):
-    """(alias -> tool info, {server name: error}) for `servers`. Each server is
+    """Return tool entries, server errors and whether any tools were omitted.
+    Each server is
     listed through its own chat relay, in parallel, and cached briefly per
     (user, token version, server) so a chat turn does not cold-list them."""
     now = time.monotonic()
     version = user.token_version or 0
+    limit = int(current_app.config.get("CHAT_MAX_TOOLS", MAX_TOOLS))
+    if limit < 1:
+        raise ValueError("CHAT_MAX_TOOLS must be a positive integer")
     found, missing = {}, []
     with _tools_lock:
         for server in servers:
-            hit = _tools_cache.get((user.id, version, server.id))
+            hit = _tools_cache.get((user.id, version, server.id, limit))
             if hit and not refresh and hit[0] > now:
-                found[server.id] = hit[1]
+                found[server.id] = (hit[1], hit[2])
             else:
                 missing.append(server)
     errors = {}
@@ -332,16 +336,16 @@ def _user_tools(user, servers, refresh=False):
         timeout = min(60.0, float(current_app.config.get("CHAT_TOOL_TIMEOUT", 90)))
         jobs = {server.id: catalog._chat_relay_url(user, server.id) for server in missing}
         with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as pool:
-            futures = {sid: pool.submit(_list_tools, url, timeout) for sid, url in jobs.items()}
+            futures = {sid: pool.submit(_list_tools, url, timeout, limit) for sid, url in jobs.items()}
         for server in missing:
             try:
-                tools = futures[server.id].result()
+                tools, incomplete = futures[server.id].result()
             except probe.McpCallError as exc:
                 errors[server.name] = str(exc)
                 continue
-            found[server.id] = tools
+            found[server.id] = (tools, incomplete)
             with _tools_lock:
-                _tools_cache[(user.id, version, server.id)] = (now + TOOLS_TTL_SECONDS, tools)
+                _tools_cache[(user.id, version, server.id, limit)] = (now + TOOLS_TTL_SECONDS, tools, incomplete)
 
     approvals = {
         (row.server_id, row.tool_name): row
@@ -349,9 +353,12 @@ def _user_tools(user, servers, refresh=False):
     }
     oldest = _approval_expiry()
     entries, taken = {}, set()
+    incomplete = any(more for _tools, more in found.values()) or sum(
+        len(tools) for tools, _more in found.values()
+    ) > limit
     for server in servers:
-        for tool in found.get(server.id, []):
-            if len(entries) >= MAX_TOOLS:
+        for tool in found.get(server.id, ([], False))[0]:
+            if len(entries) >= limit:
                 break
             alias = _alias(f"{server.name}_{tool['name']}", taken)
             taken.add(alias)
@@ -374,15 +381,19 @@ def _user_tools(user, servers, refresh=False):
                 "fingerprint": fingerprint,
                 "always_approved": approval is not None and _approval_valid(approval, fingerprint, oldest),
             }
-    return entries, errors
+    return entries, errors, incomplete
 
 
-def _tools_note(errors):
-    if not errors:
-        return None
-    return "Some MCP servers are unavailable right now: " + "; ".join(
-        f"{name}: {message}" for name, message in sorted(errors.items())
-    )[:1000]
+def _tools_note(errors, incomplete):
+    notes = []
+    if errors:
+        notes.append("Some MCP servers are unavailable right now: " + "; ".join(
+            f"{name}: {message}" for name, message in sorted(errors.items())
+        )[:1000])
+    if incomplete:
+        notes.append(_("Some MCP tools were omitted because the tool or pagination limit was reached. "
+                       "Ask an administrator to adjust the chat tool limit or select fewer servers."))
+    return " ".join(notes) or None
 
 
 def _server_view(server, selected, state):
@@ -412,7 +423,7 @@ def _chat_servers(user):
     selected_ids = {
         server.id for server in catalog._selected_enabled_allowed_servers(user)
     }
-    selected = [server for server in available if server.id in selected_ids]
+    selected = sorted((server for server in available if server.id in selected_ids), key=lambda server: server.name)
     states = {server.id: "inactive" for server in available}
     for server in selected[int(current_app.config.get("CHAT_MAX_SERVERS", 12)):]:
         states[server.id] = "limited"
@@ -432,7 +443,7 @@ def _chat_servers(user):
             continue
         configured.append(server)
 
-    entries, errors = _user_tools(user, configured) if configured else ({}, {})
+    entries, errors, incomplete = _user_tools(user, configured) if configured else ({}, {}, False)
     for server in configured:
         states[server.id] = "error" if server.name in errors else "ready"
 
@@ -455,7 +466,7 @@ def _chat_servers(user):
             "destructive": item["destructive"],
             "always_approved": item["always_approved"],
         })
-    return list(views_by_id.values()), tools, errors
+    return list(views_by_id.values()), tools, errors, incomplete
 
 
 def _clean_messages(raw):
@@ -513,6 +524,44 @@ def _clean_tool_calls(calls):
             raise ChatError("malformed tool call")
         cleaned.append({"id": call_id, "type": "function", "function": {"name": name, "arguments": arguments}})
     return cleaned
+
+
+def _llm_tools(entries):
+    return [
+        {"type": "function", "function": {"name": alias, "description": item["description"],
+                                           "parameters": item["schema"]}}
+        for alias, item in entries.items()
+    ]
+
+
+def _fixed_context_tokens(system, tools):
+    return _estimate_tokens(tools) + _estimate_tokens({"role": "system", "content": system})
+
+
+def _tool_call_signature(call):
+    function = call["function"]
+    arguments = function["arguments"]
+    try:
+        arguments = json.dumps(json.loads(arguments), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    except (TypeError, ValueError):
+        pass
+    return function["name"], arguments
+
+
+def _completed_tool_signatures(messages):
+    """Tool calls with a result since the latest user message."""
+    start = max(
+        (index for index, message in enumerate(messages) if message["role"] == "user"),
+        default=-1,
+    )
+    calls = {}
+    completed = set()
+    for message in messages[start + 1:]:
+        for call in message.get("tool_calls") or []:
+            calls[call["id"]] = _tool_call_signature(call)
+        if message["role"] == "tool" and message["tool_call_id"] in calls:
+            completed.add(calls[message["tool_call_id"]])
+    return completed
 
 
 def _llm_request(llm, payload, timeout):
@@ -592,11 +641,11 @@ def servers():
     denied = _forbidden()
     if denied:
         return denied
-    views, tools, errors = _chat_servers(current_user)
+    views, tools, errors, incomplete = _chat_servers(current_user)
     return jsonify(
         servers=views,
         tools=tools,
-        note=_tools_note(errors),
+        note=_tools_note(errors, incomplete),
         default=sorted(view["id"] for view in views if view["selected"]),
         max=int(current_app.config.get("CHAT_MAX_SERVERS", 12)),
     )
@@ -614,7 +663,7 @@ def tools():
         scope = _scope_servers(current_user, _requested_server_ids(request.args.get("servers")))
     except ChatError as exc:
         return _error(str(exc))
-    entries, errors = _user_tools(current_user, scope, refresh=request.args.get("refresh") == "1")
+    entries, errors, incomplete = _user_tools(current_user, scope, refresh=request.args.get("refresh") == "1")
     servers_by_id = {server.id: server for server in scope}
     return jsonify(
         tools=[
@@ -629,8 +678,31 @@ def tools():
             for alias, t in entries.items()
         ],
         servers=[server.id for server in scope],
-        note=_tools_note(errors),
+        note=_tools_note(errors, incomplete),
     )
+
+
+@bp.route("/api/context", methods=["POST"])
+@login_required
+@limiter.limit(lambda: current_app.config.get("CHAT_TOOL_RATE_LIMIT", "120 per minute"))
+def context():
+    denied = _forbidden()
+    if denied:
+        return denied
+    llm = _llm()
+    if not llm:
+        return _error("no LLM is configured for the chat", 404)
+    body = request.get_json(silent=True) or {}
+    try:
+        raw = body.get("messages")
+        messages = [] if raw == [] else _clean_messages(raw)
+        scope = _scope_servers(current_user, _requested_server_ids(body.get("servers")))
+    except ChatError as exc:
+        return _error(str(exc))
+    entries, errors, incomplete = _user_tools(current_user, scope)
+    system = current_app.config.get("CHAT_SYSTEM_PROMPT") or DEFAULT_SYSTEM_PROMPT
+    used = _fixed_context_tokens(system, _llm_tools(entries)) + sum(_estimate_tokens(m) for m in messages)
+    return jsonify(used=used, limit=_input_budget(llm), note=_tools_note(errors, incomplete))
 
 
 @bp.route("/api/complete", methods=["POST"])
@@ -651,21 +723,20 @@ def complete():
         return _error(str(exc))
 
     # Talk without the unavailable servers rather than not at all; say why.
-    entries, errors = _user_tools(current_user, scope)
-    tools_note = _tools_note(errors)
+    entries, errors, incomplete = _user_tools(current_user, scope)
+    tools_note = _tools_note(errors, incomplete)
 
     system = current_app.config.get("CHAT_SYSTEM_PROMPT") or DEFAULT_SYSTEM_PROMPT
     payload = {"model": llm["model"], "stream": False}
     if llm.get("max_output_tokens"):
         payload["max_tokens"] = llm["max_output_tokens"]
     if entries:
-        payload["tools"] = [
-            {"type": "function", "function": {"name": alias, "description": t["description"], "parameters": t["schema"]}}
-            for alias, t in entries.items()
-        ]
-    fixed = _estimate_tokens(payload.get("tools") or []) + _estimate_tokens({"role": "system", "content": system})
+        payload["tools"] = _llm_tools(entries)
+    fixed = _fixed_context_tokens(system, payload.get("tools") or [])
     budget = _input_budget(llm)
     timeout = float(current_app.config.get("CHAT_LLM_TIMEOUT", 100))
+    completed_calls = _completed_tool_signatures(messages)
+    request_started = time.monotonic()
     try:
         for attempt in (1, 2):
             if budget is None:
@@ -693,6 +764,52 @@ def complete():
         content = message.get("content") if isinstance(message.get("content"), str) else ""
         reasoning = message.get("reasoning_content") if isinstance(message.get("reasoning_content"), str) else ""
         calls = _clean_tool_calls(message.get("tool_calls") or [])
+        if calls and all(_tool_call_signature(call) in completed_calls for call in calls):
+            repeated_names = {call["function"]["name"] for call in calls}
+            retry_messages = [
+                *sent,
+                {"role": "assistant", "content": content, "tool_calls": calls},
+                *[
+                    {
+                        "role": "tool",
+                        "tool_call_id": call["id"],
+                        "content": (
+                            "An identical tool call already ran in this turn and its result is present "
+                            "above. Use that result to answer; do not repeat the call."
+                        ),
+                    }
+                    for call in calls
+                ],
+            ]
+            retry_payload = dict(payload)
+            retry_tools = [
+                tool for tool in retry_payload.get("tools", [])
+                if tool["function"]["name"] not in repeated_names
+            ]
+            if retry_tools:
+                retry_payload["tools"] = retry_tools
+            else:
+                retry_payload.pop("tools", None)
+            retry_fixed = (
+                _estimate_tokens(retry_tools)
+                + _estimate_tokens({"role": "system", "content": system})
+            )
+            if budget is None:
+                retry_sent, retry_dropped, retry_shortened = retry_messages, 0, 0
+            else:
+                retry_sent, retry_dropped, retry_shortened = _fit_messages(
+                    retry_messages, retry_fixed, budget
+                )
+            dropped += retry_dropped
+            shortened += retry_shortened
+            retry_payload["messages"] = [{"role": "system", "content": system}, *retry_sent]
+            remaining = max(1.0, min(timeout, 110.0 - (time.monotonic() - request_started)))
+            answer = _llm_request(llm, retry_payload, remaining)
+            choice = (answer.get("choices") or [{}])[0]
+            message = choice.get("message") or {}
+            content = message.get("content") if isinstance(message.get("content"), str) else ""
+            reasoning = message.get("reasoning_content") if isinstance(message.get("reasoning_content"), str) else ""
+            calls = _clean_tool_calls(message.get("tool_calls") or [])
         # Thinking models (Qwen3.x on llama.cpp, seen with tools) sometimes put
         # the whole answer into reasoning_content and leave content empty.
         if not content.strip() and not calls and reasoning.strip():
@@ -789,9 +906,9 @@ def tool():
         scope = _scope_servers(current_user, _requested_server_ids(body.get("servers")))
     except ChatError as exc:
         return _error(str(exc))
-    entries, _errors = _user_tools(current_user, scope)
+    entries, _errors, _incomplete = _user_tools(current_user, scope)
     if alias not in entries:
-        entries, _errors = _user_tools(current_user, scope, refresh=True)
+        entries, _errors, _incomplete = _user_tools(current_user, scope, refresh=True)
     if alias not in entries:
         return _error("this tool is not available to you")
 

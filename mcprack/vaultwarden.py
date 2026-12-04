@@ -357,7 +357,7 @@ def set_notes(session, item_name, values):
 def delete_item(session, item_name):
     existing_id = _find_item_id(session, item_name)
     if existing_id:
-        _run(["delete", "item", existing_id, "--quiet"], check=False, session=session)
+        _run(["delete", "item", existing_id, "--quiet"], session=session)
 
 
 def missing_credential_keys(server, values):

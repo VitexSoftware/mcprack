@@ -2793,3 +2793,33 @@ msgstr "Smí používat chat"
 
 msgid "The chat is not enabled for your account. Ask an administrator."
 msgstr "Chat není pro váš účet povolen. Obraťte se na administrátora."
+
+msgid "Loading available tools…"
+msgstr "Načítání dostupných nástrojů…"
+
+msgid "Tools available to the model: {tools} from {servers} servers (selected: {selected})"
+msgstr "Nástroje dostupné modelu: {tools} ze serverů: {servers} (vybráno serverů: {selected})"
+
+msgid "Could not load available tools."
+msgstr "Dostupné nástroje se nepodařilo načíst."
+
+msgid "Some MCP tools were omitted because the tool or pagination limit was reached. Ask an administrator to adjust the chat tool limit or select fewer servers."
+msgstr "Některé MCP nástroje byly vynechány kvůli limitu nástrojů nebo stránkování. Požádejte administrátora o úpravu limitu chatu nebo vyberte méně serverů."
+
+msgid "Estimated context: {used} / {limit} tokens ({percent})"
+msgstr "Odhad kontextu: {used} / {limit} tokenů ({percent})"
+
+msgid "Estimated context: {used} tokens; limit not configured"
+msgstr "Odhad kontextu: {used} tokenů; limit není nastaven"
+
+msgid "Context estimate unavailable"
+msgstr "Odhad kontextu není dostupný"
+
+msgid "Older messages or tool results may be shortened; if the request still does not fit, it will fail."
+msgstr "Starší zprávy nebo výsledky nástrojů mohou být zkráceny; pokud se požadavek přesto nevejde, selže."
+
+msgid "Some tools could not be included in this estimate."
+msgstr "Některé nástroje nebylo možné do tohoto odhadu zahrnout."
+
+msgid "Estimating context…"
+msgstr "Odhaduji naplnění kontextu…"

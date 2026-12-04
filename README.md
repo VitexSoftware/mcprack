@@ -574,7 +574,8 @@ purely by configuration, never by live reachability — an unreachable but
 configured Vaultwarden is a hard error, not a silent fallback. Admins can
 move data between the two deliberately from Admin → Vaultwarden diagnostics
 (e.g. after configuring Vaultwarden for the first time, or before a planned
-Vaultwarden outage).
+Vaultwarden outage). A failed Vaultwarden deletion is reported instead of
+claiming a credential reset succeeded.
 
 ### 1. Get an API key from Vaultwarden
 
@@ -1340,7 +1341,7 @@ Without the sync tool, *View & Copy* shows the equivalent commands
 As soon as an LLM is advertised (`RECOMMENDED_LLM_BASE_URL` + `_MODEL`),
 every user gets **Chat** in the navigation (`/chat`): a simple browser
 counterpart of Cline. The assistant's tools are the MCP servers the user
-selected — reached through the user's own aggregate relay, so selection, ACL
+selected — reached through the user's chat-only per-server relays, so selection, ACL
 and credentials apply exactly as for any MCP client. Nothing runs on the
 mcprack host itself (no shell, no file access); give the assistant files
 through a filesystem MCP server instead.
@@ -1376,6 +1377,18 @@ through a filesystem MCP server instead.
   stores persistent tool approvals and the audit entry (`tool_call`,
   `chat: <tool>`) for each executed tool, not the conversation. The system
   prompt is set by the server and the LLM key never reaches the browser.
+  If a model requests an identical tool call after that call already returned
+  in the current turn, mcprack retries the answer once with that tool omitted
+  and the previous result available. This prevents a model from looping over
+  a large Zabbix/API response instead of summarizing it.
+- The heading shows how many tools the model receives, how many servers
+  contribute them, and how many servers are selected. The chat warns when
+  tools are omitted by the tool or pagination limit.
+- The context meter estimates the next request, including the system prompt,
+  tool definitions, conversation and draft, against the input budget. Above
+  100% the chat may trim old turns or tool results; if it still cannot fit
+  the request, it fails. The segmented meter is inspired by QVUMeter and
+  shows an unknown limit when `RECOMMENDED_LLM_CONTEXT_WINDOW` is not configured.
 - **Permission:** Admin → Users → *May use the chat* (API: `chat_allowed` on
   `/api/v1/admin/users/<id>`). Allowed by default, so the chat is ready for
   everybody as soon as a working LLM is configured; untick it to take it away
@@ -1393,6 +1406,7 @@ through a filesystem MCP server instead.
 | `CHAT_ENABLED` | `true` | `false` hides the chat for everybody |
 | `CHAT_SYSTEM_PROMPT` | built in | System prompt sent with every request |
 | `CHAT_LLM_TIMEOUT` / `CHAT_TOOL_TIMEOUT` | `100` / `90` s | Keep below gunicorn's `--timeout 120` |
+| `CHAT_MAX_TOOLS` | `128` | Maximum tools sent to the model; set a positive value supported by the LLM provider |
 | `CHAT_RATE_LIMIT` / `CHAT_TOOL_RATE_LIMIT` | `60` / `120 per minute` | Per-client rate limits |
 | `CHAT_RENDER_RATE_LIMIT` | `60 per minute` | Re-rendering stored replies |
 

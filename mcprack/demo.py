@@ -93,6 +93,7 @@ REVIEWED_SAFE = {
     "api.tokens_delete": "caller's own API token",
     "management_mcp.endpoint": "dispatches only through the REST API's per-operation demo protections",
     "chat.complete": "asks the advertised LLM on behalf of the caller; nothing is stored",
+    "chat.context": "estimates the caller's context usage; nothing is stored",
     "chat.tool": "runs a tool through the caller's own chat relay; the view refuses persistent approvals in demo mode",
     "chat.revoke_approvals": "removes the caller's own chat tool approvals; never adds any",
     "chat.agent": "asks the configured policy-agent on behalf of the caller; nothing is stored",

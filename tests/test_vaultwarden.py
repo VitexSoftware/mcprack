@@ -99,6 +99,16 @@ def test_delete_item_noop_when_not_found(app):
         assert mock_run.call_count == 1
 
 
+def test_delete_item_reports_failed_delete(app):
+    with app.app_context(), patch("mcprack.vaultwarden.subprocess.run") as mock_run:
+        mock_run.side_effect = [
+            _proc(stdout=json.dumps([{"id": "item-123", "name": "MCP-user"}])),
+            _proc(returncode=1, stderr="delete failed"),
+        ]
+        with pytest.raises(vaultwarden.VaultwardenError, match="delete failed"):
+            vaultwarden.delete_item("session-token", "MCP-user")
+
+
 def test_resolve_env_merges_override_over_default(app):
     class FakeServer:
         vault_item = "MCP-jenkins"

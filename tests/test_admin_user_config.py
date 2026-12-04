@@ -155,6 +155,67 @@ def test_admin_override_clears_the_override_when_every_row_is_removed(app, clien
         assert UserServerOverride.query.filter_by(user_id=user_id, server_id=server_id).first() is None
 
 
+def test_admin_reverts_one_secret_without_removing_other_overrides(app, client):
+    from mcprack import secret_store
+
+    user_id = _login_admin(client)
+    with app.app_context(), patch("mcprack.secret_store.is_vaultwarden_configured", return_value=False):
+        server = _make_server("zabbix", env_config={"ZABBIX_TOKEN": "admin-token"})
+        user = db.session.get(User, user_id)
+        secret_store.save_user_override(server, user, {"READ_ONLY": "false"}, {"ZABBIX_TOKEN": "user-token"})
+        db.session.commit()
+
+        resp = client.post(
+            f"/admin/users/{user_id}/override/{server.id}",
+            data={
+                "action": "save",
+                "env_editor": "1",
+                "env_key__1": "ZABBIX_TOKEN",
+                "env_value__1": "",
+                "env_key__2": "READ_ONLY",
+                "env_value__2": "false",
+            },
+        )
+
+        assert resp.status_code == 302
+        assert secret_store.load_user_override(server, user) == ({"READ_ONLY": "false"}, {})
+
+
+def test_admin_revert_reports_vault_delete_failure(app, client):
+    user_id = _login_admin(client)
+    with app.app_context():
+        server = _make_server("zabbix", env_config={"ZABBIX_TOKEN": "admin-token"})
+        db.session.add(UserServerOverride(user_id=user_id, server_id=server.id, env_config={"READ_ONLY": "false"}))
+        db.session.commit()
+        server_id = server.id
+
+    with (
+        patch("mcprack.secret_store.is_vaultwarden_configured", return_value=True),
+        patch("mcprack.secret_store.vaultwarden.session") as session,
+        patch("mcprack.vaultwarden._find_item_id", return_value="item-123"),
+        patch("mcprack.vaultwarden.subprocess.run") as run,
+    ):
+        session.return_value.__enter__.return_value = "session-token"
+        run.return_value.returncode = 1
+        run.return_value.stderr = "delete failed"
+        run.return_value.stdout = ""
+        resp = client.post(
+            f"/admin/users/{user_id}/override/{server_id}",
+            data={
+                "action": "save",
+                "env_editor": "1",
+                "env_key__1": "ZABBIX_TOKEN",
+                "env_value__1": "",
+                "env_key__2": "READ_ONLY",
+                "env_value__2": "false",
+            },
+        )
+
+    assert resp.status_code == 302
+    with client.session_transaction() as browser_session:
+        assert any("Could not save credentials" in message for _, message in browser_session["_flashes"])
+
+
 def test_templates_crud_and_apply(app, client):
     user_id = _login_admin(client)
     with app.app_context():

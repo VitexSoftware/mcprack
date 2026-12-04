@@ -1,5 +1,7 @@
 mcprack (1.9.0-1) UNRELEASED; urgency=medium
 
+  * Make the chat tool limit configurable, warn when tools are omitted, and
+    show the number of tools and contributing and selected servers.
   * Add a per-user FastMCP composition endpoint and aggregate client configs.
   * Run the aggregate composition stateless: a restart after a subscription
     change no longer leaves clients with "Session not found" (vitex#218).

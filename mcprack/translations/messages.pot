@@ -2249,3 +2249,43 @@ msgid ""
 "reachable."
 msgstr ""
 
+#: mcprack/templates/chat.html
+msgid "Loading available tools…"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Tools available to the model: {tools} from {servers} servers (selected: {selected})"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Could not load available tools."
+msgstr ""
+
+#: mcprack/chat.py
+msgid "Some MCP tools were omitted because the tool or pagination limit was reached. Ask an administrator to adjust the chat tool limit or select fewer servers."
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Estimated context: {used} / {limit} tokens ({percent})"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Estimated context: {used} tokens; limit not configured"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Context estimate unavailable"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Older messages or tool results may be shortened; if the request still does not fit, it will fail."
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Some tools could not be included in this estimate."
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Estimating context…"
+msgstr ""
+

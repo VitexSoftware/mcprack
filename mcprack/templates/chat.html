@@ -7,7 +7,7 @@
     <div>
       <h1 class="mb-0">{{ _('Chat') }}</h1>
       {% if llm %}
-      <p class="text-sm text-muted mb-0">{{ _('Model') }} <code>{{ llm.model }}</code> · {{ _('tools: your selected MCP servers') }} <span id="chat-tool-count"></span></p>
+      <p class="text-sm text-muted mb-0">{{ _('Model') }} <code>{{ llm.model }}</code> · <span id="chat-tool-count">{{ _('Loading available tools…') }}</span></p>
       {% endif %}
     </div>
     {% if llm %}
@@ -48,6 +48,7 @@
        data-t-approval-expired="{{ _('expired') }}"
        data-t-destructive="{{ _('destructive') }}"
        data-complete-url="{{ url_for('chat.complete') }}"
+       data-context-url="{{ url_for('chat.context') }}"
        data-tool-url="{{ url_for('chat.tool') }}"
        data-tools-url="{{ url_for('chat.tools') }}"
        data-render-url="{{ url_for('chat.render_markdown') }}"
@@ -65,7 +66,14 @@
        data-t-reasoning="{{ _('Reasoning') }}"
        data-t-error="{{ _('Error') }}"
        data-t-servers="{{ _('MCP servers in this chat') }}"
+       data-t-tools-summary="{{ _('Tools available to the model: {tools} from {servers} servers (selected: {selected})') }}"
+       data-t-tools-unavailable="{{ _('Could not load available tools.') }}"
        data-t-export-title="{{ _('mcprack chat') }}"
+       data-t-context-value="{{ _('Estimated context: {used} / {limit} tokens ({percent})') }}"
+       data-t-context-unknown="{{ _('Estimated context: {used} tokens; limit not configured') }}"
+       data-t-context-unavailable="{{ _('Context estimate unavailable') }}"
+       data-t-context-trim="{{ _('Older messages or tool results may be shortened; if the request still does not fit, it will fail.') }}"
+       data-t-context-incomplete="{{ _('Some tools could not be included in this estimate.') }}"
        data-servers-url="{{ url_for('chat.servers') }}"
        data-t-empty="{{ _('Ask anything. The assistant can use the MCP servers you selected; you approve every tool call.') }}"
        data-t-limit="{{ _('Stopped after too many tool rounds - ask again to continue.') }}">
@@ -91,7 +99,21 @@
     </nav>
     <form id="chat-form" class="chat-form">
       <textarea id="chat-input" rows="3" placeholder="{{ _('Message… (Enter to send, Shift+Enter for a new line)') }}" aria-label="{{ _('Message') }}"></textarea>
-      <button type="submit" id="chat-send" class="btn btn-primary">{{ _('Send') }}</button>
+      <div class="chat-form-actions">
+        <div class="chat-context" role="status" aria-live="polite">
+          <div>
+            <span id="chat-context-label">{{ _('Estimating context…') }}</span>
+            <span id="chat-context-note"></span>
+          </div>
+          <div id="chat-context-meter" class="chat-context-meter" role="progressbar"
+               aria-labelledby="chat-context-label" aria-valuemin="0" aria-valuemax="100">
+            {% for index in range(20) %}
+            <span class="chat-context-segment {% if index < 14 %}is-green{% elif index < 18 %}is-yellow{% else %}is-red{% endif %}"></span>
+            {% endfor %}
+          </div>
+        </div>
+        <button type="submit" id="chat-send" class="btn btn-primary">{{ _('Send') }}</button>
+      </div>
     </form>
   </div>
   {% endif %}

@@ -50,6 +50,21 @@ administrator can still manage personal settings when self-service is disabled.
 
 ### Web chat tool approval
 
+The chat heading shows the number of tools sent to the model, the number of
+servers contributing tools, and the number of selected servers. The default
+`CHAT_MAX_TOOLS=128` limits the tools in each chat request. Administrators may
+increase it for providers that support more tools. If tools are omitted by
+this limit or the pagination limit, the chat displays a warning.
+The context meter estimates the next request, including tool definitions and
+the draft, against the input budget derived from `RECOMMENDED_LLM_CONTEXT_WINDOW`.
+Its QVUMeter-inspired segments warn above 100%: the chat may trim old turns or
+tool results, but the request fails if it still cannot fit. When the window
+is not configured, the meter displays the estimated tokens without a
+percentage. Estimates are approximate, not tokenizer measurements.
+After a tool has returned in the current turn, the same tool name with the
+same arguments is not executed again. The chat gives the model the previous
+result and one opportunity to produce a final answer without that tool.
+
 In the web chat, **Run** approves one tool call and **Deny** refuses it.
 **Always run** executes the call and saves a permanent approval in the database
 for the signed-in user, the specific server, and the real MCP tool name.
@@ -165,7 +180,9 @@ what the row's **Revert to admin default** button does. Removing every row
 and saving clears the whole override. Rows for keys the server always
 stores as secrets (see *Which values count as secret*) show the
 *sensitive* box checked and disabled. The user's own self-service page
-(`/override/<server_id>`) is identical.
+(`/override/<server_id>`) is identical. If Vaultwarden cannot delete a
+personal secret while reverting, the save reports an error instead of
+claiming success.
 
 ### Hand off the finished config
 
