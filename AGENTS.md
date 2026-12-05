@@ -270,6 +270,29 @@ When creating, adapting, upgrading, or packaging an MCP server
 `MCP-SERVER-STANDARDS.md` and `doc/PACKAGING-MCP-SERVERS.md`. Companions
 self-register via `mcprack server create` / `delete` in postinst/prerm.
 
+### Isolated Debian smoke probes
+
+For MCP server Jenkins/autopkgtest smoke tests, `server probe` loads MCprack's
+Flask app, so it requires an acceptable `SECRET_KEY` even without a catalog
+entry. Generate a fresh random key for each test and use an in-memory database:
+
+```sh
+set -e
+SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+export SECRET_KEY
+unset SECRET_KEY_FALLBACKS
+export SQLALCHEMY_DATABASE_URI=sqlite:///:memory:
+export PYTHONPATH=/usr/lib/mcprack
+python3 -m mcprack server probe /usr/bin/mcp-server-<name> --set-env <PREFIX>_READ_ONLY=true
+```
+
+Replace `<name>` and `<PREFIX>` with the server's actual names. Invoke the
+Python CLI directly: the Debian `mcprack` launcher loads `/etc/mcprack/env`
+when readable and can overwrite the isolated test settings. Do not disable
+secret-key enforcement, retain inherited fallback keys, rotate production
+keys with `mcprack-init-config --force`, or restart services to make a smoke
+test pass. This setup neither needs nor changes production configuration.
+
 ## Debian Suggests
 
 `debian/control` `Suggests:` must list packages that actually resolve on
