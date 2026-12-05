@@ -534,12 +534,16 @@ def _bounded_proxy(url, timeout=None, namespace=None):
 def build_composition_server(config, proxy_factory=None):
     from fastmcp import FastMCP
 
-    timeout = config.get("backend_timeout") or BACKEND_TIMEOUT
+    default_timeout = config.get("backend_timeout") or BACKEND_TIMEOUT
     server = FastMCP("mcprack-composition")
     namespaces = [entry["namespace"] for entry in config["servers"]]
     for entry in config["servers"]:
         if proxy_factory is None:
-            backend = _bounded_proxy(entry["url"], timeout=timeout, namespace=entry["namespace"])
+            backend = _bounded_proxy(
+                entry["url"],
+                timeout=entry.get("timeout") or default_timeout,
+                namespace=entry["namespace"],
+            )
         else:
             backend = proxy_factory(entry["url"])
         server.mount(backend, namespace=entry["namespace"])

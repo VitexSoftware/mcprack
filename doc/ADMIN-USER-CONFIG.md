@@ -68,6 +68,7 @@ result and one opportunity to produce a final answer without that tool.
 In the web chat, **Run** approves one tool call and **Deny** refuses it.
 **Always run** executes the call and saves a permanent approval in the database
 for the signed-in user, the specific server, and the real MCP tool name.
+Valid JSON shown in tool arguments and results is syntax-highlighted in the chat.
 Future calls to that tool run without prompting, including with different
 arguments, in new chats, and on other devices. Other tools and other users
 are unaffected. Server access, selection, enabled state and credentials are
@@ -88,6 +89,16 @@ page. Each grant and revocation is written to the audit log as
 `chat_tool_approval`. Approvals saved before the fingerprint existed
 (`add_chat_approval_fingerprint` migration) are asked for once more.
 Existing installations must run `flask db upgrade` to create the approval table.
+
+### Slow MCP servers
+
+Every server has an optional **Request timeout (seconds)** on its admin edit
+form. It overrides `MCP_PROXY_REQUEST_TIMEOUT` for that server's `tools/list`
+and `tools/call` traffic, including direct relays, aggregate clients and web
+chat. Set this for image generation, report generation or other deliberately
+long-running tools; leave it empty to inherit the deployment default. While a
+web-chat tool call is waiting, its MCP server icon and the matching icon in the
+server strip rotate slowly until the result or error arrives.
 
 ### Which values count as secret
 

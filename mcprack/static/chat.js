@@ -64,6 +64,37 @@
     if (role === 'user' || role === 'assistant' || role === 'error') addTime(b, createdAt);
     log.appendChild(b); scroll(); return b;
   }
+  function highlightJson(node) {
+    var text = node.textContent;
+    try { JSON.parse(text); } catch (e) { return; }
+    var tokenPattern = /"(?:\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})|[^"\\\u0000-\u001F])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b|[{}\[\],:]/g;
+    var fragment = document.createDocumentFragment();
+    var token;
+    var offset = 0;
+    while ((token = tokenPattern.exec(text))) {
+      if (token.index > offset) fragment.appendChild(document.createTextNode(text.slice(offset, token.index)));
+      var span = el('span');
+      var value = token[0];
+      if (value[0] === '"') {
+        span.className = /^\s*:/.test(text.slice(tokenPattern.lastIndex)) ? 'json-key' : 'json-string';
+      } else if (/^-?\d/.test(value)) {
+        span.className = 'json-number';
+      } else if (value === 'true' || value === 'false') {
+        span.className = 'json-boolean';
+      } else if (value === 'null') {
+        span.className = 'json-null';
+      } else {
+        span.className = 'json-punctuation';
+      }
+      span.textContent = value;
+      fragment.appendChild(span);
+      offset = tokenPattern.lastIndex;
+    }
+    if (offset < text.length) fragment.appendChild(document.createTextNode(text.slice(offset)));
+    node.textContent = '';
+    node.appendChild(fragment);
+    node.classList.add('json-highlighted');
+  }
   // html comes only from the server's Markdown renderer, never from storage
   function setHtml(b, html) {
     if (!html) return;
@@ -74,6 +105,7 @@
     Array.prototype.forEach.call(body.querySelectorAll('a[href]'), function (a) {
       a.target = '_blank'; a.rel = 'noopener noreferrer nofollow';
     });
+    Array.prototype.forEach.call(body.querySelectorAll('code.language-json'), highlightJson);
     scroll();
   }
   function busy(on) { send.disabled = on; input.disabled = on; }
@@ -160,6 +192,7 @@
     var link = el('a', 'chat-tool-server');
     link.href = meta.server_page_url;
     link.title = meta.server || meta.title || '';
+    if (meta.server_id !== undefined) link.dataset.serverId = String(meta.server_id);
     link.setAttribute('aria-label', link.title);
     var icon = serverIcon(meta, 'chat-tool-icon');
     if (icon) link.appendChild(icon);
@@ -177,7 +210,9 @@
     card.appendChild(head);
     var args = call.function.arguments;
     try { args = JSON.stringify(JSON.parse(args || '{}'), null, 2); } catch (e) { /* show as sent */ }
-    card.appendChild(el('pre', 'chat-tool-args', args));
+    var argsPre = el('pre', 'chat-tool-args', args);
+    highlightJson(argsPre);
+    card.appendChild(argsPre);
     addTime(card, createdAt);
     log.appendChild(card); scroll();
     return card;
@@ -186,8 +221,26 @@
   function showResult(card, text, isError) {
     var details = el('details', 'chat-tool-result' + (isError ? ' is-error' : ''));
     details.appendChild(el('summary', null, isError ? d.tError : d.tResult));
-    details.appendChild(el('pre', null, text));
+    var resultPre = el('pre', null, text);
+    highlightJson(resultPre);
+    details.appendChild(resultPre);
     card.appendChild(details); scroll();
+  }
+
+  function setToolRunning(card, on) {
+    var iconLink = card.querySelector('.chat-tool-server');
+    var serverId = iconLink && iconLink.dataset.serverId;
+    if (iconLink) {
+      iconLink.classList.toggle('is-running', on);
+      iconLink.setAttribute('aria-busy', on ? 'true' : 'false');
+    }
+    if (!serverId) return;
+    Array.prototype.forEach.call(document.querySelectorAll('.chat-server-item'), function (item) {
+      if (item.dataset.serverId === serverId) {
+        item.classList.toggle('is-running', on);
+        item.setAttribute('aria-busy', on ? 'true' : 'false');
+      }
+    });
   }
 
   // Ask the user (or auto-approve a read-only tool); resolves with the tool message.
@@ -195,11 +248,13 @@
     var card = toolCard(call, meta, new Date().toISOString());
     return new Promise(function (resolve) {
       function finish(text, isError) {
+        setToolRunning(card, false);
         showResult(card, text, isError);
         resolve({ role: 'tool', tool_call_id: call.id, content: text });
       }
       function run(alwaysApprove) {
         actions.remove();
+        setToolRunning(card, true);
         var status = el('div', 'text-sm text-muted', d.tRunning);
         card.appendChild(status);
         post(d.toolUrl, {
@@ -345,6 +400,7 @@
       var link = el('a', 'chat-server-item is-' + server.state);
       link.href = server.page_url;
       link.title = server.label + ': ' + server.status_label;
+      link.dataset.serverId = String(server.id);
       link.setAttribute('aria-label', link.title);
       var icon = serverIcon({
         server_icon_url: server.icon_url,

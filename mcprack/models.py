@@ -364,6 +364,9 @@ class McpServer(db.Model):
     url = db.Column(db.String(500), nullable=True)
     auth_header_name = db.Column(db.String(150), nullable=True)
     auth_env_key = db.Column(db.String(150), nullable=True)
+    # Per-server MCP request timeout. NULL inherits the deployment-wide
+    # request timeout for backwards compatibility.
+    request_timeout = db.Column(db.Float, nullable=True)
 
     # non-secret hints only — actual values live in Vaultwarden
     env_var_names_json = db.Column(db.Text, nullable=True)  # JSON-encoded list[str]

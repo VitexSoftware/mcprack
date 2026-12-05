@@ -1,6 +1,7 @@
 import json
 import http.client
 import logging
+import math
 import re
 import socket
 import time
@@ -163,10 +164,8 @@ def _parse_composition_token(token):
         return None
 
 
-# Bounded well under gunicorn's worker timeout (30s), so a dead or
-# crash-looping upstream produces a clean JSON-RPC error response instead
-# of hanging the whole worker (and, transitively, every other request
-# queued behind it) until the worker gets killed.
+# Safe deployment default; individual slow servers can override it in their
+# server registration.
 _PROXY_REQUEST_TIMEOUT = 10  # seconds
 _PROXY_STREAM_IDLE_TIMEOUT = 60
 # A buffered (non-SSE) answer is read into memory before it is passed on. The
@@ -174,6 +173,40 @@ _PROXY_STREAM_IDLE_TIMEOUT = 60
 # a cap one hostile or broken backend could make a worker hold gigabytes
 # (docs/AUDIT-2026-11.md B-14). PROXY_MAX_RESPONSE_BYTES overrides it.
 _PROXY_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+
+
+def _proxy_request_timeout(server=None):
+    """Effective MCP request timeout for one server.
+
+    A server-specific value wins; NULL preserves the deployment default.
+    """
+    raw = getattr(server, "request_timeout", None)
+    try:
+        if raw is not None and math.isfinite(float(raw)) and float(raw) > 0:
+            return float(raw)
+    except (TypeError, ValueError):
+        logger.warning(
+            "MCP server %s has an invalid request timeout; using deployment default",
+            getattr(server, "name", "?"),
+        )
+    configured = current_app.config.get("MCP_PROXY_REQUEST_TIMEOUT", _PROXY_REQUEST_TIMEOUT)
+    try:
+        return (
+            float(configured)
+            if math.isfinite(float(configured)) and float(configured) > 0
+            else _PROXY_REQUEST_TIMEOUT
+        )
+    except (TypeError, ValueError):
+        return _PROXY_REQUEST_TIMEOUT
+
+
+def _composition_request_timeout(server):
+    """Per-server timeout for a backend inside the aggregate."""
+    return (
+        _proxy_request_timeout(server)
+        if server.request_timeout is not None
+        else composition_proxy.configured_backend_timeout()
+    )
 
 
 class _UpstreamTooLarge(Exception):
@@ -380,13 +413,13 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
 def _seconds(conn):
     timeout = getattr(conn, "timeout", None)
     if not isinstance(timeout, (int, float)):
-        timeout = _PROXY_REQUEST_TIMEOUT
+        timeout = _proxy_request_timeout()
     return f"{timeout:g}s"
 
 
 def _forward_to_user_proxy(port, server_name=None, timeout=None):
     conn = http.client.HTTPConnection(
-        "127.0.0.1", port, timeout=timeout or _PROXY_REQUEST_TIMEOUT
+        "127.0.0.1", port, timeout=timeout or _proxy_request_timeout()
     )
     return _relay_request(conn, "/mcp", server_name=server_name, transport="stdio")
 
@@ -427,7 +460,7 @@ def _forward_to_backend_url(url, env, server):
         extra_headers[header_name] = env[auth_key]
 
     conn_cls = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
-    conn = conn_cls(host, port, timeout=_PROXY_REQUEST_TIMEOUT)
+    conn = conn_cls(host, port, timeout=_proxy_request_timeout(server))
     return _relay_request(
         conn, path, extra_headers=extra_headers, server_name=server.name, transport=server.transport
     )
@@ -827,11 +860,14 @@ def _serve_user_proxy_mcp(user, server_id, require_selection=True):
                     public = public[:_MAX_CLIENT_ERROR_CHARS] + "… (truncated; see the server log)"
                 return _jsonrpc_error_response(request_id, public)
 
+            forward_kwargs = {"server_name": server.name}
+            if server.request_timeout is not None:
+                forward_kwargs["timeout"] = _proxy_request_timeout(server)
             if request.method == "GET":
                 # A GET relay carries a long-lived SSE stream — holding
                 # the pair lock for its whole lifetime would block reaping
                 # for minutes, so GET relays stay unguarded.
-                response = _forward_to_user_proxy(port, server_name=server.name)
+                response = _forward_to_user_proxy(port, **forward_kwargs)
             else:
                 # Hold the pair's shared relay guard for the relay, so no
                 # stop path (idle reaper, health re-probe, server
@@ -839,7 +875,7 @@ def _serve_user_proxy_mcp(user, server_id, require_selection=True):
                 # is released before a retry's re-ensure takes the
                 # exclusive lock.
                 with user_proxy.relay_guard(user.id, server.id):
-                    response = _forward_to_user_proxy(port, server_name=server.name)
+                    response = _forward_to_user_proxy(port, **forward_kwargs)
             if response.status_code != 502:
                 return response
             if attempt == 1:
@@ -955,6 +991,7 @@ def _composition_fingerprint(user, servers):
         "user_id": user.id,
         "token_version": user.token_version or 0,
         "servers": [(server.id, server.name, server.tool_prefix) for server in servers],
+        "request_timeouts": [(server.id, _composition_request_timeout(server)) for server in servers],
         "legacy_tool_names": _legacy_tool_names_enabled(),
         "signing_keys": [hashlib.sha256(key.encode()).hexdigest() for key in _signing_keys()],
         "token_window": int(time.time() // max_age) if max_age and max_age > 0 else None,
@@ -1005,6 +1042,7 @@ def _serve_user_composition(user):
             "namespace": f"{server.tool_prefix}_",
             "label": server.tool_prefix,
             "url": _signed_proxy_relay_url(user, server),
+            "timeout": _composition_request_timeout(server),
         }
         if legacy:
             connector["legacy_namespace"] = _legacy_namespace(server)
@@ -1023,7 +1061,7 @@ def _serve_user_composition(user):
     # The aggregate waits up to its backend timeout for a slow backend (a cold
     # start) before it answers without it; give it that long, and a little
     # more, instead of cutting it off at the relay's default.
-    timeout = composition_proxy.configured_backend_timeout() + 5
+    timeout = max(_composition_request_timeout(server) for server in servers) + 5
     if request.method == "GET":
         return _forward_to_user_proxy(port, server_name="aggregate", timeout=timeout)
     with composition_proxy.relay_guard(user.id):

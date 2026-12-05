@@ -2759,6 +2759,22 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
   object-fit: contain;
 }
 
+.chat-tool-server.is-running .chat-tool-icon,
+.chat-server-item.is-running .chat-server-icon {
+  animation: chat-server-working 2.8s linear infinite;
+}
+
+@keyframes chat-server-working {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-tool-server.is-running .chat-tool-icon,
+  .chat-server-item.is-running .chat-server-icon {
+    animation: none;
+  }
+}
+
 .chat-tool > .chat-msg-time {
   color: var(--color-text-tertiary);
 }
@@ -2796,6 +2812,27 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 
 .chat-tool-result.is-error summary {
   color: var(--color-error);
+}
+
+.json-highlighted .json-key {
+  color: var(--color-primary);
+}
+.json-highlighted .json-string {
+  color: var(--color-success);
+}
+.json-highlighted .json-number {
+  color: var(--color-warning);
+}
+.json-highlighted .json-boolean {
+  color: var(--p3);
+  font-weight: var(--font-weight-semibold);
+}
+.json-highlighted .json-null {
+  color: var(--color-text-tertiary);
+  font-style: italic;
+}
+.json-highlighted .json-punctuation {
+  color: var(--color-text-secondary);
 }
 
 .chat-form {

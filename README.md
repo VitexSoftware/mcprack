@@ -1176,6 +1176,12 @@ don't fit your hardware:
   under gunicorn's own 30s worker timeout (`--timeout 30` in
   `debian/mcprack.service`).
 
+Normal MCP calls use `MCP_PROXY_REQUEST_TIMEOUT` (default `10` seconds).
+Administrators can override that deployment default for an individual server
+under **Admin → Servers → edit → Request timeout (seconds)**. The value applies
+to direct, aggregate, stdio and network-backed relays; leave it empty to inherit
+the global setting. Web chat also uses the same effective value for tool calls.
+
 The aggregate reaches each of its backends through that server's own relay
 URL on `PUBLIC_BASE_URL` (the request's own address when it is unset), so
 the mcprack host has to be able to connect to its own public address. It
@@ -1375,6 +1381,8 @@ through a filesystem MCP server instead.
   unselected servers are grey, subscribed servers with missing configuration
   are orange, and subscribed servers that cannot answer are red. The same
   small server icon is shown next to its tool calls in the conversation.
+  Valid JSON in tool arguments, tool results, and fenced `json` replies is
+  syntax-highlighted; other output remains plain text.
 - Message times are displayed in the browser. **Download Markdown** and
   **Download JSON** export the current tab's conversation without uploading
   it to mcprack. While the model is answering, a small pixel caterpillar of
@@ -1414,7 +1422,7 @@ through a filesystem MCP server instead.
 |---|---|---|
 | `CHAT_ENABLED` | `true` | `false` hides the chat for everybody |
 | `CHAT_SYSTEM_PROMPT` | built in | System prompt sent with every request |
-| `CHAT_LLM_TIMEOUT` / `CHAT_TOOL_TIMEOUT` | `100` / `90` s | Keep below gunicorn's `--timeout 120` |
+| `CHAT_LLM_TIMEOUT` / `MCP_PROXY_REQUEST_TIMEOUT` | `100` / `10` s | LLM wait; default MCP request timeout (servers may override it) |
 | `CHAT_MAX_TOOLS` | `128` | Maximum tools sent to the model; set a positive value supported by the LLM provider |
 | `CHAT_RATE_LIMIT` / `CHAT_TOOL_RATE_LIMIT` | `60` / `120 per minute` | Per-client rate limits |
 | `CHAT_RENDER_RATE_LIMIT` | `60 per minute` | Re-rendering stored replies |

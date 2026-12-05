@@ -21,7 +21,10 @@ def test_admin_server_crud_round_trip(app, client):
 
     resp = client.post(
         "/api/v1/admin/servers",
-        json={"name": "svc", "label": "Svc", "transport": "stdio", "command": "/bin/true", "enabled": True},
+        json={
+            "name": "svc", "label": "Svc", "transport": "stdio",
+            "command": "/bin/true", "enabled": True, "request_timeout": 300,
+        },
     )
     assert resp.status_code == 201
     server_id = resp.get_json()["data"]["id"]
@@ -29,10 +32,15 @@ def test_admin_server_crud_round_trip(app, client):
     resp = client.get(f"/api/v1/admin/servers/{server_id}")
     assert resp.status_code == 200
     assert resp.get_json()["data"]["name"] == "svc"
+    assert resp.get_json()["data"]["request_timeout"] == 300
 
-    resp = client.put(f"/api/v1/admin/servers/{server_id}", json={"label": "Updated Svc"})
+    resp = client.put(
+        f"/api/v1/admin/servers/{server_id}",
+        json={"label": "Updated Svc", "request_timeout": None},
+    )
     assert resp.status_code == 200
     assert resp.get_json()["data"]["label"] == "Updated Svc"
+    assert resp.get_json()["data"]["request_timeout"] is None
 
     resp = client.get(f"/api/v1/admin/servers/{server_id}")
     assert resp.get_json()["data"]["label"] == "Updated Svc"
@@ -43,6 +51,20 @@ def test_admin_server_crud_round_trip(app, client):
     resp = client.get(f"/api/v1/admin/servers/{server_id}")
     assert resp.status_code == 404
     assert resp.get_json()["error"]["code"] == "not_found"
+
+
+def test_admin_server_rejects_invalid_request_timeout(app, client):
+    _create_user(app, "admin", is_admin=True)
+    _login(client, "admin")
+
+    payload = {
+        "name": "svc", "transport": "stdio", "command": "/bin/true",
+        "enabled": True, "request_timeout": 0,
+    }
+    response = client.post("/api/v1/admin/servers", json=payload)
+
+    assert response.status_code == 400
+    assert "timeout" in response.get_json()["error"]["message"].lower()
 
 
 def test_admin_server_create_requires_transport(app, client):

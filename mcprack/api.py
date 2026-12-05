@@ -219,6 +219,7 @@ def _server_summary(server):
         "label": server.label,
         "description": server.description,
         "transport": server.transport,
+        "request_timeout": server.request_timeout,
         "category": server.category,
         "enabled": server.enabled,
         "allow_user_override": server.allow_user_override,
@@ -492,6 +493,7 @@ def _server_update_data(server, data):
         "url": data.get("url", server.url),
         "auth_header_name": data.get("auth_header_name", server.auth_header_name),
         "auth_env_key": data.get("auth_env_key", server.auth_env_key),
+        "request_timeout": data.get("request_timeout", server.request_timeout),
     }
 
 
@@ -759,6 +761,8 @@ def admin_servers():
             admin._apply_server_fields(server, data)
         except KeyError as exc:
             return api_error(400, "invalid_request", f"missing required field: {exc}")
+        except ValueError as exc:
+            return api_error(400, "invalid_request", str(exc))
 
         db.session.add(server)
         db.session.commit()
@@ -812,6 +816,10 @@ def admin_server_update(server_id):
     data = request.get_json(silent=True) or {}
 
     update = _server_update_data(server, data)
+    try:
+        update["request_timeout"] = admin.parse_request_timeout(update["request_timeout"])
+    except ValueError as exc:
+        return api_error(400, "invalid_request", str(exc))
     errors, warnings = admin.validate_server_endpoint(
         update["transport"], update.get("command"), update.get("url")
     )
@@ -833,7 +841,10 @@ def admin_server_update(server_id):
 
     before = server_changes.snapshot(server)
     server.tool_prefix = new_prefix
-    admin._apply_server_fields(server, update)
+    try:
+        admin._apply_server_fields(server, update)
+    except ValueError as exc:
+        return api_error(400, "invalid_request", str(exc))
     secrets_error = None
     if "env" in data or "secrets" in data:
         secrets_error = admin._apply_server_secrets(

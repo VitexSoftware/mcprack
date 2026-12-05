@@ -333,10 +333,18 @@ def _user_tools(user, servers, refresh=False):
     if missing:
         # URLs need the app/request context, so they are built here; the
         # threads only do HTTP.
-        timeout = min(60.0, float(current_app.config.get("CHAT_TOOL_TIMEOUT", 90)))
-        jobs = {server.id: catalog._chat_relay_url(user, server.id) for server in missing}
+        jobs = {
+            server.id: (
+                catalog._chat_relay_url(user, server.id),
+                min(60.0, catalog._proxy_request_timeout(server)),
+            )
+            for server in missing
+        }
         with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as pool:
-            futures = {sid: pool.submit(_list_tools, url, timeout, limit) for sid, url in jobs.items()}
+            futures = {
+                sid: pool.submit(_list_tools, url, timeout, limit)
+                for sid, (url, timeout) in jobs.items()
+            }
         for server in missing:
             try:
                 tools, incomplete = futures[server.id].result()
@@ -937,7 +945,7 @@ def tool():
             catalog._chat_relay_url(current_user, server.id),
             "tools/call",
             {"name": entry["name"], "arguments": arguments},
-            timeout=float(current_app.config.get("CHAT_TOOL_TIMEOUT", 90)),
+            timeout=catalog._proxy_request_timeout(server),
             allow_insecure=True,
         )
         is_error = result.get("isError") is True

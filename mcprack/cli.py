@@ -673,6 +673,7 @@ def server_show(name):
     click.echo(f"name:        {s.name}")
     click.echo(f"label:       {s.label}")
     click.echo(f"transport:   {s.transport}")
+    click.echo(f"request timeout: {s.request_timeout:g}s" if s.request_timeout is not None else "request timeout: deployment default")
     click.echo(f"enabled:     {s.enabled}")
     click.echo(f"category:    {s.category or '-'}")
     if s.transport == "stdio":
@@ -694,6 +695,7 @@ def server_show(name):
 @click.option("--command", help="Stdio command (stdio transport).")
 @click.option("--arg", "args_values", multiple=True, help="Stdio arg (repeatable).")
 @click.option("--url", help="URL (http/sse transport).")
+@click.option("--request-timeout", type=float, help="Per-server MCP request timeout in seconds.")
 @click.option("--category", help="Catalog category.")
 @click.option("--enabled/--disabled", default=True, help="Initial enabled state.")
 @click.option(
@@ -703,7 +705,10 @@ def server_show(name):
     metavar="KEY=VALUE",
     help="Set a non-secret env var in server config (repeatable).",
 )
-def server_create(name, label, transport, command, args_values, url, category, enabled, set_env_pairs):
+def server_create(
+    name, label, transport, command, args_values, url, request_timeout,
+    category, enabled, set_env_pairs,
+):
     """Create an MCP server, or update it in place if it already exists (idempotent)."""
     s = McpServer.query.filter_by(name=name).first()
     created = s is None
@@ -717,6 +722,11 @@ def server_create(name, label, transport, command, args_values, url, category, e
     s.enabled = enabled
     if category is not None:
         s.category = category
+    if request_timeout is not None:
+        try:
+            s.request_timeout = admin.parse_request_timeout(request_timeout)
+        except ValueError as exc:
+            raise click.ClickException(str(exc)) from exc
     if transport == "stdio":
         if command is not None:
             s.command = command
@@ -754,6 +764,8 @@ def server_create(name, label, transport, command, args_values, url, category, e
 @click.option("--arg", "args_values", multiple=True, help="Set stdio args list (repeatable).")
 @click.option("--clear-args", is_flag=True, help="Clear stdio args list.")
 @click.option("--url", help="Set URL (http/sse transports only).")
+@click.option("--request-timeout", type=float, help="Set MCP request timeout in seconds.")
+@click.option("--clear-request-timeout", is_flag=True, help="Inherit the deployment request timeout.")
 @click.option("--auth-header-name", help="Set auth header name (http/sse transports only).")
 @click.option("--auth-env-key", help="Set env var name used for auth header value.")
 @click.option("--vault-item-name", help="Set Vaultwarden item name used for secret storage.")
@@ -812,6 +824,8 @@ def server_edit(
     args_values,
     clear_args,
     url,
+    request_timeout,
+    clear_request_timeout,
     auth_header_name,
     auth_env_key,
     vault_item_name,
@@ -831,6 +845,8 @@ def server_edit(
         raise click.ClickException("Use either --category or --clear-category, not both.")
     if clear_args and args_values:
         raise click.ClickException("Use either --arg or --clear-args, not both.")
+    if request_timeout is not None and clear_request_timeout:
+        raise click.ClickException("Use either --request-timeout or --clear-request-timeout, not both.")
 
     if s.transport != "stdio" and (command is not None or args_values or clear_args):
         raise click.ClickException(
@@ -842,6 +858,18 @@ def server_edit(
         )
 
     changed = []
+
+    if request_timeout is not None:
+        try:
+            parsed_timeout = admin.parse_request_timeout(request_timeout)
+        except ValueError as exc:
+            raise click.ClickException(str(exc)) from exc
+        if parsed_timeout != s.request_timeout:
+            s.request_timeout = parsed_timeout
+            changed.append("request timeout")
+    if clear_request_timeout and s.request_timeout is not None:
+        s.request_timeout = None
+        changed.append("request timeout")
 
     if label is not None and label != s.label:
         s.label = label

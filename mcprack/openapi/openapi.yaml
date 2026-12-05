@@ -1562,6 +1562,12 @@ components:
         transport:
           type: string
           enum: [stdio, http, sse]
+        request_timeout:
+          type: number
+          nullable: true
+          minimum: 0.1
+          maximum: 86400
+          description: Per-server MCP request timeout in seconds; null inherits the deployment default.
         category:
           type: string
           nullable: true

@@ -167,6 +167,17 @@
           <small class="form-hint">Backend HTTP/SSE endpoint URL. Ignored when a command is also set.</small>
         </div>
 
+        <div class="form-group">
+          <label for="request_timeout">
+            <span class="label-text">Request timeout (seconds)</span>
+          </label>
+          <input type="number" id="request_timeout" name="request_timeout"
+                 value="{{ fv.request_timeout if fv else (server.request_timeout if server and server.request_timeout is not none else '') }}"
+                 class="form-control" min="0.1" max="86400" step="0.1"
+                 placeholder="Use deployment default">
+          <small class="form-hint">Maximum time to wait for an MCP request from this server. Leave empty to inherit the deployment default.</small>
+        </div>
+
         <div class="form-row">
           <div class="form-group">
             <label for="auth_header_name">

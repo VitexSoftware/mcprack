@@ -286,6 +286,30 @@ def test_tool_runs_through_the_relay_with_the_real_name_and_is_audited(app, clie
         assert entry.user_id == erin["user"] and "host.delete!" in entry.error_message
 
 
+def test_tool_call_uses_server_request_timeout(app, client, erin, monkeypatch):
+    with app.app_context():
+        server = McpServer.query.filter_by(name="zabbix").one()
+        server.request_timeout = 300
+        db.session.commit()
+
+    seen = []
+    original = probe.rpc
+
+    def recording_rpc(url, method, params=None, **kwargs):
+        seen.append((method, kwargs.get("timeout")))
+        return original(url, method, params, **kwargs)
+
+    monkeypatch.setattr(probe, "rpc", recording_rpc)
+    _login(client)
+    response = client.post(
+        "/chat/api/tool",
+        json={"name": "zabbix_host_get", "arguments": {}},
+    )
+
+    assert response.status_code == 200
+    assert ("tools/call", 300.0) in seen
+
+
 def test_a_tool_the_user_does_not_have_is_refused(client, erin):
     _login(client)
     resp = client.post("/chat/api/tool", json={"name": "rm_rf", "arguments": {}})

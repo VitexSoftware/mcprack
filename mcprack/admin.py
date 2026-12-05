@@ -2,6 +2,7 @@ from flask import Blueprint, current_app, flash, jsonify, redirect, render_templ
 from flask_babel import gettext as _
 from datetime import datetime, timezone
 import logging
+import math
 import shlex
 import ssl
 import time
@@ -286,6 +287,11 @@ def _flash_endpoint_validation(form):
         flash(message, "error")
     for message in warnings:
         flash(message, "warning")
+    try:
+        parse_request_timeout(form.get("request_timeout"))
+    except ValueError as exc:
+        flash(str(exc), "error")
+        errors.append(str(exc))
     return bool(errors)
 
 
@@ -389,6 +395,7 @@ def server_edit(server_id):
                 "admin/server_form.html",
                 server=server,
                 env_rows=_env_rows_from_form(request.form),
+                form_values=request.form,
                 icon_url=None,
                 active_step=3,
                 demo_mode=current_app.config.get("DEMO_MODE", False),
@@ -550,6 +557,21 @@ def _nullable_text(value):
     return value
 
 
+def parse_request_timeout(value):
+    """Normalize an optional per-server MCP request timeout in seconds."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, bool):
+        raise ValueError("Request timeout must be a number of seconds.")
+    try:
+        timeout = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Request timeout must be a number of seconds.") from exc
+    if not math.isfinite(timeout) or timeout <= 0 or timeout > 86400:
+        raise ValueError("Request timeout must be greater than 0 and no more than 86400 seconds.")
+    return timeout
+
+
 def validate_server_endpoint(transport, command, url):
     """Validate command/url consistency for a catalog server.
 
@@ -618,6 +640,8 @@ def _apply_server_fields(server, data):
     server.url = _nullable_text(data.get("url", ""))
     server.auth_header_name = _nullable_text(data.get("auth_header_name", ""))
     server.auth_env_key = _nullable_text(data.get("auth_env_key", ""))
+    if "request_timeout" in data:
+        server.request_timeout = parse_request_timeout(data.get("request_timeout"))
 
 
 def _apply_server_secrets(server, non_secret, secret, required_keys=None):
@@ -670,6 +694,7 @@ def _apply_server_form(server, form):
             "url": form.get("url", ""),
             "auth_header_name": form.get("auth_header_name", ""),
             "auth_env_key": form.get("auth_env_key", ""),
+            "request_timeout": form.get("request_timeout", ""),
         },
     )
 

@@ -701,6 +701,26 @@ def test_forward_to_backend_url_connects_to_remote_host(app):
     assert mock_conn.request.call_args[0][1] == "/mcp"
 
 
+def test_forward_to_backend_url_uses_server_request_timeout(app):
+    from mcprack import catalog
+    from mcprack.models import McpServer
+
+    server = McpServer(
+        name="slow-remote", label="Slow remote", transport="http",
+        url="http://10.11.25.175:3108/mcp", enabled=True,
+        request_timeout=300,
+    )
+    with app.test_request_context("/", method="POST", data=b"{}"), \
+         patch("mcprack.catalog.http.client.HTTPConnection") as mock_conn_cls:
+        response = mock_conn_cls.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b"ok"
+        response.getheaders.return_value = []
+        catalog._forward_to_backend_url(server.url, {}, server)
+
+    mock_conn_cls.assert_called_once_with("10.11.25.175", 3108, timeout=300.0)
+
+
 def test_user_proxy_route_requires_valid_token_and_selection(app, client):
     user_id = _login(client)
     with app.app_context():
