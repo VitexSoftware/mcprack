@@ -124,7 +124,7 @@ class Config:
     INSTALL_ALLOW_SOURCE_BUILDS = os.environ.get("INSTALL_ALLOW_SOURCE_BUILDS", "false").lower() in ("true", "1", "yes")
 
     # --- Request body size cap ---
-    MAX_CONTENT_LENGTH = int(os.environ.get("MAX_CONTENT_LENGTH", str(2 * 1024 * 1024)))
+    MAX_CONTENT_LENGTH = int(os.environ.get("MAX_CONTENT_LENGTH", str(20 * 1024 * 1024)))
 
     # --- Per-user MCP server access control ---
     # Which variable names a user may add to an MCP server beyond those the
@@ -185,6 +185,13 @@ class Config:
     CHAT_LLM_TIMEOUT = float(os.environ.get("CHAT_LLM_TIMEOUT", "100"))  # below gunicorn's --timeout 120
     CHAT_TOOL_TIMEOUT = float(os.environ.get("CHAT_TOOL_TIMEOUT", "90"))
     MCP_PROXY_REQUEST_TIMEOUT = float(os.environ.get("MCP_PROXY_REQUEST_TIMEOUT", "10"))
+    CHAT_ARTIFACT_DIR = os.environ.get("CHAT_ARTIFACT_DIR", "")
+    CHAT_ARTIFACT_MAX_BYTES = int(os.environ.get("CHAT_ARTIFACT_MAX_BYTES", str(16 * 1024 * 1024)))
+    CHAT_ARTIFACT_TTL_SECONDS = int(os.environ.get("CHAT_ARTIFACT_TTL_SECONDS", str(24 * 60 * 60)))
+    CHAT_ARTIFACT_BACKEND_TOKEN_TTL = int(os.environ.get("CHAT_ARTIFACT_BACKEND_TOKEN_TTL", "300"))
+    CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES = int(
+        os.environ.get("CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES", str(256 * 1024 * 1024))
+    )
     CHAT_RATE_LIMIT = os.environ.get("CHAT_RATE_LIMIT", "60 per minute")
     CHAT_TOOL_RATE_LIMIT = os.environ.get("CHAT_TOOL_RATE_LIMIT", "120 per minute")
     # Lifetime of the chat-only relay tokens (catalog._make_chat_token). They

@@ -17,6 +17,7 @@ from sqlalchemy import func
 from . import accounts
 from . import audit
 from . import catalog
+from . import chat_artifacts
 from . import command_policy
 from . import demo
 from . import detection
@@ -37,6 +38,7 @@ from flask_login import current_user
 from .models import (
     AuditLogEntry,
     ConfigTemplate,
+    ChatHistory,
     ConfigTemplateServer,
     McpServer,
     User,
@@ -555,6 +557,32 @@ def _nullable_text(value):
     if not value or value.lower() == "none":
         return None
     return value
+
+
+def parse_artifact_quota_mb(value):
+    if value in (None, ""):
+        return None
+    if isinstance(value, bool):
+        raise ValueError("Chat artifact quota must be a whole number of MB.")
+    try:
+        quota = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Chat artifact quota must be a whole number of MB.") from exc
+    if quota < 0 or quota > 1_048_576:
+        raise ValueError("Chat artifact quota must be between 0 and 1048576 MB.")
+    return quota
+
+
+def parse_history_retention_days(value):
+    if isinstance(value, bool):
+        raise ValueError("Chat history retention must be a whole number of days.")
+    try:
+        days = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Chat history retention must be a whole number of days.") from exc
+    if days < 0 or days > 3650:
+        raise ValueError("Chat history retention must be between 0 and 3650 days.")
+    return days
 
 
 def parse_request_timeout(value):
@@ -1511,12 +1539,18 @@ def user_new():
         if problem:
             flash(problem, "error")
             return render_template("admin/user_form.html", user=None), 400
+        try:
+            artifact_quota_mb = parse_artifact_quota_mb(request.form.get("chat_artifact_quota_mb"))
+        except ValueError as exc:
+            flash(str(exc), "error")
+            return render_template("admin/user_form.html", user=None), 400
         user = User(
             username=username,
             email=request.form.get("email", ""),
             auth_type="local",
             is_admin=request.form.get("is_admin") == "on",
             chat_allowed=request.form.get("chat_allowed") == "on",
+            chat_artifact_quota_mb=artifact_quota_mb,
         )
         user.set_password(password)
         db.session.add(user)
@@ -1606,6 +1640,13 @@ def user_edit(user_id):
         user.is_admin = request.form.get("is_admin") == "on"
         user.is_active_flag = request.form.get("is_active") == "on"
         user.chat_allowed = request.form.get("chat_allowed") == "on"
+        try:
+            user.chat_artifact_quota_mb = parse_artifact_quota_mb(
+                request.form.get("chat_artifact_quota_mb")
+            )
+        except ValueError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("admin.user_edit", user_id=user_id))
         if not user.is_active_flag:
             # a disabled account must not keep running MCP servers
             accounts.stop_processes(user)
@@ -1647,6 +1688,9 @@ def user_edit(user_id):
         row.server_id for row in UserServerOverride.query.filter_by(user_id=user.id).all()
     }
     templates = ConfigTemplate.query.order_by(ConfigTemplate.name).all()
+    saved_chats = ChatHistory.query.filter_by(user_id=user.id).order_by(
+        ChatHistory.updated_at.desc()
+    ).all()
 
     return render_template(
         "admin/user_form.html",
@@ -1657,7 +1701,31 @@ def user_edit(user_id):
         override_ids=override_ids,
         templates=templates,
         clients=list(catalog.RENDERERS.keys()),
+        saved_chats=saved_chats,
     )
+
+
+@bp.route("/users/<int:user_id>/chats/<chat_id>/delete", methods=["POST"])
+@admin_required
+def user_delete_chat(user_id, chat_id):
+    user = db.get_or_404(User, user_id)
+    try:
+        chat_id = chat_artifacts.validate_chat_id(chat_id)
+    except chat_artifacts.ChatArtifactError as exc:
+        return jsonify(error={"code": "invalid_chat_id", "message": str(exc)}), 400
+    history = ChatHistory.query.filter_by(user_id=user.id, chat_id=chat_id).one_or_none()
+    if history is None:
+        return jsonify(error={"code": "not_found", "message": "saved chat not found"}), 404
+    chat_artifacts.remove_chat(user.id, chat_id)
+    db.session.delete(history)
+    db.session.commit()
+    audit.log_audit_event(
+        "admin_change",
+        "success",
+        user=current_user,
+        error_message=f"saved chat '{chat_id}' of user '{user.username}' deleted",
+    )
+    return jsonify(deleted=True)
 
 
 @bp.route("/users/<int:user_id>/revoke-tokens", methods=["POST"])

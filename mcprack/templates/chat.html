@@ -15,6 +15,7 @@
       <label class="text-sm"><input type="checkbox" id="chat-auto-readonly"> {{ _('Auto-approve read-only tools') }}</label>
       <button type="button" id="chat-download-md" class="btn btn-secondary">{{ _('Download Markdown') }}</button>
       <button type="button" id="chat-download-json" class="btn btn-secondary">{{ _('Download JSON') }}</button>
+      <button type="button" id="chat-save" class="btn btn-secondary">{{ _('Save chat') }}</button>
       <button type="button" id="chat-new" class="btn btn-secondary">{{ _('New chat') }}</button>
     </div>
     {% endif %}
@@ -40,6 +41,21 @@
     <button type="button" id="chat-approvals-revoke-all" class="btn btn-secondary" hidden>{{ _('Revoke all') }}</button>
   </details>
 
+  <details id="chat-history" class="chat-history">
+    <summary>{{ _('Saved chats') }}</summary>
+    <div class="chat-history-settings">
+      <label for="chat-history-retention">{{ _('Keep saved chats for') }}</label>
+      <select id="chat-history-retention" class="form-control">
+        <option value="0">{{ _('Until I delete them') }}</option>
+        <option value="30">{{ _('30 days') }}</option>
+        <option value="90">{{ _('90 days') }}</option>
+        <option value="180">{{ _('180 days') }}</option>
+        <option value="365">{{ _('1 year') }}</option>
+      </select>
+    </div>
+    <ul id="chat-history-list" class="chat-history-list"></ul>
+  </details>
+
   <div id="chat"
        data-approvals-url="{{ url_for('chat.approvals') }}"
        data-revoke-url="{{ url_for('chat.revoke_approvals') }}"
@@ -50,6 +66,10 @@
        data-complete-url="{{ url_for('chat.complete') }}"
        data-context-url="{{ url_for('chat.context') }}"
        data-tool-url="{{ url_for('chat.tool') }}"
+       data-artifacts-url="{{ url_for('chat.artifact_list') }}"
+       data-artifact-upload-url="{{ url_for('chat.artifact_upload') }}"
+       data-history-url="{{ url_for('chat.history_list') }}"
+       data-history-settings-url="{{ url_for('chat.history_settings') }}"
        data-tools-url="{{ url_for('chat.tools') }}"
        data-render-url="{{ url_for('chat.render_markdown') }}"
        data-csrf="{{ csrf_token() }}"
@@ -59,6 +79,14 @@
        data-t-deny="{{ _('Deny') }}"
        data-t-denied="{{ _('Denied by the user.') }}"
        data-t-running="{{ _('Running…') }}"
+       data-t-attach="{{ _('Attach files') }}"
+       data-t-attachments="{{ _('Chat files') }}"
+       data-t-remove="{{ _('Remove') }}"
+       data-t-download="{{ _('Download') }}"
+       data-t-save="{{ _('Save') }}"
+       data-t-saved="{{ _('Saved chat') }}"
+       data-t-open="{{ _('Open') }}"
+       data-t-delete="{{ _('Delete') }}"
        data-t-thinking="{{ _('Thinking…') }}"
        data-t-readonly="{{ _('read-only') }}"
        data-t-tool="{{ _('Tool call') }}"
@@ -74,6 +102,8 @@
        data-t-context-unavailable="{{ _('Context estimate unavailable') }}"
        data-t-context-trim="{{ _('Older messages or tool results may be shortened; if the request still does not fit, it will fail.') }}"
        data-t-context-incomplete="{{ _('Some tools could not be included in this estimate.') }}"
+       data-t-storage-value="{{ _('Storage: {used} / {limit} ({percent})') }}"
+       data-t-storage-unavailable="{{ _('Storage: quota unavailable') }}"
        data-servers-url="{{ url_for('chat.servers') }}"
        data-t-empty="{{ _('Ask anything. The assistant can use the MCP servers you selected; you approve every tool call.') }}"
        data-t-limit="{{ _('Stopped after too many tool rounds - ask again to continue.') }}">
@@ -97,19 +127,42 @@
     <nav id="chat-server-strip" class="chat-server-strip" aria-label="{{ _('MCP servers in this chat') }}">
       <span class="chat-server-strip-label">{{ _('MCP') }}</span>
     </nav>
+    <div class="chat-artifacts">
+      <div class="chat-artifacts-head">
+        <strong>{{ _('Chat files') }}</strong>
+        <label class="btn btn-secondary btn-sm">
+          {{ _('Attach files') }}
+          <input type="file" id="chat-artifact-upload" class="hidden" multiple>
+        </label>
+      </div>
+      <ul id="chat-artifact-list" class="chat-artifact-list"></ul>
+    </div>
     <form id="chat-form" class="chat-form">
       <textarea id="chat-input" rows="3" placeholder="{{ _('Message… (Enter to send, Shift+Enter for a new line)') }}" aria-label="{{ _('Message') }}"></textarea>
       <div class="chat-form-actions">
-        <div class="chat-context" role="status" aria-live="polite">
-          <div>
-            <span id="chat-context-label">{{ _('Estimating context…') }}</span>
-            <span id="chat-context-note"></span>
+        <div class="chat-meters-row">
+          <div class="chat-context" role="status" aria-live="polite">
+            <div>
+              <span id="chat-context-label">{{ _('Estimating context…') }}</span>
+              <span id="chat-context-note"></span>
+            </div>
+            <div id="chat-context-meter" class="chat-context-meter" role="progressbar"
+                 aria-labelledby="chat-context-label" aria-valuemin="0" aria-valuemax="100">
+              {% for index in range(20) %}
+              <span class="chat-context-segment {% if index < 14 %}is-green{% elif index < 18 %}is-yellow{% else %}is-red{% endif %}"></span>
+              {% endfor %}
+            </div>
           </div>
-          <div id="chat-context-meter" class="chat-context-meter" role="progressbar"
-               aria-labelledby="chat-context-label" aria-valuemin="0" aria-valuemax="100">
-            {% for index in range(20) %}
-            <span class="chat-context-segment {% if index < 14 %}is-green{% elif index < 18 %}is-yellow{% else %}is-red{% endif %}"></span>
-            {% endfor %}
+          <div class="chat-context chat-quota" role="status" aria-live="polite">
+            <div>
+              <span id="chat-quota-label">{{ _('Storage: checking…') }}</span>
+            </div>
+            <div id="chat-quota-meter" class="chat-context-meter" role="progressbar"
+                 aria-labelledby="chat-quota-label" aria-valuemin="0" aria-valuemax="100">
+              {% for index in range(20) %}
+              <span class="chat-context-segment {% if index < 14 %}is-green{% elif index < 18 %}is-yellow{% else %}is-red{% endif %}"></span>
+              {% endfor %}
+            </div>
           </div>
         </div>
         <button type="submit" id="chat-send" class="btn btn-primary">{{ _('Send') }}</button>

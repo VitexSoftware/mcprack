@@ -14,6 +14,7 @@
   var send = document.getElementById('chat-send');
   var autoRo = document.getElementById('chat-auto-readonly');
   var STORE = 'mcprack-chat-v1';
+  var CHAT_KEY = STORE + '-chat-id';
   var MAX_ROUNDS = 15;
   var messages = [];
   var toolMeta = {};
@@ -23,6 +24,19 @@
   var contextNote = document.getElementById('chat-context-note');
   var contextTimer;
   var contextVersion = 0;
+  var artifacts = [];
+  var usageBytes = 0;
+  var quotaBytes = 0;
+  var savedChats = {};
+  var chatId = load(CHAT_KEY);
+  if (!chatId) {
+    chatId = window.crypto && crypto.randomUUID ? crypto.randomUUID() :
+      'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+        var r = Math.random() * 16 | 0;
+        return (c === 'x' ? r : (r & 3 | 8)).toString(16);
+      });
+    save(CHAT_KEY, chatId);
+  }
 
   if (window.ResizeObserver) {
     new ResizeObserver(function () {
@@ -124,6 +138,227 @@
     });
   }
 
+  function removeArtifact(item) {
+    return fetch(d.artifactsUrl + '/' + encodeURIComponent(chatId) + '/' +
+      encodeURIComponent(item.id), {
+      method: 'DELETE',
+      headers: { 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
+      credentials: 'same-origin'
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      artifacts = artifacts.filter(function (candidate) { return candidate.id !== item.id; });
+      usageBytes = Math.max(0, usageBytes - (item.size || 0));
+      renderArtifactList();
+      updateQuotaMeter();
+    });
+  }
+
+  function addArtifact(item) {
+    if (!artifacts.some(function (candidate) { return candidate.id === item.id; })) {
+      artifacts.push(item);
+      usageBytes += item.size || 0;
+      renderArtifactList();
+      updateQuotaMeter();
+      scheduleContext();
+    }
+  }
+
+  function renderArtifactList() {
+    var list = document.getElementById('chat-artifact-list');
+    if (!list) return;
+    list.textContent = '';
+    if (!artifacts.length) {
+      list.hidden = true;
+      return;
+    }
+    list.hidden = false;
+    artifacts.forEach(function (item) {
+      var row = el('li', 'chat-artifact-item');
+      var link = el('a', null, item.name || item.id);
+      link.href = item.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      row.appendChild(link);
+      row.appendChild(el('span', 'text-sm text-muted', item.id));
+      var remove = el('button', 'btn btn-secondary btn-sm', d.tRemove);
+      remove.type = 'button';
+      remove.addEventListener('click', function () {
+        remove.disabled = true;
+        removeArtifact(item).catch(function (err) { remove.disabled = false; bubble('error', err.message); });
+      });
+      row.appendChild(remove);
+      list.appendChild(row);
+    });
+  }
+
+  function loadArtifacts() {
+    return fetch(d.artifactsUrl + '?chat_id=' + encodeURIComponent(chatId), {
+      headers: { 'Accept': 'application/json' }, credentials: 'same-origin'
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (data) {
+      artifacts = data.artifacts || [];
+      usageBytes = data.usage_bytes || 0;
+      quotaBytes = data.quota_bytes || 0;
+      renderArtifactList();
+      updateQuotaMeter();
+      scheduleContext();
+    });
+  }
+
+  function saveHistory() {
+    var title = '';
+    messages.some(function (message) {
+      if (message.role !== 'user') return false;
+      title = message.content.trim().slice(0, 80);
+      return true;
+    });
+    return post(d.historyUrl + '/' + encodeURIComponent(chatId), {
+      title: title, messages: messages
+    }).then(function () {
+      savedChats[chatId] = true;
+      save(CHAT_KEY, chatId);
+      return loadHistory();
+    });
+  }
+
+  function readableBytes(value) {
+    var units = ['B', 'KiB', 'MiB', 'GiB'];
+    var amount = Math.max(0, value || 0);
+    var unit = 0;
+    while (amount >= 1024 && unit < units.length - 1) {
+      amount /= 1024;
+      unit++;
+    }
+    return amount.toFixed(unit ? 1 : 0) + ' ' + units[unit];
+  }
+
+  function updateQuotaMeter() {
+    var label = document.getElementById('chat-quota-label');
+    var meter = document.getElementById('chat-quota-meter');
+    if (!label || !meter) return;
+    var segments = meter.querySelectorAll('.chat-context-segment');
+    if (!quotaBytes) {
+      label.textContent = d.tStorageUnavailable;
+      Array.prototype.forEach.call(segments, function (segment) {
+        segment.classList.remove('is-lit');
+      });
+      meter.removeAttribute('aria-valuenow');
+      return;
+    }
+    var percent = Math.min(100, usageBytes / quotaBytes * 100);
+    label.textContent = d.tStorageValue.replace('{used}', readableBytes(usageBytes))
+      .replace('{limit}', readableBytes(quotaBytes)).replace('{percent}', Math.round(percent) + '%');
+    meter.setAttribute('aria-valuenow', String(Math.round(percent)));
+    var lit = Math.ceil(percent / 100 * segments.length);
+    Array.prototype.forEach.call(segments, function (segment, index) {
+      segment.classList.toggle('is-lit', index < lit);
+    });
+  }
+
+  function openHistory(chatIdToOpen) {
+    return fetch(d.historyUrl + '/' + encodeURIComponent(chatIdToOpen), {
+      headers: { 'Accept': 'application/json' }, credentials: 'same-origin'
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (data) {
+      chatId = chatIdToOpen;
+      savedChats[chatId] = true;
+      artifacts = data.artifacts || [];
+      var byId = {};
+      artifacts.forEach(function (item) { byId[item.id] = item; });
+      messages = (data.messages || []).map(function (message) {
+        if (message.artifacts) {
+          message.artifacts = message.artifacts.map(function (item) {
+            return byId[item.id];
+          }).filter(Boolean);
+        }
+        return message;
+      });
+      save(CHAT_KEY, chatId);
+      persist();
+      render();
+      renderArtifactList();
+      input.focus();
+    });
+  }
+
+  function loadHistory() {
+    if (!d.historyUrl) return Promise.resolve();
+    return fetch(d.historyUrl, {
+      headers: { 'Accept': 'application/json' }, credentials: 'same-origin'
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (data) {
+      var retention = document.getElementById('chat-history-retention');
+      if (retention) retention.value = String(data.retention_days);
+      var list = document.getElementById('chat-history-list');
+      if (!list) return;
+      list.textContent = '';
+      (data.chats || []).forEach(function (item) {
+        savedChats[item.chat_id] = true;
+        var row = el('li', 'chat-history-item');
+        row.appendChild(el('strong', null, item.title));
+        row.appendChild(el('span', 'text-sm text-muted',
+          new Date(item.updated_at).toLocaleString() + ' · ' + item.message_count));
+        var open = el('button', 'btn btn-secondary btn-sm', d.tOpen);
+        open.type = 'button';
+        open.addEventListener('click', function () {
+          openHistory(item.chat_id).catch(function (err) { bubble('error', err.message); });
+        });
+        var remove = el('button', 'btn btn-secondary btn-sm', d.tDelete);
+        remove.type = 'button';
+        remove.addEventListener('click', function () {
+          fetch(d.historyUrl + '/' + encodeURIComponent(item.chat_id), {
+            method: 'DELETE',
+            headers: { 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
+            credentials: 'same-origin'
+          }).then(loadHistory).catch(function (err) { bubble('error', err.message); });
+        });
+        row.appendChild(open);
+        row.appendChild(remove);
+        list.appendChild(row);
+      });
+    });
+  }
+
+  var artifactUpload = document.getElementById('chat-artifact-upload');
+  if (artifactUpload) {
+    artifactUpload.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(artifactUpload.files || []);
+      if (!files.length) return;
+      artifactUpload.disabled = true;
+      files.reduce(function (pending, file) {
+        return pending.then(function () {
+          var form = new FormData();
+          form.append('chat_id', chatId);
+          form.append('file', file);
+          return fetch(d.artifactUploadUrl, {
+            method: 'POST',
+            headers: { 'X-CSRFToken': d.csrf, 'Accept': 'application/json' },
+            credentials: 'same-origin',
+            body: form
+          }).then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (data) {
+              if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+              addArtifact(data.artifact);
+            });
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        artifactUpload.value = '';
+        artifactUpload.disabled = false;
+      }).catch(function (err) {
+        artifactUpload.value = '';
+        artifactUpload.disabled = false;
+        bubble('error', err.message);
+      });
+    });
+  }
+
   function scheduleContext() {
     var version = ++contextVersion;
     clearTimeout(contextTimer);
@@ -131,7 +366,10 @@
       var pending = messages.slice();
       var draft = input.value.trim();
       if (draft) pending.push({ role: 'user', content: draft });
-      post(d.contextUrl, { messages: pending }).then(function (res) {
+      post(d.contextUrl, {
+        messages: pending, chat_id: chatId,
+        artifact_ids: artifacts.map(function (item) { return item.id; })
+      }).then(function (res) {
         if (version !== contextVersion) return;
         var used = res.used.toLocaleString();
         var container = contextMeter.parentNode;
@@ -218,12 +456,31 @@
     return card;
   }
 
-  function showResult(card, text, isError) {
+  function renderArtifact(parent, item) {
+    var wrap = el('div', 'chat-tool-artifact');
+    if (item.mime_type && item.mime_type.indexOf('image/') === 0 && item.source === 'mcp') {
+      var image = el('img', 'chat-tool-artifact-image');
+      image.src = item.url;
+      image.alt = item.name;
+      image.loading = 'lazy';
+      wrap.appendChild(image);
+    }
+    var link = el('a', 'chat-tool-artifact-link', item.name || item.id);
+    link.href = item.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.download = item.name || '';
+    wrap.appendChild(link);
+    parent.appendChild(wrap);
+  }
+
+  function showResult(card, text, isError, items) {
     var details = el('details', 'chat-tool-result' + (isError ? ' is-error' : ''));
     details.appendChild(el('summary', null, isError ? d.tError : d.tResult));
     var resultPre = el('pre', null, text);
     highlightJson(resultPre);
     details.appendChild(resultPre);
+    (items || []).forEach(function (item) { renderArtifact(details, item); });
     card.appendChild(details); scroll();
   }
 
@@ -247,10 +504,14 @@
   function runCall(call, meta) {
     var card = toolCard(call, meta, new Date().toISOString());
     return new Promise(function (resolve) {
-      function finish(text, isError) {
+      function finish(text, isError, items) {
         setToolRunning(card, false);
-        showResult(card, text, isError);
-        resolve({ role: 'tool', tool_call_id: call.id, content: text });
+        showResult(card, text, isError, items);
+        (items || []).forEach(addArtifact);
+        resolve({
+          role: 'tool', tool_call_id: call.id, content: text,
+          artifacts: items || []
+        });
       }
       function run(alwaysApprove) {
         actions.remove();
@@ -258,11 +519,13 @@
         var status = el('div', 'text-sm text-muted', d.tRunning);
         card.appendChild(status);
         post(d.toolUrl, {
-          name: call.function.name, arguments: call.function.arguments, always_approve: alwaysApprove === true
+          name: call.function.name, arguments: call.function.arguments,
+          always_approve: alwaysApprove === true, chat_id: chatId,
+          artifact_ids: artifacts.map(function (item) { return item.id; })
         })
           .then(function (res) {
             if (res.always_approved && meta) meta.always_approved = true;
-            status.remove(); finish(res.content, res.is_error);
+            status.remove(); finish(res.content, res.is_error, res.artifacts);
           })
           .catch(function (err) { status.remove(); finish('Tool call failed: ' + err.message, true); });
       }
@@ -331,7 +594,10 @@
   function turn(round) {
     if (round >= MAX_ROUNDS) { bubble('note', d.tLimit); return Promise.resolve(); }
     if (window.pixelCaterpillar) window.pixelCaterpillar.start();
-    return post(d.completeUrl, { messages: messages }).then(function (res) {
+    return post(d.completeUrl, {
+      messages: messages, chat_id: chatId,
+      artifact_ids: artifacts.map(function (item) { return item.id; })
+    }).then(function (res) {
       if (window.pixelCaterpillar) window.pixelCaterpillar.complete();
       if (res.note) bubble('note', res.note);
       var msg = res.message;
@@ -384,7 +650,7 @@
         var match = Array.prototype.filter.call(log.querySelectorAll('.chat-tool'), function (c) {
           return c.dataset.callId === m.tool_call_id;
         });
-        if (match.length) showResult(match[0], m.content, false);
+        if (match.length) showResult(match[0], m.content, false, m.artifacts);
       }
     });
     renderStored(replies);
@@ -481,21 +747,46 @@
   form.addEventListener('submit', function (ev) {
     ev.preventDefault();
     var text = input.value.trim();
-    if (!text || send.disabled) return;
+    if ((!text && !artifacts.length) || send.disabled) return;
+    if (!text) text = 'Process the attached file' + (artifacts.length > 1 ? 's' : '') + '.';
     if (!messages.length) log.textContent = '';
     input.value = '';
     var userMessage = { role: 'user', content: text, created_at: new Date().toISOString() };
     messages.push(userMessage); persist();
     bubble('user', text, userMessage.created_at);
     busy(true);
-    turn(0).then(function () { busy(false); input.focus(); });
+    turn(0).then(function () {
+      var update = savedChats[chatId] ? saveHistory() : Promise.resolve();
+      return update.then(function () { busy(false); input.focus(); });
+    }).catch(function (err) {
+      bubble('error', err.message);
+      busy(false);
+      input.focus();
+    });
   });
   input.addEventListener('keydown', function (ev) {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); form.requestSubmit(); }
   });
   input.addEventListener('input', scheduleContext);
   document.getElementById('chat-new').addEventListener('click', function () {
-    messages = []; persist(); render(); input.focus();
+    var previousChatId = chatId;
+    fetch(d.artifactsUrl + '/' + encodeURIComponent(previousChatId), {
+      method: 'DELETE',
+      headers: { 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
+      credentials: 'same-origin'
+    }).catch(function () { /* saved chats keep their files */ });
+    messages = [];
+    artifacts = [];
+    chatId = window.crypto && crypto.randomUUID ? crypto.randomUUID() :
+      'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+        var r = Math.random() * 16 | 0;
+        return (c === 'x' ? r : (r & 3 | 8)).toString(16);
+      });
+    save(CHAT_KEY, chatId);
+    persist();
+    render();
+    renderArtifactList();
+    input.focus();
   });
   document.getElementById('chat-download-md').addEventListener('click', function () {
     download(markdownExport(), 'text/markdown;charset=utf-8', 'md');
@@ -508,9 +799,22 @@
       messages: messages
     }, null, 2), 'application/json;charset=utf-8', 'json');
   });
+  document.getElementById('chat-save').addEventListener('click', function () {
+    saveHistory().catch(function (err) { bubble('error', err.message); });
+  });
+  var historyRetention = document.getElementById('chat-history-retention');
+  if (historyRetention) {
+    historyRetention.addEventListener('change', function () {
+      post(d.historySettingsUrl, { retention_days: Number(historyRetention.value) })
+        .then(loadHistory)
+        .catch(function (err) { bubble('error', err.message); });
+    });
+  }
 
   render();
   loadServerData();
+  loadArtifacts().catch(function (err) { bubble('error', err.message); });
+  loadHistory().catch(function (err) { bubble('error', err.message); });
   scheduleContext();
   input.focus();
 })();

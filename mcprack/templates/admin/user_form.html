@@ -66,7 +66,34 @@
             <label><input type="checkbox" name="chat_allowed" {{ "checked" if not user or user.chat_allowed else "" }}> {{ _('May use the chat') }}</label>
           </div>
         </div>
+        <div class="form-group">
+          <label for="chat_artifact_quota_mb">{{ _('Chat artifact quota (MB)') }}</label>
+          <input type="number" id="chat_artifact_quota_mb" name="chat_artifact_quota_mb"
+                 class="form-control" min="0" max="1048576" step="1"
+                 value="{{ user.chat_artifact_quota_mb if user and user.chat_artifact_quota_mb is not none else '' }}"
+                 placeholder="{{ _('Use deployment default') }}">
+          <small class="form-hint">{{ _('Maximum total private file storage across all of this user’s chats. Leave empty to inherit the deployment default; 0 disables artifact uploads and outputs.') }}</small>
+        </div>
       </div>
+
+      {% if user and saved_chats %}
+      <div class="form-card">
+        <h2 class="form-card-title">💬 {{ _('Saved chats') }}</h2>
+        <ul class="admin-saved-chats">
+          {% for saved in saved_chats %}
+          <li>
+            <span>
+              <strong>{{ saved.title }}</strong>
+              <small class="text-muted">{{ saved.updated_at }}</small>
+            </span>
+            <button type="button" class="btn btn-secondary btn-sm"
+                    data-delete-chat="{{ url_for('admin.user_delete_chat', user_id=user.id, chat_id=saved.chat_id) }}"
+                    data-csrf="{{ csrf_token() }}">{{ _('Delete') }}</button>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
 
       {% if user %}
       <div class="form-card">
@@ -186,4 +213,5 @@
   </div>
   {% endif %}
 </section>
+<script src="{{ url_for('static', filename='admin-user-chats.js') }}"></script>
 {% endblock %}

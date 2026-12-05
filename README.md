@@ -1390,8 +1390,10 @@ through a filesystem MCP server instead.
   only at the front and rear, so it pulls its back end up into a loop and
   then stretches its front forward. It rests stiffly like a twig and
   celebrates when the response arrives.
-- The conversation lives in the browser tab (sessionStorage); the server
-  stores persistent tool approvals and the audit entry (`tool_call`,
+- The conversation lives in the browser tab (sessionStorage) until the user
+  explicitly clicks **Save chat**. Saved chats are private per user, can be
+  reopened and continued later, and autosave after later completed turns. The
+  server separately stores persistent tool approvals and the audit entry (`tool_call`,
   `chat: <tool>`) for each executed tool, not the conversation. The system
   prompt is set by the server and the LLM key never reaches the browser.
   If a model requests an identical tool call after that call already returned
@@ -1406,6 +1408,12 @@ through a filesystem MCP server instead.
   100% the chat may trim old turns or tool results; if it still cannot fit
   the request, it fails. The segmented meter is inspired by QVUMeter and
   shows an unknown limit when `RECOMMENDED_LLM_CONTEXT_WINDOW` is not configured.
+- **Chat files and saved chats:** attachments and MCP-generated files are held
+  privately by MCprack, so an intranet-only backend never has to be reachable
+  by the browser. Tools receive an `artifact_id` resolved on the server, and
+  standard MCP `image` outputs are displayed inline. Saved chats retain their
+  files; users may delete them, and administrators can do so from the user
+  editor or REST API. The quota meter sits beside the context meter.
 - **Permission:** Admin → Users → *May use the chat* (API: `chat_allowed` on
   `/api/v1/admin/users/<id>`). Allowed by default, so the chat is ready for
   everybody as soon as a working LLM is configured; untick it to take it away
@@ -1426,6 +1434,10 @@ through a filesystem MCP server instead.
 | `CHAT_MAX_TOOLS` | `128` | Maximum tools sent to the model; set a positive value supported by the LLM provider |
 | `CHAT_RATE_LIMIT` / `CHAT_TOOL_RATE_LIMIT` | `60` / `120 per minute` | Per-client rate limits |
 | `CHAT_RENDER_RATE_LIMIT` | `60 per minute` | Re-rendering stored replies |
+| `CHAT_ARTIFACT_DIR` | auto | Private filesystem root for chat files |
+| `CHAT_ARTIFACT_MAX_BYTES` | `16777216` | Maximum size of one artifact |
+| `CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES` | `268435456` | Default total quota per user |
+| `CHAT_ARTIFACT_TTL_SECONDS` | `86400` | Expiry for files in chats that were not saved |
 
 Long conversations are cut to the LLM's context window per request (the tab
 keeps the whole history) - see *Context budget* under

@@ -27,7 +27,7 @@ from dataclasses import dataclass
 # reported - so "which version did we actually get" is visible, not assumed.
 PROTOCOL_VERSION = "2025-06-18"
 CLIENT_NAME = "mcprack-verify"
-MAX_BODY_BYTES = 8 * 1024 * 1024
+MAX_BODY_BYTES = 16 * 1024 * 1024
 _LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 
 

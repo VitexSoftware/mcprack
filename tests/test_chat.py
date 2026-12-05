@@ -3,6 +3,7 @@ The LLM and the per-server chat relays are replaced by fakes; what is checked is
 mcprack sends to them and what it lets through."""
 
 import json
+from io import BytesIO
 
 import pytest
 from flask_babel import refresh
@@ -310,6 +311,143 @@ def test_tool_call_uses_server_request_timeout(app, client, erin, monkeypatch):
     assert ("tools/call", 300.0) in seen
 
 
+def test_chat_artifacts_are_private_and_resolvable_for_tools(app, client, erin, monkeypatch):
+    _login(client)
+    chat_id = "11111111-1111-4111-8111-111111111111"
+    uploaded = client.post(
+        "/chat/api/artifacts/upload",
+        data={"chat_id": chat_id, "file": (BytesIO(b"source image"), "source.png")},
+        content_type="multipart/form-data",
+    )
+    assert uploaded.status_code == 201
+    artifact = uploaded.get_json()["artifact"]
+    assert artifact["id"] and artifact["name"] == "source.png"
+
+    seen = []
+    original = probe.rpc
+
+    def recording_rpc(url, method, params=None, **kwargs):
+        if method == "tools/call":
+            seen.append(params)
+        return original(url, method, params, **kwargs)
+
+    monkeypatch.setattr(probe, "rpc", recording_rpc)
+    response = client.post("/chat/api/tool", json={
+        "name": "zabbix_host_get",
+        "arguments": {"image_path": artifact["id"]},
+        "chat_id": chat_id,
+        "artifact_ids": [artifact["id"]],
+    })
+    assert response.status_code == 200
+    resolved = seen[-1]["arguments"]["image_path"]
+    assert resolved.endswith(artifact["id"])
+
+    download = client.get(f"/chat/api/artifacts/{chat_id}/{artifact['id']}")
+    assert download.status_code == 200 and download.data == b"source image"
+
+    with app.test_client() as other:
+        assert other.get(f"/chat/api/artifacts/{chat_id}/{artifact['id']}").status_code == 302
+
+
+def test_chat_artifact_quota_applies_across_user_chats(app, client, erin):
+    with app.app_context():
+        user = db.session.get(User, erin["user"])
+        user.chat_artifact_quota_mb = 1
+        db.session.commit()
+    _login(client)
+
+    chat_id = "33333333-3333-4333-8333-333333333333"
+    response = client.post(
+        "/chat/api/artifacts/upload",
+        data={
+            "chat_id": chat_id,
+            "file": (BytesIO(b"x" * (1024 * 1024 + 1)), "too-large.txt"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 400
+    assert "quota" in response.get_json()["error"].lower()
+
+
+def test_tool_image_content_is_stored_and_returned_as_chat_artifact(
+    app, client, erin, monkeypatch
+):
+    chat_id = "22222222-2222-4222-8222-222222222222"
+
+    def image_rpc(url, method, params=None, **kwargs):
+        if method == "tools/list":
+            return {"tools": TOOLS}
+        return {
+            "content": [
+                {"type": "text", "text": "generated"},
+                {"type": "image", "mimeType": "image/png", "data": "aGVsbG8="},
+            ]
+        }
+
+    monkeypatch.setattr(probe, "rpc", image_rpc)
+    _login(client)
+    response = client.post("/chat/api/tool", json={
+        "name": "zabbix_host_get",
+        "arguments": {},
+        "chat_id": chat_id,
+        "artifact_ids": [],
+    })
+
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["artifacts"][0]["mime_type"] == "image/png"
+    assert "artifact_id" in payload["content"]
+    artifact = payload["artifacts"][0]
+    assert client.get(artifact["url"]).data == b"hello"
+
+
+def test_saved_chat_can_be_restored_and_deleted(app, client, erin):
+    _login(client)
+    chat_id = "44444444-4444-4444-8444-444444444444"
+    saved = client.put(
+        f"/chat/api/history/{chat_id}",
+        json={
+            "title": "Horned elf image",
+            "messages": [
+                {"role": "user", "content": "create an image"},
+                {"role": "assistant", "content": "Done"},
+            ],
+        },
+    )
+    assert saved.status_code == 200
+    listed = client.get("/chat/api/history").get_json()
+    assert listed["chats"][0]["chat_id"] == chat_id
+    restored = client.get(f"/chat/api/history/{chat_id}").get_json()
+    assert restored["messages"][0]["content"] == "create an image"
+    assert client.delete(f"/chat/api/history/{chat_id}").status_code == 200
+    assert client.get("/chat/api/history").get_json()["chats"] == []
+
+
+def test_admin_can_list_and_delete_saved_chat(app, client, erin):
+    chat_id = "55555555-5555-4555-8555-555555555555"
+    with app.app_context():
+        from mcprack.models import ChatHistory
+
+        db.session.add(ChatHistory(
+            user_id=erin["user"],
+            chat_id=chat_id,
+            title="Admin-visible",
+            messages_json='[{"role":"user","content":"hello"}]',
+        ))
+        admin = User(username="boss-artifacts", auth_type="local", is_admin=True)
+        admin.set_password("boss-long-password-1")
+        db.session.add(admin)
+        db.session.commit()
+
+    client.post("/login", data={"username": "boss-artifacts", "password": "boss-long-password-1"})
+    listing = client.get(f"/api/v1/admin/users/{erin['user']}/chats")
+    assert listing.status_code == 200
+    assert listing.get_json()["data"][0]["chat_id"] == chat_id
+    assert client.delete(
+        f"/api/v1/admin/users/{erin['user']}/chats/{chat_id}"
+    ).status_code == 204
+
+
 def test_a_tool_the_user_does_not_have_is_refused(client, erin):
     _login(client)
     resp = client.post("/chat/api/tool", json={"name": "rm_rf", "arguments": {}})
@@ -613,10 +751,15 @@ def test_admin_api_switches_the_permission(app, client, erin):
         db.session.add(admin)
         db.session.commit()
     client.post("/login", data={"username": "boss", "password": "boss-long-password-1"})
-    resp = client.put(f"/api/v1/admin/users/{erin['user']}", json={"chat_allowed": False})
+    resp = client.put(
+        f"/api/v1/admin/users/{erin['user']}",
+        json={"chat_allowed": False, "chat_artifact_quota_mb": 512},
+    )
     assert resp.status_code == 200 and resp.get_json()["data"]["chat_allowed"] is False
+    assert resp.get_json()["data"]["chat_artifact_quota_mb"] == 512
     with app.app_context():
-        assert db.session.get(User, erin["user"]).chat_allowed is False
+        user = db.session.get(User, erin["user"])
+        assert user.chat_allowed is False and user.chat_artifact_quota_mb == 512
 
 
 @pytest.mark.parametrize("scopes", [["config:read"], ["proxy:access"], None])
@@ -700,7 +843,8 @@ def test_context_meter_renders_above_send_for_each_locale(client, erin, locale):
     assert response.status_code == 200
     html = response.get_data(as_text=True)
     assert html.index('id="chat-form"') < html.index('id="chat-context-meter"') < html.index('id="chat-send"')
-    assert html.count('class="chat-context-segment ') == 20
+    assert html.count('class="chat-context-segment ') == 40
+    assert 'id="chat-quota-meter"' in html
     assert 'role="progressbar"' in html
 
 

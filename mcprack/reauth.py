@@ -44,6 +44,7 @@ SENSITIVE_ENDPOINTS = frozenset(
         "admin.user_new",
         "admin.user_edit",
         "admin.user_mfa_reset",
+        "admin.user_delete_chat",
         # granting access to a denied MCP server changes a user's privileges
         "admin.access_request_resolve",
         # opens a connection to an administrator-chosen directory host with a
@@ -59,6 +60,7 @@ SENSITIVE_ENDPOINTS = frozenset(
         "api.admin_users",
         "api.admin_user_update",
         "api.admin_user_delete",
+        "api.admin_user_chat_delete",
         "api.admin_user_mfa_reset",
         "api.admin_access_request_resolve",
     }

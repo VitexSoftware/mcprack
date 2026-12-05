@@ -58,6 +58,13 @@ class User(UserMixin, db.Model):
     # May use the web chat (/chat) with the recommended LLM; an administrator
     # switches it per user, allowed by default.
     chat_allowed = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    # NULL inherits CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES; administrators may
+    # override it per account.
+    chat_artifact_quota_mb = db.Column(db.Integer, nullable=True)
+    # 0 means keep saved chats until manually deleted.
+    chat_history_retention_days = db.Column(
+        db.Integer, nullable=False, default=90, server_default="90"
+    )
     # Embedded in every MCP proxy path token; changing it revokes them all
     # (accounts.revoke_tokens). New accounts start at a random value (see
     # new_token_version); accounts and tokens from before this column existed
@@ -514,6 +521,22 @@ class ChatToolApproval(db.Model):
 
     user = db.relationship("User", backref=db.backref("chat_tool_approvals", cascade="all, delete-orphan"))
     server = db.relationship("McpServer", backref=db.backref("chat_tool_approvals", cascade="all, delete-orphan"))
+
+
+class ChatHistory(db.Model):
+    """An explicitly saved, user-owned web-chat conversation."""
+
+    __tablename__ = "chat_history"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    chat_id = db.Column(db.String(36), nullable=False, unique=True, index=True)
+    title = db.Column(db.String(200), nullable=False)
+    messages_json = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
+    updated_at = db.Column(db.DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+    user = db.relationship("User", backref=db.backref("chat_history", cascade="all, delete-orphan"))
 
 
 class UserServerOverride(db.Model):

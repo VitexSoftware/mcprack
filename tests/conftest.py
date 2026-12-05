@@ -54,6 +54,7 @@ def _isolate_user_proxy_state(tmp_path, monkeypatch):
 @pytest.fixture
 def app(tmp_path):
     application = create_app(TestConfig)
+    application.config["CHAT_ARTIFACT_DIR"] = str(tmp_path / "chat-artifacts")
 
     # The fixture below keeps one outer app context open for the whole test,
     # and Flask reuses an already-pushed app context for test-client

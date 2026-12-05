@@ -36,16 +36,16 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-from flask import Blueprint, current_app, g, jsonify, render_template, request, url_for
+from flask import Blueprint, current_app, g, jsonify, render_template, request, send_file, url_for
 from flask_babel import gettext as _
 from flask_login import current_user, login_required
 from markdown_it import MarkdownIt
 from sqlalchemy import or_
 
-from . import audit, catalog, probe, secret_store, vaultwarden
+from . import audit, catalog, chat_artifacts, probe, secret_store, vaultwarden
 from .config_formats import recommended_llm
 from .extensions import db, limiter
-from .models import ChatPreset, ChatPresetServer, ChatPresetShare, ChatToolApproval, User
+from .models import ChatHistory, ChatPreset, ChatPresetServer, ChatPresetShare, ChatToolApproval, User
 
 bp = Blueprint("chat", __name__, url_prefix="/chat")
 logger = logging.getLogger(__name__)
@@ -659,6 +659,275 @@ def servers():
     )
 
 
+def _chat_id_from_request():
+    body = request.get_json(silent=True) or {}
+    raw = request.form.get("chat_id") if request.files else body.get("chat_id") or request.args.get("chat_id")
+    try:
+        return chat_artifacts.validate_chat_id(raw)
+    except chat_artifacts.ChatArtifactError as exc:
+        raise ChatError(str(exc)) from exc
+
+
+def _requested_artifacts(body, require_chat=False):
+    chat_id = body.get("chat_id")
+    requested = body.get("artifact_ids") or []
+    if not isinstance(requested, list) or not all(isinstance(item, str) for item in requested):
+        raise ChatError("artifact_ids must be a list of strings")
+    if not chat_id and not requested and not require_chat:
+        return None, []
+    chat_id = chat_artifacts.validate_chat_id(chat_id)
+    available = {item["id"]: item for item in chat_artifacts.list_for_chat(current_user.id, chat_id)}
+    missing = [artifact_id for artifact_id in requested if artifact_id not in available]
+    if missing:
+        raise ChatError("one or more requested artifacts are not available in this chat")
+    return chat_id, [available[artifact_id] for artifact_id in requested]
+
+
+def _artifact_prompt(items):
+    if not items:
+        return ""
+    lines = [
+        "",
+        "User-provided or MCP-created chat files are available by artifact_id.",
+        "To use one as a tool file/path argument, pass its exact artifact_id as the string value;",
+        "mcprack resolves it securely before the MCP backend receives the call.",
+        "Available artifacts:",
+    ]
+    for item in items:
+        lines.append(f"- artifact_id={item['id']} name={item['name']} mime={item['mime_type']} size={item['size']}")
+    return "\n".join(lines)
+
+
+def _expire_saved_history():
+    days = int(current_user.chat_history_retention_days or 0)
+    if days <= 0:
+        return 0
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    expired = ChatHistory.query.filter(
+        ChatHistory.user_id == current_user.id,
+        ChatHistory.updated_at < cutoff,
+    ).all()
+    for history in expired:
+        chat_artifacts.remove_chat(current_user.id, history.chat_id)
+        db.session.delete(history)
+    if expired:
+        db.session.commit()
+    return len(expired)
+
+
+def _history_summary(history):
+    messages = json.loads(history.messages_json)
+    return {
+        "chat_id": history.chat_id,
+        "title": history.title,
+        "message_count": len(messages),
+        "created_at": _aware(history.created_at).isoformat(),
+        "updated_at": _aware(history.updated_at).isoformat(),
+    }
+
+
+@bp.route("/api/history", methods=["GET"])
+@login_required
+def history_list():
+    denied = _forbidden()
+    if denied:
+        return denied
+    _expire_saved_history()
+    rows = ChatHistory.query.filter_by(user_id=current_user.id).order_by(
+        ChatHistory.updated_at.desc()
+    ).all()
+    return jsonify(
+        chats=[_history_summary(row) for row in rows],
+        retention_days=int(current_user.chat_history_retention_days or 0),
+    )
+
+
+@bp.route("/api/history/settings", methods=["PUT"])
+@login_required
+def history_settings():
+    denied = _forbidden()
+    if denied:
+        return denied
+    body = request.get_json(silent=True) or {}
+    try:
+        from .admin import parse_history_retention_days
+        retention = parse_history_retention_days(body.get("retention_days"))
+    except ValueError as exc:
+        return _error(str(exc))
+    current_user.chat_history_retention_days = retention
+    db.session.commit()
+    _expire_saved_history()
+    return jsonify(retention_days=retention)
+
+
+@bp.route("/api/history/<chat_id>", methods=["GET", "PUT", "DELETE"])
+@login_required
+def history_item(chat_id):
+    denied = _forbidden()
+    if denied:
+        return denied
+    try:
+        chat_id = chat_artifacts.validate_chat_id(chat_id)
+        history = ChatHistory.query.filter_by(
+            user_id=current_user.id, chat_id=chat_id
+        ).one_or_none()
+        if request.method == "GET":
+            if history is None:
+                return _error("saved chat not found", 404)
+            return jsonify(
+                chat=_history_summary(history),
+                messages=json.loads(history.messages_json),
+                artifacts=[
+                    _artifact_view(item, chat_id)
+                    for item in chat_artifacts.list_for_chat(current_user.id, chat_id)
+                ],
+            )
+        if request.method == "DELETE":
+            if history is None:
+                return _error("saved chat not found", 404)
+            chat_artifacts.remove_chat(current_user.id, chat_id)
+            db.session.delete(history)
+            db.session.commit()
+            return jsonify(deleted=True)
+
+        body = request.get_json(silent=True) or {}
+        messages = _clean_messages(body.get("messages"))
+        title = str(body.get("title") or "").strip()[:200]
+        if not title:
+            first = next((m["content"] for m in messages if m["role"] == "user"), "")
+            title = (first or _("Saved chat"))[:80]
+        available = {item["id"] for item in chat_artifacts.list_for_chat(current_user.id, chat_id)}
+        for raw, clean in zip(body.get("messages") or [], messages):
+            raw_artifacts = raw.get("artifacts") if isinstance(raw, dict) else None
+            if raw_artifacts:
+                clean["artifacts"] = [
+                    {"id": item["id"]}
+                    for item in raw_artifacts
+                    if isinstance(item, dict) and item.get("id") in available
+                ]
+        if history is None:
+            history = ChatHistory(
+                user_id=current_user.id,
+                chat_id=chat_id,
+                title=title,
+                messages_json=json.dumps(messages, ensure_ascii=False),
+            )
+            db.session.add(history)
+        else:
+            history.title = title
+            history.messages_json = json.dumps(messages, ensure_ascii=False)
+            history.updated_at = datetime.now(timezone.utc)
+        db.session.commit()
+        return jsonify(chat=_history_summary(history))
+    except (ChatError, chat_artifacts.ChatArtifactError, ValueError) as exc:
+        return _error(str(exc))
+
+
+@bp.route("/api/artifacts", methods=["GET"])
+@login_required
+def artifact_list():
+    denied = _forbidden()
+    if denied:
+        return denied
+    try:
+        chat_id = _chat_id_from_request()
+        return jsonify(
+            artifacts=[
+                _artifact_view(item, chat_id)
+                for item in chat_artifacts.list_for_chat(current_user.id, chat_id)
+            ],
+            usage_bytes=chat_artifacts.storage_usage(current_user.id),
+            quota_bytes=chat_artifacts.quota_bytes(current_user.id),
+        )
+    except (ChatError, chat_artifacts.ChatArtifactError) as exc:
+        return _error(str(exc))
+
+
+@bp.route("/api/artifacts/upload", methods=["POST"])
+@login_required
+@limiter.limit("30 per minute")
+def artifact_upload():
+    denied = _forbidden()
+    if denied:
+        return denied
+    uploaded = request.files.get("file")
+    if uploaded is None:
+        return _error("a file is required")
+    try:
+        chat_id = _chat_id_from_request()
+        item = chat_artifacts.from_upload(current_user.id, chat_id, uploaded)
+        return jsonify(artifact=_artifact_view(item, chat_id)), 201
+    except (ChatError, chat_artifacts.ChatArtifactError) as exc:
+        return _error(str(exc))
+
+
+@bp.route("/api/artifacts/<chat_id>/<artifact_id>")
+@login_required
+def artifact_download(chat_id, artifact_id):
+    denied = _forbidden()
+    if denied:
+        return denied
+    try:
+        item, path = chat_artifacts.metadata(current_user.id, chat_id, artifact_id)
+        return send_file(
+            path,
+            mimetype=item["mime_type"],
+            as_attachment=item.get("source") != "mcp",
+            download_name=item["name"],
+            conditional=True,
+            max_age=0,
+        )
+    except chat_artifacts.ChatArtifactError as exc:
+        return _error(str(exc), 404)
+
+
+@bp.route("/api/artifacts/<chat_id>/<artifact_id>", methods=["DELETE"])
+@login_required
+def artifact_delete(chat_id, artifact_id):
+    denied = _forbidden()
+    if denied:
+        return denied
+    try:
+        chat_artifacts.remove(current_user.id, chat_id, artifact_id)
+        return jsonify(deleted=True)
+    except chat_artifacts.ChatArtifactError as exc:
+        return _error(str(exc), 404)
+
+
+@bp.route("/api/artifacts/<chat_id>", methods=["DELETE"])
+@login_required
+def artifact_delete_chat(chat_id):
+    denied = _forbidden()
+    if denied:
+        return denied
+    try:
+        chat_id = chat_artifacts.validate_chat_id(chat_id)
+        if ChatHistory.query.filter_by(
+            user_id=current_user.id, chat_id=chat_id
+        ).first() is not None:
+            return _error("saved chat files cannot be deleted; delete the saved chat first")
+        chat_artifacts.remove_chat(current_user.id, chat_id)
+        return jsonify(deleted=True)
+    except chat_artifacts.ChatArtifactError as exc:
+        return _error(str(exc))
+
+
+@bp.route("/artifacts/backend/<token>")
+def artifact_backend_download(token):
+    try:
+        user_id, chat_id, artifact_id = chat_artifacts.parse_backend_reference(token)
+        item, path = chat_artifacts.metadata(user_id, chat_id, artifact_id)
+        return send_file(
+            path,
+            mimetype=item["mime_type"],
+            download_name=item["name"],
+            conditional=True,
+            max_age=0,
+        )
+    except chat_artifacts.ChatArtifactError:
+        return _error("artifact not found", 404)
+
+
 @bp.route("/api/tools")
 @login_required
 def tools():
@@ -709,6 +978,11 @@ def context():
         return _error(str(exc))
     entries, errors, incomplete = _user_tools(current_user, scope)
     system = current_app.config.get("CHAT_SYSTEM_PROMPT") or DEFAULT_SYSTEM_PROMPT
+    try:
+        _chat_id, artifacts = _requested_artifacts(body)
+    except (ChatError, chat_artifacts.ChatArtifactError) as exc:
+        return _error(str(exc))
+    system += _artifact_prompt(artifacts)
     used = _fixed_context_tokens(system, _llm_tools(entries)) + sum(_estimate_tokens(m) for m in messages)
     return jsonify(used=used, limit=_input_budget(llm), note=_tools_note(errors, incomplete))
 
@@ -735,6 +1009,11 @@ def complete():
     tools_note = _tools_note(errors, incomplete)
 
     system = current_app.config.get("CHAT_SYSTEM_PROMPT") or DEFAULT_SYSTEM_PROMPT
+    try:
+        _chat_id, artifacts = _requested_artifacts(body)
+    except (ChatError, chat_artifacts.ChatArtifactError) as exc:
+        return _error(str(exc))
+    system += _artifact_prompt(artifacts)
     payload = {"model": llm["model"], "stream": False}
     if llm.get("max_output_tokens"):
         payload["max_tokens"] = llm["max_output_tokens"]
@@ -866,6 +1145,60 @@ def complete():
                    model=llm["model"], reasoning=reasoning[:20_000])
 
 
+def _artifact_view(item, chat_id):
+    return {
+        **item,
+        "url": url_for("chat.artifact_download", chat_id=chat_id, artifact_id=item["id"]),
+    }
+
+
+def _result_payload(result, user_id, chat_id):
+    parts = []
+    artifacts = []
+    for item in result.get("content") or []:
+        if not isinstance(item, dict):
+            continue
+        kind = item.get("type")
+        if kind == "text":
+            parts.append(str(item.get("text", "")))
+        elif kind == "resource":
+            resource = item.get("resource") or {}
+            if resource.get("blob"):
+                artifact = chat_artifacts.from_base64(
+                    user_id,
+                    chat_id,
+                    resource.get("uri", "resource.bin").rsplit("/", 1)[-1],
+                    resource.get("mimeType"),
+                    resource["blob"],
+                )
+                artifacts.append(artifact)
+                parts.append(f"[Artifact: {artifact['name']} (artifact_id: {artifact['id']})]")
+            else:
+                parts.append(str(resource.get("text") or f"[resource {resource.get('uri', '')}]"))
+        elif kind == "image" and item.get("data"):
+            extension = {
+                "image/jpeg": ".jpg",
+                "image/webp": ".webp",
+            }.get(item.get("mimeType"), ".png")
+            artifact = chat_artifacts.from_base64(
+                user_id,
+                chat_id,
+                f"mcp-image-{len(artifacts) + 1}{extension}",
+                item.get("mimeType"),
+                item["data"],
+            )
+            artifacts.append(artifact)
+            parts.append(f"[Image artifact: {artifact['name']} (artifact_id: {artifact['id']})]")
+        else:
+            parts.append(f"[{kind} content not shown]")
+    if not parts and result.get("structuredContent") is not None:
+        parts.append(json.dumps(result["structuredContent"], ensure_ascii=False))
+    text = "\n".join(parts) or "(no output)"
+    if len(text) > MAX_TOOL_RESULT_CHARS:
+        text = text[:MAX_TOOL_RESULT_CHARS] + f"\n[... truncated, {len(text) - MAX_TOOL_RESULT_CHARS} more characters]"
+    return text, artifacts
+
+
 def _result_text(result):
     parts = []
     for item in result.get("content") or []:
@@ -885,6 +1218,27 @@ def _result_text(result):
     if len(text) > MAX_TOOL_RESULT_CHARS:
         text = text[:MAX_TOOL_RESULT_CHARS] + f"\n[... truncated, {len(text) - MAX_TOOL_RESULT_CHARS} more characters]"
     return text
+
+
+def _resolve_tool_artifacts(arguments, user_id, chat_id, server):
+    allowed = {
+        item["id"]: item for item in chat_artifacts.list_for_chat(user_id, chat_id)
+    }
+
+    def resolve(value):
+        if isinstance(value, str) and value in allowed:
+            if server.command:
+                _item, path = chat_artifacts.metadata(user_id, chat_id, value)
+                return str(path)
+            base_url = current_app.config.get("PUBLIC_BASE_URL") or request.host_url.rstrip("/")
+            return chat_artifacts.backend_reference(user_id, chat_id, value, base_url)
+        if isinstance(value, list):
+            return [resolve(item) for item in value]
+        if isinstance(value, dict):
+            return {key: resolve(item) for key, item in value.items()}
+        return value
+
+    return resolve(arguments)
 
 
 @bp.route("/api/tool", methods=["POST"])
@@ -922,6 +1276,14 @@ def tool():
 
     entry = entries[alias]
     server = next(server for server in scope if server.id == entry["server_id"])
+    try:
+        chat_id, _available_artifacts = _requested_artifacts(body)
+        if chat_id is not None:
+            arguments = _resolve_tool_artifacts(
+                arguments, current_user.id, chat_id, server
+            )
+    except (ChatError, chat_artifacts.ChatArtifactError) as exc:
+        return _error(str(exc))
     if always_approve:
         if entry["destructive"]:
             return _error("a destructive tool cannot be approved permanently; approve each call")
@@ -949,9 +1311,17 @@ def tool():
             allow_insecure=True,
         )
         is_error = result.get("isError") is True
-        text = _result_text(result)
+        if chat_id is None:
+            text = _result_text(result)
+            output_artifacts = []
+        else:
+            text, output_artifacts = _result_payload(result, current_user.id, chat_id)
     except probe.McpCallError as exc:
         is_error, text = True, f"Tool call failed: {exc}"
+        output_artifacts = []
+    except chat_artifacts.ChatArtifactError as exc:
+        is_error, text = True, f"Tool artifact could not be stored: {exc}"
+        output_artifacts = []
     audit.log_audit_event(
         "tool_call",
         "error" if is_error else "success",
@@ -961,6 +1331,10 @@ def tool():
         duration_ms=int((time.monotonic() - started) * 1000),
     )
     response = {"content": text, "is_error": is_error}
+    if chat_id is not None:
+        response["artifacts"] = [
+            _artifact_view(item, chat_id) for item in output_artifacts
+        ]
     if always_approve:
         response["always_approved"] = True
     return jsonify(response)

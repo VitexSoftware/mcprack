@@ -100,6 +100,25 @@ long-running tools; leave it empty to inherit the deployment default. While a
 web-chat tool call is waiting, its MCP server icon and the matching icon in the
 server strip rotate slowly until the result or error arrives.
 
+### Chat files, quotas and saved chats
+
+Chat files are private MCprack storage, not links to intranet MCP backends.
+The model uses `artifact_id` values; MCprack resolves them to a same-host path
+for stdio servers or a short-lived signed download URL for network servers.
+Standard MCP image content is stored as an artifact and shown inline.
+
+The default total quota is `CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES` (256 MiB) per
+user. Admin → Users → edit can override it in MB, leave it blank to inherit the
+default, or set `0` to disable files. Context and quota progress bars share the
+composer row at equal width.
+
+Chats remain tab-local until the user clicks **Save chat**. Once saved, that
+chat keeps its files, can be reopened later, and autosaves after completed
+turns. Users choose saved-chat retention and can delete chats. Administrators
+can delete a user's saved chat from the user editor or with
+`DELETE /api/v1/admin/users/{id}/chats/{chat_id}`; the history and all files
+are removed together.
+
 ### Which values count as secret
 
 `secret_store.override_key_is_secret()` is the single rule, and every

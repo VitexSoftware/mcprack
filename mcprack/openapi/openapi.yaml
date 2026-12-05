@@ -685,6 +685,43 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /admin/users/{userId}/chats:
+    get:
+      operationId: listAdminUserChats
+      tags: [admin-users]
+      summary: List a user's saved chats (admin)
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/users/{userId}/chats/{chatId}:
+    delete:
+      operationId: deleteAdminUserChat
+      tags: [admin-users]
+      summary: Delete a user's saved chat and its private files (admin)
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+        - name: chatId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/users/{userId}/selections:
     get:
       operationId: listAdminUserSelections
@@ -1479,7 +1516,17 @@ components:
           type: boolean
         chat_allowed:
           type: boolean
-          description: May use the web chat (/chat) with the recommended LLM.
+          default: true
+        chat_artifact_quota_mb:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 1048576
+          description: Total chat-artifact quota in MiB; null inherits the deployment default.
+        chat_history_retention_days:
+          type: integer
+          minimum: 0
+          description: Saved-chat retention in days; 0 means no automatic expiry.
         mfa_enabled:
           type: boolean
           description: Whether the user has two-factor authentication (TOTP) switched on.
@@ -1521,6 +1568,16 @@ components:
         chat_allowed:
           type: boolean
           default: true
+        chat_artifact_quota_mb:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 1048576
+          description: Total chat-artifact quota in MiB; null inherits the deployment default.
+        chat_history_retention_days:
+          type: integer
+          minimum: 0
+          description: Saved-chat retention in days; 0 means no automatic expiry.
 
     UserUpdate:
       type: object
@@ -1531,6 +1588,16 @@ components:
           type: boolean
         chat_allowed:
           type: boolean
+        chat_artifact_quota_mb:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 1048576
+          description: Total chat-artifact quota in MiB; null inherits the deployment default.
+        chat_history_retention_days:
+          type: integer
+          minimum: 0
+          description: Saved-chat retention in days; 0 means no automatic expiry.
         password:
           type: string
           description: If present, resets the password (local users only).

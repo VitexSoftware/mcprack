@@ -42,6 +42,7 @@ BLOCKED_ENDPOINTS = frozenset(
         "api.admin_user_mfa_reset",
         "admin.user_new",
         "admin.user_edit",
+        "admin.user_delete_chat",
         "admin.vaultwarden_migrate_to_vaultwarden",
         "admin.vaultwarden_snapshot_to_local",
         "admin.user_revoke_tokens",
@@ -52,12 +53,15 @@ BLOCKED_ENDPOINTS = frozenset(
         "api.admin_users",
         "api.admin_user_update",
         "api.admin_user_delete",
+        "api.admin_user_chat_delete",
         "api.admin_user_revoke_tokens",
         "api.admin_access_request_resolve",
         # chat presets carry names other users see (shared / everyone) and
         # the demo login is shared: saving them is not for a public demo
         "chat.presets",
         "chat.preset",
+        "chat.history_item",
+        "chat.history_settings",
     }
 )
 
@@ -68,6 +72,9 @@ BLOCKED_ENDPOINTS = frozenset(
 REVIEWED_SAFE = {
     # authentication / own account
     "auth.login": "authentication",
+    "chat.artifact_upload": "bounded private file upload to the caller's ephemeral chat",
+    "chat.artifact_delete": "removes only the caller's artifact",
+    "chat.artifact_delete_chat": "removes only the caller's ephemeral chat files",
     "auth.logout": "ends the caller's own sessions",
     "auth.login_mfa": "second step of a login; nobody has a second factor on the demo",
     "auth.reauth_view": "confirms the caller's own password",

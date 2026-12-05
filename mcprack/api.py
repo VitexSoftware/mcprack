@@ -27,6 +27,7 @@ from . import accounts
 from . import admin
 from . import audit
 from . import catalog
+from . import chat_artifacts
 from . import env_detection
 from . import env_policy
 from . import mfa
@@ -40,6 +41,7 @@ from .models import (
     API_TOKEN_SCOPE_ALL,
     ApiToken,
     AuditLogEntry,
+    ChatHistory,
     ConfigTemplate,
     McpServer,
     User,
@@ -197,6 +199,8 @@ def _user_summary(user):
         "auth_type": user.auth_type,
         "is_admin": user.is_admin,
         "chat_allowed": bool(user.chat_allowed),
+        "chat_artifact_quota_mb": user.chat_artifact_quota_mb,
+        "chat_history_retention_days": user.chat_history_retention_days,
         "is_active": user.is_active,
         "mfa_enabled": mfa.is_enabled(user),
         "created_at": _iso(user.created_at),
@@ -1237,12 +1241,21 @@ def admin_users():
         if problem:
             return api_error(400, "invalid_password", problem)
 
+        try:
+            artifact_quota_mb = admin.parse_artifact_quota_mb(data.get("chat_artifact_quota_mb"))
+            history_retention_days = admin.parse_history_retention_days(
+                data.get("chat_history_retention_days", 90)
+            )
+        except ValueError as exc:
+            return api_error(400, "invalid_request", str(exc))
         user = User(
             username=username,
             email=data.get("email", ""),
             auth_type="local",
             is_admin=bool(data.get("is_admin")),
             chat_allowed=bool(data.get("chat_allowed", True)),
+            chat_artifact_quota_mb=artifact_quota_mb,
+            chat_history_retention_days=history_retention_days,
         )
         user.set_password(password)
         db.session.add(user)
@@ -1263,6 +1276,47 @@ def admin_user_detail(user_id):
     return api_ok(_user_detail(user))
 
 
+@bp.route("/admin/users/<int:user_id>/chats", methods=["GET"])
+@api_admin_required
+def admin_user_chats(user_id):
+    db.get_or_404(User, user_id)
+    rows = ChatHistory.query.filter_by(user_id=user_id).order_by(
+        ChatHistory.updated_at.desc()
+    ).all()
+    return api_ok([
+        {
+            "chat_id": row.chat_id,
+            "title": row.title,
+            "created_at": _iso(row.created_at),
+            "updated_at": _iso(row.updated_at),
+        }
+        for row in rows
+    ])
+
+
+@bp.route("/admin/users/<int:user_id>/chats/<chat_id>", methods=["DELETE"])
+@api_admin_required
+def admin_user_chat_delete(user_id, chat_id):
+    db.get_or_404(User, user_id)
+    try:
+        chat_id = chat_artifacts.validate_chat_id(chat_id)
+    except chat_artifacts.ChatArtifactError as exc:
+        return api_error(400, "invalid_chat_id", str(exc))
+    row = ChatHistory.query.filter_by(user_id=user_id, chat_id=chat_id).one_or_none()
+    if row is None:
+        return api_error(404, "not_found", "saved chat not found")
+    chat_artifacts.remove_chat(user_id, chat_id)
+    db.session.delete(row)
+    db.session.commit()
+    audit.log_audit_event(
+        "admin_change",
+        "success",
+        user=current_user,
+        error_message=f"saved chat '{chat_id}' of user {user_id} deleted via API",
+    )
+    return "", 204
+
+
 @bp.route("/admin/users/<int:user_id>", methods=["PUT"])
 @api_admin_required
 def admin_user_update(user_id):
@@ -1278,6 +1332,20 @@ def admin_user_update(user_id):
         user.is_admin = bool(data["is_admin"])
     if "chat_allowed" in data:
         user.chat_allowed = bool(data["chat_allowed"])
+    if "chat_artifact_quota_mb" in data:
+        try:
+            user.chat_artifact_quota_mb = admin.parse_artifact_quota_mb(
+                data["chat_artifact_quota_mb"]
+            )
+        except ValueError as exc:
+            return api_error(400, "invalid_request", str(exc))
+    if "chat_history_retention_days" in data:
+        try:
+            user.chat_history_retention_days = admin.parse_history_retention_days(
+                data["chat_history_retention_days"]
+            )
+        except ValueError as exc:
+            return api_error(400, "invalid_request", str(exc))
     if "is_active" in data:
         user.is_active_flag = bool(data["is_active"])
         if not user.is_active_flag:
