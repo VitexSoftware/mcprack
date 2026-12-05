@@ -45,6 +45,30 @@ them together.
   proxied), and sharing a name means whichever mechanism runs last silently
   overwrites the other's `transport`/`command`.
 
+## Functional topics in server metadata
+
+Ship `server.json` at `/usr/share/mcp-server-<name>/server.json` as specified
+in [MCP server standards](../MCP-SERVER-STANDARDS.md#6-documentation-and-metadata).
+The `_meta` → `io.modelcontextprotocol.registry/publisher-provided` →
+`cz.vitexsoftware.mcp` extension must include, for example:
+
+```json
+"topics": ["automation", "deployment"]
+```
+
+Use 1–20 unique lowercase kebab-case functional topics, each at most 64
+characters. Topics describe capabilities or connected services, not the
+`debian` packaging category; keep free-form `tags` separate. Validate with
+`python3 -m mcprack.manifest validate server.json`.
+
+The `/servers` catalog reads installed metadata locally, suggests server
+names, and exposes topics as removable filter pills. A server must match
+**all** selected topics and the entered name. Hidden subscriptions are
+preserved when saving. Older metadata without topics still appears in the
+unfiltered catalog, but fails the updated manifest validator until topics
+are supplied. Legacy conversion preserves explicit topics and does not
+invent them.
+
 ## The companion package's `debian/control` stanza
 
 ```control

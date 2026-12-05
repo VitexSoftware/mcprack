@@ -48,7 +48,11 @@ mcprack provides:
   aggregate MCP URL with the servers currently available through it.
 3. The user opens **MCP servers** to browse the registry and subscribe to
   permitted servers. A user can request administrator approval for a server
-  that is not permitted.
+  that is not permitted. The name filter suggests technical and display names;
+  the topics pillbox narrows the list to servers matching **all** selected
+  topics. Filtering does not discard subscriptions hidden from the list.
+  Topics come from the installed `server.json` extension, not from backend
+  probes; see [MCP server metadata](MCP-SERVER-STANDARDS.md#6-documentation-and-metadata).
 4. The user downloads a client configuration containing one aggregate MCP
   endpoint.
 5. **AI Client** (Claude) connects to that endpoint and can call namespaced

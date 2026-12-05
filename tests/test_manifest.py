@@ -28,6 +28,14 @@ def test_schema_is_valid_json_schema():
         (lambda d: manifest.extension(d).pop("uuid"), "uuid"),
         (lambda d: manifest.extension(d).update(uuid="not-a-uuid"), "uuid"),
         (lambda d: manifest.extension(d).pop("tools"), "tools"),
+        (lambda d: manifest.extension(d).pop("topics"), "topics"),
+        (lambda d: manifest.extension(d).update(topics=[]), "topics"),
+        (lambda d: manifest.extension(d).update(topics=["automation", "automation"]), "topics"),
+        (lambda d: manifest.extension(d).update(topics=["Invalid topic"]), "topics"),
+        (lambda d: manifest.extension(d).update(topics=["automation\n"]), "topics"),
+        (lambda d: manifest.extension(d).update(topics="automation"), "topics"),
+        (lambda d: manifest.extension(d).update(topics=["x" * 65]), "topics"),
+        (lambda d: manifest.extension(d).update(topics=[f"topic-{i}" for i in range(21)]), "topics"),
         (lambda d: manifest.extension(d)["author"].pop("name"), "author"),
         (lambda d: d.pop("_meta"), "_meta"),
     ],
@@ -37,6 +45,11 @@ def test_schema_rejects(mutate, expected):
     mutate(data)
     problems = manifest.validate(data)
     assert problems and any(expected in p for p in problems), problems
+
+
+def test_topics_accept_schema_limits():
+    data = _unified(topics=["a" * 64] + [f"topic-{i}" for i in range(19)])
+    assert manifest.validate(data) == []
 
 
 def test_extra_registry_fields_are_allowed():
@@ -57,14 +70,27 @@ def test_legacy_conversion_validates_once_uuid_is_known():
     legacy = {
         "identifier": "vitexsoftware-x", "name": "X", "version": "1.0.0", "author": "Me",
         "authorUrl": "https://me.example", "homepage": "https://github.com/me/x",
-        "description": "d" * 150, "category": "developer", "tools": [{"name": "t", "description": "td"}],
+        "description": "d" * 150, "category": "developer", "topics": ["automation"], "tools": [{"name": "t", "description": "td"}],
     }
     converted = manifest.from_legacy_plugin(legacy, "mcp-server-x")
     assert len(converted["description"]) <= 100
     assert manifest.extension(converted)["longDescription"] == ["d" * 150]
+    assert manifest.extension(converted)["topics"] == ["automation"]
+    assert manifest.normalise(converted)["topics"] == ["automation"]
+    assert manifest.normalise(legacy_plugin=legacy)["topics"] == ["automation"]
     assert any("uuid" in p for p in manifest.validate(converted))
     manifest.extension(converted)["uuid"] = DECLARED
     assert manifest.validate(converted) == []
+
+
+def test_old_metadata_remains_readable_without_inventing_topics():
+    data = _unified()
+    manifest.extension(data).pop("topics")
+    assert manifest.normalise(data)["topics"] == []
+    assert any("topics" in problem for problem in manifest.validate(data))
+    legacy = {"name": "Legacy", "tags": ["automation"]}
+    assert manifest.normalise(legacy_plugin=legacy)["topics"] == []
+    assert "topics" not in manifest.extension(manifest.from_legacy_plugin(legacy))
 
 
 def test_cli_validate_and_convert(app, tmp_path):
@@ -80,7 +106,7 @@ def test_cli_validate_and_convert(app, tmp_path):
     assert fail.exit_code == 1 and "FAIL" in fail.output
 
     plugin = tmp_path / "lhm.plugin.json"
-    plugin.write_text(json.dumps({"identifier": "i", "name": "N", "description": "d", "author": "A", "homepage": "https://github.com/a/b", "version": "0.1.0"}), encoding="utf-8")
+    plugin.write_text(json.dumps({"identifier": "i", "name": "N", "description": "d", "author": "A", "homepage": "https://github.com/a/b", "version": "0.1.0", "topics": ["automation"]}), encoding="utf-8")
     out = tmp_path / "converted.json"
     res = runner.invoke(args=["server", "manifest-convert", str(plugin), "--package", "mcp-server-n", "--new-uuid", "-o", str(out)])
     assert res.exit_code == 0, res.output

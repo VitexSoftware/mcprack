@@ -21,6 +21,7 @@ only, never values).
 
 import json
 import logging
+import re
 import uuid as uuid_module
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -97,6 +98,20 @@ def load_plugin(server):
 def _meta(server):
     """The normalised project metadata of `server` (manifest.normalise)."""
     return manifest_mod.normalise(load_manifest(server), load_plugin(server))
+
+
+def topics(server):
+    """Functional topics from installed metadata, without probing a backend."""
+    values = _meta(server).get("topics", [])
+    if not isinstance(values, list) or any(
+        not isinstance(value, str)
+        or len(value) > 64
+        or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", value)
+        for value in values
+    ):
+        logger.warning("server_info: invalid topics in metadata for server %s", server.name)
+        return []
+    return sorted(set(values))
 
 
 def _text(value, limit=2000):

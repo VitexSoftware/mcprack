@@ -74,7 +74,7 @@ def from_legacy_plugin(plugin, package_name=None):
         ext["uuid"] = plugin["uuid"]
     if len(description) > 100:
         ext["longDescription"] = [description]
-    for key in ("category", "tags", "prompts", "resources"):
+    for key in ("category", "tags", "topics", "prompts", "resources"):
         if plugin.get(key):
             ext[key] = plugin[key]
     ext["tools"] = plugin.get("tools") or []
@@ -112,6 +112,7 @@ def normalise(manifest=None, legacy_plugin=None):
             "repository": repo.get("url"),
             "category": ext.get("category"),
             "tags": ext.get("tags") or [],
+            "topics": ext.get("topics") or [],
             "tools": ext.get("tools") or [],
             "prompts": ext.get("prompts") or [],
             "resources": ext.get("resources") or [],
@@ -131,6 +132,7 @@ def normalise(manifest=None, legacy_plugin=None):
             "repository": plugin.get("repository"),
             "category": plugin.get("category"),
             "tags": plugin.get("tags") or [],
+            "topics": plugin.get("topics") or [],
             "tools": plugin.get("tools") or [],
             "prompts": plugin.get("prompts") or [],
             "resources": plugin.get("resources") or [],

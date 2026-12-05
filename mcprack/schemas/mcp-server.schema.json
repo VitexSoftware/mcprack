@@ -107,7 +107,7 @@
     },
     "VitexExtension": {
       "type": "object",
-      "required": ["uuid", "author", "tools"],
+      "required": ["uuid", "author", "topics", "tools"],
       "properties": {
         "uuid": {
           "description": "Identity of this KIND of server. Generated once, committed, never changed or reused - not by a rename, a re-packaging, a fork that continues the project or a move to another repository.",
@@ -125,6 +125,11 @@
         "longDescription": {"description": "Paragraphs shown on the server page; a list item is a nested array of strings.", "type": "array", "items": {"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}},
         "category": {"type": "string"},
         "tags": {"type": "array", "items": {"type": "string"}},
+        "topics": {
+          "description": "Functional topics used to filter the server catalog; lowercase kebab-case identifiers, not tool names or packaging categories.",
+          "type": "array", "minItems": 1, "maxItems": 20, "uniqueItems": true,
+          "items": {"type": "string", "maxLength": 64, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$", "not": {"pattern": "\\s"}}
+        },
         "tools": {"description": "Every tool the server registers.", "type": "array", "items": {"$ref": "#/definitions/Tool"}},
         "prompts": {"type": "array", "items": {"$ref": "#/definitions/NamedItem"}},
         "resources": {"type": "array", "items": {"$ref": "#/definitions/NamedItem"}}

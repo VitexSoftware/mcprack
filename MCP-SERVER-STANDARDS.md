@@ -227,7 +227,8 @@ mcprack server probe /usr/bin/mcp-server-<name> --set-env <PREFIX>_READ_ONLY=tru
   Required content:
   - `name` (`io.github.vitexsoftware/mcp-server-<name>` - reverse-DNS, one slash), `title`, `description` (**one sentence, max 100 characters**), `version` (exact), `websiteUrl`, `repository` `{"url": "<GitHub project>", "source": "github"}`.
   - `packages[]` (at least one: `registryType`, `identifier`, `transport` `{"type": "stdio"}`) and in it **`environmentVariables`**: every variable the server reads - `name` (exact), `description`, `isRequired` only for values without which the server cannot start, `isSecret` for credentials (a secret never has a `default`), `default`/`choices` where sensible. mcprack pre-fills its config form from this list and shows it as the server's "Parameters". Keep it in sync with the README env table.
-  - `_meta` → `io.modelcontextprotocol.registry/publisher-provided` → **`cz.vitexsoftware.mcp`** (our extension, the only place for our own fields): `uuid`, `author` `{name, url}`, `tools` (every registered tool: `name`, `description`, optionally `title`, `annotations`, `inputSchema`), and optionally `longDescription` (paragraphs for the page), `category`, `tags`, `prompts`, `resources`.
+  - `_meta` → `io.modelcontextprotocol.registry/publisher-provided` → **`cz.vitexsoftware.mcp`** (our extension, the only place for our own fields): `uuid`, `author` `{name, url}`, **`topics`**, `tools` (every registered tool: `name`, `description`, optionally `title`, `annotations`, `inputSchema`), and optionally `longDescription` (paragraphs for the page), `category`, `tags`, `prompts`, `resources`.
+  - **`topics` is required:** an array of 1–20 unique functional topic identifiers, each at most 64 characters matching `^[a-z0-9]+(?:-[a-z0-9]+)*$` (lowercase kebab-case). Describe what the server connects to or does, e.g. `["automation", "deployment"]`, `["email", "calendar"]` or `["accounting", "invoicing"]`. Reuse the same identifier across related servers; do not use tool names, secrets or packaging categories such as `debian`. Topics are separate from free-form `tags`. The `/servers` catalog displays topics and filters by **all** selected topics (AND), combined with a name search. Existing installed manifests without topics remain readable, but must add them before passing the updated validator; conversion preserves explicitly declared legacy `topics` and never guesses them.
   ```json
   {"$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
    "name": "io.github.vitexsoftware/mcp-server-example", "title": "Example MCP Server",
@@ -240,6 +241,7 @@ mcprack server probe /usr/bin/mcp-server-<name> --set-env <PREFIX>_READ_ONLY=tru
                               {"name": "EXAMPLE_TOKEN", "description": "API token", "isSecret": true}]}],
    "_meta": {"io.modelcontextprotocol.registry/publisher-provided": {"cz.vitexsoftware.mcp": {
      "uuid": "<uuid4>", "author": {"name": "Vítězslav Dvořák", "url": "https://github.com/VitexSoftware"},
+     "topics": ["automation", "deployment"],
      "tools": [{"name": "list_things", "description": "List things"}]}}}}
   ```
   - **Where the file lives.** Own projects: `server.json` in the repository root (the standard Registry location; installed with `server.json usr/share/<binary>/` in `debian/<package>.install`). **A fork of an upstream project that ships its own root `server.json`** (e.g. `mcp-server-googleoffice`, `mcp-server-librenms`): leave upstream's file untouched - it is managed by upstream's release tooling and would conflict on every merge - and keep ours in `debian/server.json` (installed with `debian/server.json usr/share/<binary>/`). Its `name` is ours (`io.github.vitexsoftware/...`), `repository` is our fork.
@@ -256,7 +258,7 @@ mcprack server probe /usr/bin/mcp-server-<name> --set-env <PREFIX>_READ_ONLY=tru
 - Unit test (no live backend) that iterates the registered tools (`list_tools()` in-memory) and asserts for **every** tool: title present and ≠ name, annotations present with all four hints not `None`, and no `read_only ∧ destructive`.
 - Name-consistency test: names starting `get_/list_/search_` ⇒ `read_only_hint=True`; names with `delete/remove` ⇒ `destructive_hint=True`.
 - Read-only mode test: with `<PREFIX>_READ_ONLY=true` no non-read-only tool is registered.
-- Manifest test: `python3 -m mcprack.manifest validate server.json` passes (run it in pytest or in the autopkgtest), the tool names in `server.json` equal the registered tools, every env variable the code reads is in `environmentVariables`, and the `uuid` equals the one in the previous release (identity must not drift).
+- Manifest test: `python3 -m mcprack.manifest validate server.json` passes (run it in pytest or in the autopkgtest), `topics` describes the server's functional areas, the tool names in `server.json` equal the registered tools, every env variable the code reads is in `environmentVariables`, and the `uuid` equals the one in the previous release (identity must not drift).
 - Test that secrets do not appear in error output.
 - Pattern: `~/Projects/Packaging/mcp-server-nextcloud/tests/server/test_annotations.py` (adapt away from the integration fixture).
 
@@ -299,7 +301,7 @@ with an `upstream` remote, or packaged from a third-party repo), it must not be 
 - [ ] Companion sets `--set-env <PREFIX>_READ_ONLY=true` if destructive tools exist
 - [ ] `debian/tests/control` has a `smoke` test running `mcprack server probe /usr/bin/mcp-server-<name> --set-env <PREFIX>_READ_ONLY=true` (`Depends: @, mcprack (>= 1.6.0)`); it passes and prints the server's tools/resources in the autopkgtest log
 - [ ] Jenkinsfile + Jenkinsfile.release with buildBlocker; no forky / `--ipc=host`
-- [ ] ONE `server.json`, valid per `mcprack/schemas/mcp-server.schema.json` (`python3 -m mcprack.manifest validate server.json` passes): Registry fields, `packages[].environmentVariables` listing every env variable (name, required, secret, default, choices), and `cz.vitexsoftware.mcp` with `uuid` (fixed forever), `author` and every tool; installed to `/usr/share/<binary>/server.json`; a test asserts each variable name appears in the README env table
+- [ ] ONE `server.json`, valid per `mcprack/schemas/mcp-server.schema.json` (`python3 -m mcprack.manifest validate server.json` passes): Registry fields, `packages[].environmentVariables` listing every env variable (name, required, secret, default, choices), and `cz.vitexsoftware.mcp` with `uuid` (fixed forever), `author`, functional `topics` and every tool; installed to `/usr/share/<binary>/server.json`; a test asserts each variable name appears in the README env table
 - [ ] AppStream metainfo has summary, description, license, developer, homepage, `vcs-browser`, bugtracker and `<provides><binary>`
 - [ ] README, SKILL.md, server.json, metainfo, changelogs, mcprack README list updated
 - [ ] Annotation, name-consistency and read-only tests pass (`pytest`)

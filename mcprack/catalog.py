@@ -489,6 +489,8 @@ def index():
 @login_required
 def servers():
     available_servers = McpServer.query.order_by(McpServer.category, McpServer.name).all()
+    server_topics = {server.id: server_info.topics(server) for server in available_servers}
+    available_topics = sorted({topic for topics in server_topics.values() for topic in topics})
     allowed_ids = _allowed_enabled_server_ids(current_user.id)
     # Raw selection (not intersected with allowed_ids): a stale subscription to
     # a server that is no longer usable must stay visible and removable.
@@ -503,6 +505,8 @@ def servers():
     return render_template(
         "servers.html",
         servers=available_servers,
+        server_topics=server_topics,
+        available_topics=available_topics,
         allowed_ids=allowed_ids,
         selected_ids=selected_ids,
         override_ids=override_ids,

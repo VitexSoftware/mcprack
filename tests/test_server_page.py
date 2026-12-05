@@ -36,6 +36,7 @@ def _unified(**ext):
         "author": {"name": "Vítězslav Dvořák", "url": "https://vitexsoftware.com"},
         "category": "developer",
         "tags": ["mcp", "semaphore"],
+        "topics": ["automation", "deployment"],
         "tools": [{"name": "launch_task", "description": "Start a task"}],
         "prompts": [{"name": "diagnose", "description": "Why did it fail?"}],
     }
@@ -228,6 +229,42 @@ def test_icons_link_to_server_page(client, app):
     _, u = _server(app, "linked", command=None)
     body = client.get("/servers").get_data(as_text=True)
     assert f"/server/{u}" in body
+
+
+@pytest.mark.parametrize("admin", [False, True])
+def test_server_listing_exposes_name_suggestions_and_topics(client, app, manifest, admin):
+    import html
+    import re
+
+    _login(client, admin=admin)
+    sid, _ = _server(app)
+    _server(app, "bare", command=None)
+    response = client.get("/servers")
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert 'list="server-name-suggestions"' in body
+    assert '<option value="semaphore">Semaphore</option>' in body
+    assert '<option value="Semaphore">semaphore</option>' in body
+    assert '<option value="automation">automation</option>' in body
+    assert '<option value="deployment">deployment</option>' in body
+    assert "Servers must match all selected topics." in body
+    topic_rows = [
+        json.loads(html.unescape(value))
+        for value in re.findall(r'data-server-topics="([^"]*)"', body)
+    ]
+    assert ["automation", "deployment"] in topic_rows
+    assert [] in topic_rows
+    assert f'value="{sid}"' in body
+    assert "/proxy/mcp/" not in body
+
+
+def test_invalid_topics_are_logged_and_not_rendered(app, manifest, caplog):
+    manifest_mod.extension(manifest)["topics"] = ["automation", "<script>alert(1)</script>"]
+    manifest.write()
+    sid, _ = _server(app)
+    with app.app_context():
+        assert server_info.topics(db.session.get(McpServer, sid)) == []
+    assert "invalid topics" in caplog.text
 
 
 def test_appstream_metadata_extraction():

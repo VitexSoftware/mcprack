@@ -2823,3 +2823,27 @@ msgstr "Některé nástroje nebylo možné do tohoto odhadu zahrnout."
 
 msgid "Estimating context…"
 msgstr "Odhaduji naplnění kontextu…"
+
+msgid "Server name"
+msgstr "Název serveru"
+
+msgid "Search by server name"
+msgstr "Hledat podle názvu serveru"
+
+msgid "Topics"
+msgstr "Témata"
+
+msgid "Remove topic"
+msgstr "Odebrat téma"
+
+msgid "Add a topic"
+msgstr "Přidat téma"
+
+msgid "Servers must match all selected topics."
+msgstr "Servery musí odpovídat všem vybraným tématům."
+
+msgid "Clear filters"
+msgstr "Vymazat filtry"
+
+msgid "No matching servers."
+msgstr "Žádné odpovídající servery."

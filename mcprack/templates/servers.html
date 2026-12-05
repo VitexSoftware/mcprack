@@ -11,6 +11,33 @@
   <form id="server-selection-form" method="post" action="{{ url_for('catalog.selection') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {% if servers %}
+    <div class="server-filters" id="server-filters" hidden>
+      <div class="form-group">
+        <label for="server-name-filter">{{ _('Server name') }}</label>
+        <input type="search" id="server-name-filter" list="server-name-suggestions"
+               placeholder="{{ _('Search by server name') }}" autocomplete="off">
+        <datalist id="server-name-suggestions">
+          {% for server in servers %}
+          <option value="{{ server.name }}">{{ server.label }}</option>
+          {% if server.label != server.name %}<option value="{{ server.label }}">{{ server.name }}</option>{% endif %}
+          {% endfor %}
+        </datalist>
+      </div>
+      <div class="form-group">
+        <label for="server-topic-filter">{{ _('Topics') }}</label>
+        <div class="topic-pillbox">
+          <div id="selected-server-topics" class="topic-pills" aria-live="polite"
+               data-remove-label="{{ _('Remove topic') }}"></div>
+          <select id="server-topic-filter" aria-describedby="server-topic-help" {{ 'disabled' if not available_topics else '' }}>
+            <option value="">{{ _('Add a topic') }}</option>
+            {% for topic in available_topics %}<option value="{{ topic }}">{{ topic }}</option>{% endfor %}
+          </select>
+        </div>
+        <small id="server-topic-help" class="text-muted">{{ _('Servers must match all selected topics.') }}</small>
+      </div>
+      <button type="button" id="clear-server-filters" class="btn btn-sm btn-secondary">{{ _('Clear filters') }}</button>
+      <p id="server-filter-empty" class="text-muted" role="status" hidden>{{ _('No matching servers.') }}</p>
+    </div>
     <div class="table-scroll">
       <table class="datatable" id="server-selection-table" data-dt-page-length="25">
         <thead>
@@ -18,6 +45,7 @@
             <th data-orderable="false" data-searchable="false">{{ _('Select') }}</th>
             <th>{{ _('Server') }}</th>
             <th>{{ _('Category') }}</th>
+            <th>{{ _('Topics') }}</th>
             <th>{{ _('Transport') }}</th>
             <th>{{ _('Access') }}</th>
             <th data-orderable="false" data-searchable="false">{{ _('Actions') }}</th>
@@ -27,7 +55,8 @@
           {% for server in servers %}
           {% set permitted = server.id in allowed_ids %}
           {% set selectable = permitted and server.enabled %}
-          <tr>
+          <tr data-server-name="{{ server.name }}" data-server-label="{{ server.label }}"
+              data-server-topics="{{ server_topics[server.id] | tojson | forceescape }}">
             <td>
               <input type="checkbox" class="server-checkbox" name="server_id" value="{{ server.id }}"
                      {{ "checked" if server.id in selected_ids else "" }} {{ "disabled" if not selectable and server.id not in selected_ids else "" }}
@@ -46,6 +75,9 @@
               </div>
             </td>
             <td>{{ server.category or '—' }}</td>
+            <td>
+              {% for topic in server_topics[server.id] %}<span class="badge">{{ topic }}</span> {% else %}<span class="text-muted">—</span>{% endfor %}
+            </td>
             <td>
               <span class="badge {{ 'badge-stdio' if server.transport == 'stdio' else 'badge-http' }}">
                 {{ server.transport | upper }}

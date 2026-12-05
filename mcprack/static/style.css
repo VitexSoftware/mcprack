@@ -1369,6 +1369,28 @@ tr.row-warn {
   white-space: nowrap;
 }
 
+.server-filters {
+  margin-bottom: var(--space-lg);
+}
+
+.topic-pillbox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.topic-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.topic-pill {
+  cursor: pointer;
+  font: inherit;
+}
+
 .badge-success,
 .badge-ok {
   background-color: rgba(16, 185, 129, 0.2);
