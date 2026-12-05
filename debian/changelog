@@ -1,5 +1,6 @@
-mcprack (1.9.0-1) UNRELEASED; urgency=medium
+mcprack (1.10.0-1) unstable; urgency=medium
 
+  [ Vítězslav Dvořák ]
   * Make the chat tool limit configurable, warn when tools are omitted, and
     show the number of tools and contributing and selected servers.
   * Add a per-user FastMCP composition endpoint and aggregate client configs.
@@ -50,7 +51,10 @@ mcprack (1.9.0-1) UNRELEASED; urgency=medium
     executed calls are audited. Administrators allow it per user
     (users.chat_allowed, default allowed). vitex#216
   * Suggests: cline-client, mcprack-sync-cline (both in repo.vitexsoftware.com).
- -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 12 Nov 2026 15:33:24 +0100
+  [ vitex ]
+  * Release 1.10.0
+
+ -- vitex <info@vitexsoftware.cz>  Sat, 05 Dec 2026 14:59:58 +0100
 
 mcprack (1.7.0-1) UNRELEASED; urgency=medium
 
