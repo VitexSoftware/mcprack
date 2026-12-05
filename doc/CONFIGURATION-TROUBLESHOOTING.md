@@ -6,6 +6,29 @@ This guide helps diagnose and fix common MCprack configuration issues, particula
 
 ---
 
+## HTTP 500 After a Database Restart
+
+PostgreSQL restarting closes existing connections. On older releases,
+requests such as login or MFA may then fail with
+`psycopg2.OperationalError: SSL connection has been closed unexpectedly`
+when SQLAlchemy reuses an idle connection from its pool.
+
+MCprack enables `pool_pre_ping` by default through
+`Config.SQLALCHEMY_ENGINE_OPTIONS`: each reused connection is checked and
+dead connections are replaced before the request's database query. Custom
+configuration classes that replace `SQLALCHEMY_ENGINE_OPTIONS` should retain
+`"pool_pre_ping": True`.
+
+This handles stale pooled connections, not an ongoing database outage or a
+connection lost during a transaction. Such failures still propagate, and
+`/health` reports HTTP 503 when its database check fails.
+
+Check the database service and `/var/log/mcprack/error.log`. After deploying
+the fix, restart mcprack to load the new engine options; do not rotate
+`SECRET_KEY` or change MFA settings for this error.
+
+---
+
 ## Worker Failed to Boot After an Upgrade (HTTP 502)
 
 Gunicorn's `Worker failed to boot` message is a summary. Read the underlying

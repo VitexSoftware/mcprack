@@ -152,6 +152,7 @@ class Config:
         "SQLALCHEMY_DATABASE_URI", "sqlite:////var/lib/mcprack/mcprack.db"
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
 
     # Base URL mcprack is actually reachable at (e.g. "https://mcprack.example.com"),
     # used only by `mcprack user config show/download` (see cli.py) to build

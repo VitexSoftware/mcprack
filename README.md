@@ -555,6 +555,11 @@ Prefer separate tokens with the minimum required scopes.
 `python3-psycopg2`) and MySQL (`mysql+pymysql://...`, needs `PyMySQL` /
 `python3-pymysql`) both work — see `requirements-db.txt`.
 
+Pooled database connections are checked before reuse (`pool_pre_ping`), so
+connections closed by a database restart are replaced before a request uses
+them. This does not retry transactions interrupted by an outage or hide an
+unavailable database; see [Configuration troubleshooting](doc/CONFIGURATION-TROUBLESHOOTING.md#http-500-after-a-database-restart).
+
 ## Credentials (Vaultwarden)
 
 In the server edit form, each environment variable row has a "citlivé"
