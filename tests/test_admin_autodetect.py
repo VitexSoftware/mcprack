@@ -76,3 +76,32 @@ def test_autodetect_skips_existing_servers(app, client):
     assert b"No new MCP servers detected" in resp.data
     with app.app_context():
         assert McpServer.query.filter_by(name="warden-mcp").count() == 1
+
+
+def test_autodetect_assigns_unique_prefixes_to_normalized_name_collisions(app, client):
+    _login_admin(client)
+    detected = [
+        {
+            "name": "multiflexi",
+            "label": "MultiFlexi",
+            "transport": "stdio",
+            "command": "/usr/bin/multiflexi-mcp",
+        },
+        {
+            "name": "mcprack-multiflexi",
+            "label": "MCprack MultiFlexi",
+            "transport": "stdio",
+            "command": "/usr/bin/multiflexi-mcp",
+        },
+    ]
+
+    with patch("mcprack.admin.detection.detect_local_mcp_servers", return_value=detected):
+        response = client.post("/admin/servers/autodetect", follow_redirects=True)
+
+    assert response.status_code == 200
+    with app.app_context():
+        prefixes = {
+            server.tool_prefix
+            for server in McpServer.query.order_by(McpServer.id).all()
+        }
+        assert prefixes == {"multiflexi", "multiflexi_2"}

@@ -30,6 +30,7 @@ from . import server_changes
 from . import passwords
 from . import appstream_icons
 from . import secret_store
+from . import tool_prefix as tool_prefix_rules
 from . import user_proxy
 from . import vaultwarden
 from .auth import admin_required
@@ -739,7 +740,9 @@ def servers_autodetect():
     if blocked:
         return blocked
     detected = detection.detect_local_mcp_servers()
-    existing_names = {s.name for s in McpServer.query.all()}
+    existing_servers = McpServer.query.all()
+    existing_names = {s.name for s in existing_servers}
+    taken_prefixes = {s.tool_prefix for s in existing_servers if s.tool_prefix}
 
     created = []
     for entry in detected:
@@ -747,6 +750,8 @@ def servers_autodetect():
             continue
 
         server = McpServer(name=entry["name"])
+        server.tool_prefix = tool_prefix_rules.unique(server.name, taken_prefixes)
+        taken_prefixes.add(server.tool_prefix)
         server.label = entry["label"]
         server.transport = entry["transport"]
         server.category = entry.get("category", "auto-detected")

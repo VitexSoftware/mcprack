@@ -2844,7 +2844,7 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 
 .chat-form-actions {
   display: flex;
-  flex: 0 1 30rem;
+  flex: 0 1 7.5rem;
   min-width: 0;
   flex-direction: column;
   gap: var(--space-xs);
@@ -2853,6 +2853,7 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 .chat-meters-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  width: 100%;
   gap: var(--space-sm);
 }
 
@@ -2869,11 +2870,11 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
   display: flex;
   flex: 1;
   flex-direction: column-reverse;
-  gap: 1px;
+  gap: 0;
   padding: 2px;
   border: 1px solid #777;
   border-radius: 3px;
-  background: #e8e8e8;
+  background: #292929;
 }
 
 .chat-context-segment {
@@ -2900,10 +2901,11 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
   display: flex;
   align-items: center;
   gap: var(--space-xs);
-  min-height: 32px;
+  min-height: 60px;
   margin-top: var(--space-sm);
   padding: var(--space-xs) var(--space-sm);
   overflow-x: auto;
+  overflow-y: visible;
   border: 1px solid var(--color-border);
   border-radius: var(--border-radius-md) var(--border-radius-md) 0 0;
   background: var(--color-bg-secondary);
@@ -2940,6 +2942,8 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
   border-radius: 50%;
   background: var(--color-surface);
   box-shadow: var(--shadow-sm);
+  transform-origin: center;
+  transition: transform 180ms ease, box-shadow 180ms ease;
 }
 
 .chat-server-icon {
@@ -2948,6 +2952,33 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
   height: 20px;
   border-radius: 50%;
   object-fit: contain;
+}
+
+.chat-server-item:hover,
+.chat-server-item:focus-visible {
+  transform: scale(2);
+  box-shadow: var(--shadow-md, var(--shadow-sm));
+  z-index: 2;
+}
+
+.chat-server-item:has(+ .chat-server-item:hover),
+.chat-server-item:has(+ .chat-server-item:focus-visible),
+.chat-server-item:hover + .chat-server-item,
+.chat-server-item:focus-visible + .chat-server-item {
+  transform: scale(1.5);
+  z-index: 1;
+}
+
+@supports not selector(:has(*)) {
+  .chat-server-item:hover + .chat-server-item {
+    transform: scale(1.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-server-item {
+    transition: none;
+  }
 }
 
 .chat-server-item.is-inactive .chat-server-icon,
@@ -3089,7 +3120,7 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
   .chat-form { flex-direction: column; align-items: stretch; }
   .chat-form textarea { flex: 0 0 auto; }
   .chat-form-actions { flex-basis: auto; }
-  .chat-meters-row { grid-template-columns: 1fr; }
+  .chat-meters-row { grid-template-columns: 1fr; width: 100%; }
   .chat-context-meter { min-height: var(--chat-input-height, 0px); }
   .chat-controls .btn { width: 100%; }
   .chat-msg, .chat-tool { max-width: 100%; width: 100%; }
