@@ -16,7 +16,8 @@
       <button type="button" id="chat-download-md" class="btn btn-secondary">{{ _('Download Markdown') }}</button>
       <button type="button" id="chat-download-json" class="btn btn-secondary">{{ _('Download JSON') }}</button>
       <button type="button" id="chat-save" class="btn btn-secondary">{{ _('Save chat') }}</button>
-      <button type="button" id="chat-new" class="btn btn-secondary">{{ _('New chat') }}</button>
+      <button type="button" id="chat-compact" class="btn btn-secondary" title="{{ _('Replace the conversation with its summary to free the context window (/compact)') }}">{{ _('Compact') }}</button>
+      <button type="button" id="chat-new" class="btn btn-secondary" title="{{ _('Start a new chat (/clear)') }}">{{ _('New chat') }}</button>
     </div>
     {% endif %}
   </div>
@@ -105,6 +106,22 @@
        data-t-storage-value="{{ _('Storage: {used} / {limit} ({percent})') }}"
        data-t-storage-unavailable="{{ _('Storage: quota unavailable') }}"
        data-servers-url="{{ url_for('chat.servers') }}"
+       data-compact-url="{{ url_for('chat.compact') }}"
+       data-price-input="{{ price_input }}"
+       data-price-output="{{ price_output }}"
+       data-credit-unit="{{ credit_unit }}"
+       data-t-usage-value="{{ _('Used: {total} tokens (input {input}, output {output})') }}"
+       data-t-usage-cost="{{ _('cost {cost} {unit}') }}"
+       data-t-usage-empty="{{ _('Used: 0 tokens') }}"
+       data-t-usage-estimated="{{ _('(estimated)') }}"
+       data-t-compacting="{{ _('Summarizing the conversation…') }}"
+       data-t-compacted="{{ _('The conversation ({count} messages) was replaced by its summary.') }}"
+       data-t-compact-request="{{ _('Summarize our conversation so far.') }}"
+       data-t-compact-nothing="{{ _('There is nothing to compact yet.') }}"
+       data-t-commands="{{ _('Commands: /compact summarizes the conversation to free the context window, /clear starts a new chat, /help shows this list.') }}"
+       data-t-overflow-actions="{{ _('Free the context window:') }}"
+       data-t-checking="{{ _('Checking…') }}"
+       data-t-tools-selected="{{ _('Tools are chosen per message because they do not all fit.') }}"
        data-t-empty="{{ _('Ask anything. The assistant can use the MCP servers you selected; you approve every tool call.') }}"
        data-t-limit="{{ _('Stopped after too many tool rounds - ask again to continue.') }}">
     <div id="chat-log" class="chat-log" aria-live="polite"></div>
@@ -126,6 +143,13 @@
     </div>
     <nav id="chat-server-strip" class="chat-server-strip" aria-label="{{ _('MCP servers in this chat') }}">
       <span class="chat-server-strip-label">{{ _('MCP') }}</span>
+      {% for server in strip_servers %}
+      <a class="chat-server-item is-checking" href="{{ server.page_url }}" data-server-id="{{ server.id }}"
+         title="{{ server.label }}: {{ _('Checking…') }}" aria-label="{{ server.label }}: {{ _('Checking…') }}">
+        <img class="chat-server-icon" src="{{ server.icon_url }}" alt="" loading="lazy" width="20" height="20">
+        <span class="visually-hidden">{{ server.label }}</span>
+      </a>
+      {% endfor %}
     </nav>
     <div class="chat-artifacts">
       <div class="chat-artifacts-head">
@@ -138,7 +162,7 @@
       <ul id="chat-artifact-list" class="chat-artifact-list"></ul>
     </div>
     <form id="chat-form" class="chat-form">
-      <textarea id="chat-input" rows="3" placeholder="{{ _('Message… (Enter to send, Shift+Enter for a new line)') }}" aria-label="{{ _('Message') }}"></textarea>
+      <textarea id="chat-input" rows="3" placeholder="{{ _('Message… (Enter to send, Shift+Enter for a new line, /help for commands)') }}" aria-label="{{ _('Message') }}"></textarea>
       <div class="chat-form-actions">
         <div class="chat-meters-row">
           <div class="chat-context" role="status" aria-live="polite">
@@ -152,6 +176,9 @@
               <span class="chat-context-segment {% if index < 14 %}is-green{% elif index < 18 %}is-yellow{% else %}is-red{% endif %}"></span>
               {% endfor %}
             </div>
+          </div>
+          <div class="chat-context chat-usage" role="status" aria-live="polite">
+            <span id="chat-usage-label">{{ _('Used: 0 tokens') }}</span>
           </div>
           <div class="chat-context chat-quota" role="status" aria-live="polite">
             <div>

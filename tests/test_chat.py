@@ -25,6 +25,7 @@ TOOLS = [
 def erin(app, monkeypatch):
     app.config.update(LLM, PUBLIC_BASE_URL="https://mcprack.example.com")
     chat._tools_cache.clear()
+    chat._tools_errors.clear()
     with app.app_context():
         user = User(username="erin", auth_type="local")
         user.set_password(PW)
@@ -130,6 +131,7 @@ def test_server_strip_marks_unsubscribed_unconfigured_and_unavailable(app, clien
         McpServer.query.filter_by(name="zabbix").one().required_env_keys = []
         db.session.commit()
     chat._tools_cache.clear()
+    chat._tools_errors.clear()
 
     def down(*args, **kwargs):
         raise probe.McpCallError("could not connect: refused")
@@ -533,6 +535,7 @@ def _approve(client, alias="zabbix_host_delete_"):
 
 def _approved(client, alias="zabbix_host_delete_"):
     chat._tools_cache.clear()
+    chat._tools_errors.clear()
     tools = client.get("/chat/api/tools").get_json()["tools"]
     return next(tool for tool in tools if tool["name"] == alias)["always_approved"]
 

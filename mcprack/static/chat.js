@@ -28,6 +28,8 @@
   var usageBytes = 0;
   var quotaBytes = 0;
   var savedChats = {};
+  var USAGE_KEY = STORE + '-usage';
+  var toolServers = null;  // servers the model picked for the current turn
   var chatId = load(CHAT_KEY);
   if (!chatId) {
     chatId = window.crypto && crypto.randomUUID ? crypto.randomUUID() :
@@ -132,10 +134,56 @@
       body: JSON.stringify(body)
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (data) {
-        if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+        if (!r.ok) {
+          var err = new Error(data.error || ('HTTP ' + r.status));
+          err.status = r.status;
+          throw err;
+        }
         return data;
       });
     });
+  }
+
+  // Tokens this chat used, as the LLM reported them (or estimated), and their price.
+  var usage = { chat: null, input: 0, output: 0, estimated: false };
+  try {
+    var storedUsage = JSON.parse(load(USAGE_KEY) || 'null');
+    if (storedUsage && typeof storedUsage.input === 'number') usage = storedUsage;
+  } catch (e) { /* start from zero */ }
+  function renderUsage() {
+    var label = document.getElementById('chat-usage-label');
+    if (!label) return;
+    var total = usage.input + usage.output;
+    if (!total) { label.textContent = d.tUsageEmpty; return; }
+    var text = d.tUsageValue.replace('{total}', total.toLocaleString())
+      .replace('{input}', usage.input.toLocaleString()).replace('{output}', usage.output.toLocaleString());
+    var priceIn = parseFloat(d.priceInput) || 0;
+    var priceOut = parseFloat(d.priceOutput) || 0;
+    if (priceIn || priceOut) {
+      var cost = (usage.input * priceIn + usage.output * priceOut) / 1e6;
+      text += ' · ' + d.tUsageCost.replace('{cost}', cost.toLocaleString(undefined, {
+        minimumFractionDigits: 2, maximumFractionDigits: cost < 1 ? 4 : 2
+      })).replace('{unit}', d.creditUnit);
+    }
+    if (usage.estimated) text += ' ' + d.tUsageEstimated;
+    label.textContent = text;
+  }
+  function addUsage(reported, fallbackInput) {
+    if (usage.chat !== chatId) usage = { chat: chatId, input: 0, output: 0, estimated: false };
+    if (reported && (reported.prompt_tokens || reported.completion_tokens)) {
+      usage.input += reported.prompt_tokens || 0;
+      usage.output += reported.completion_tokens || 0;
+    } else if (fallbackInput) {
+      usage.input += fallbackInput;
+      usage.estimated = true;
+    }
+    save(USAGE_KEY, JSON.stringify(usage));
+    renderUsage();
+  }
+  function resetUsage() {
+    usage = { chat: chatId, input: 0, output: 0, estimated: false };
+    save(USAGE_KEY, JSON.stringify(usage));
+    renderUsage();
   }
 
   function removeArtifact(item) {
@@ -266,6 +314,8 @@
     }).then(function (data) {
       chatId = chatIdToOpen;
       savedChats[chatId] = true;
+      toolServers = null;
+      if (usage.chat !== chatId) resetUsage();
       artifacts = data.artifacts || [];
       var byId = {};
       artifacts.forEach(function (item) { byId[item.id] = item; });
@@ -374,7 +424,8 @@
         var used = res.used.toLocaleString();
         var container = contextMeter.parentNode;
         container.classList.remove('is-warning', 'is-full');
-        contextNote.textContent = res.note ? d.tContextIncomplete : '';
+        contextNote.textContent = [res.note ? d.tContextIncomplete : '', res.tools_selected ? d.tToolsSelected : '']
+          .filter(Boolean).join(' ');
         if (res.limit === null) {
           contextLabel.textContent = d.tContextUnknown.replace('{used}', used);
           updateContextMeter(null);
@@ -481,7 +532,22 @@
     highlightJson(resultPre);
     details.appendChild(resultPre);
     (items || []).forEach(function (item) { renderArtifact(details, item); });
-    card.appendChild(details); scroll();
+    card.appendChild(details);
+    // A generated image is the answer the user waits for: show it in the
+    // conversation, not only inside the collapsed result.
+    (items || []).forEach(function (item) {
+      if (!item || item.source !== 'mcp' || !item.mime_type || item.mime_type.indexOf('image/') !== 0) return;
+      var link = el('a', 'chat-tool-image');
+      link.href = item.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      var image = el('img', 'chat-tool-artifact-image');
+      image.src = item.url;
+      image.alt = item.name || '';
+      link.appendChild(image);
+      card.appendChild(link);
+    });
+    scroll();
   }
 
   function setToolRunning(card, on) {
@@ -594,11 +660,15 @@
   function turn(round) {
     if (round >= MAX_ROUNDS) { bubble('note', d.tLimit); return Promise.resolve(); }
     if (window.pixelCaterpillar) window.pixelCaterpillar.start();
-    return post(d.completeUrl, {
+    var body = {
       messages: messages, chat_id: chatId,
       artifact_ids: artifacts.map(function (item) { return item.id; })
-    }).then(function (res) {
+    };
+    if (toolServers) body.tool_servers = toolServers;
+    return post(d.completeUrl, body).then(function (res) {
       if (window.pixelCaterpillar) window.pixelCaterpillar.complete();
+      if (res.tool_servers) toolServers = res.tool_servers;
+      addUsage(res.usage);
       if (res.note) bubble('note', res.note);
       var msg = res.message;
       msg.created_at = new Date().toISOString();
@@ -623,8 +693,58 @@
       }, Promise.resolve()).then(function () { return turn(round + 1); });
     }).catch(function (err) {
       if (window.pixelCaterpillar) window.pixelCaterpillar.stop();
-      bubble('error', err.message, new Date().toISOString());
+      var b = bubble('error', err.message, new Date().toISOString());
+      if (err.status === 413) overflowActions(b);
     });
+  }
+
+  // Under a "does not fit" error: the two ways out, as buttons.
+  function overflowActions(b) {
+    var row = el('div', 'chat-overflow-actions');
+    row.appendChild(el('span', 'text-sm', d.tOverflowActions));
+    var compactBtn = el('button', 'btn btn-primary btn-sm', '/compact'); compactBtn.type = 'button';
+    var clearBtn = el('button', 'btn btn-secondary btn-sm', '/clear'); clearBtn.type = 'button';
+    compactBtn.addEventListener('click', function () { row.remove(); runCommand('/compact'); });
+    clearBtn.addEventListener('click', function () { row.remove(); runCommand('/clear'); });
+    row.appendChild(compactBtn);
+    row.appendChild(clearBtn);
+    b.appendChild(row);
+    scroll();
+  }
+
+  function compactChat() {
+    var conversation = messages.filter(function (m) { return m.role !== 'note'; });
+    if (!conversation.length) { bubble('note', d.tCompactNothing); return Promise.resolve(); }
+    busy(true);
+    var status = bubble('note', d.tCompacting);
+    if (window.pixelCaterpillar) window.pixelCaterpillar.start();
+    return post(d.compactUrl, { messages: conversation, chat_id: chatId }).then(function (res) {
+      if (window.pixelCaterpillar) window.pixelCaterpillar.complete();
+      addUsage(res.usage);
+      var now = new Date().toISOString();
+      messages = [
+        { role: 'user', content: d.tCompactRequest, created_at: now },
+        { role: 'assistant', content: res.summary, created_at: now }
+      ];
+      toolServers = null;
+      persist();
+      render();
+      bubble('note', d.tCompacted.replace('{count}', res.compacted));
+      var update = savedChats[chatId] ? saveHistory() : Promise.resolve();
+      return update;
+    }).catch(function (err) {
+      if (window.pixelCaterpillar) window.pixelCaterpillar.stop();
+      status.remove();
+      bubble('error', err.message, new Date().toISOString());
+    }).then(function () { busy(false); input.focus(); });
+  }
+
+  function runCommand(text) {
+    var command = text.trim().toLowerCase();
+    if (command === '/clear' || command === '/new') { newChat(); return true; }
+    if (command === '/compact') { compactChat(); return true; }
+    if (command === '/help' || command === '/?') { bubble('note', d.tCommands); return true; }
+    return false;
   }
 
   // Stored replies are shown as text first, then rendered by the server again.
@@ -656,26 +776,33 @@
     renderStored(replies);
   }
 
+  // The page draws the subscribed servers grey ("checking"); this colours
+  // them by what /api/servers found. Only subscribed servers are shown:
+  // every available one made the strip unreadable.
   function renderServerStrip(data) {
     var strip = document.getElementById('chat-server-strip');
     if (!strip) return;
-    Array.prototype.forEach.call(strip.querySelectorAll('.chat-server-item'), function (node) {
-      node.remove();
-    });
-    // Only the user's subscribed servers: every available one made the strip unreadable.
+    var shown = {};
     (data.servers || []).filter(function (server) { return server.selected; }).forEach(function (server) {
-      var link = el('a', 'chat-server-item is-' + server.state);
+      var id = String(server.id);
+      shown[id] = true;
+      var link = strip.querySelector('.chat-server-item[data-server-id="' + id + '"]');
+      if (!link) {
+        link = el('a', 'chat-server-item');
+        link.dataset.serverId = id;
+        var icon = serverIcon({ server_icon_url: server.icon_url, server: server.label });
+        if (icon) link.appendChild(icon);
+        link.appendChild(el('span', 'visually-hidden', server.label));
+        strip.appendChild(link);
+      }
+      var running = link.classList.contains('is-running');
+      link.className = 'chat-server-item is-' + server.state + (running ? ' is-running' : '');
       link.href = server.page_url;
       link.title = server.label + ': ' + server.status_label;
-      link.dataset.serverId = String(server.id);
       link.setAttribute('aria-label', link.title);
-      var icon = serverIcon({
-        server_icon_url: server.icon_url,
-        server: server.label
-      });
-      if (icon) link.appendChild(icon);
-      link.appendChild(el('span', 'visually-hidden', server.label));
-      strip.appendChild(link);
+    });
+    Array.prototype.forEach.call(strip.querySelectorAll('.chat-server-item'), function (node) {
+      if (!shown[node.dataset.serverId]) node.remove();
     });
   }
 
@@ -749,6 +876,8 @@
     ev.preventDefault();
     var text = input.value.trim();
     if ((!text && !artifacts.length) || send.disabled) return;
+    if (text.charAt(0) === '/' && runCommand(text)) { input.value = ''; return; }
+    toolServers = null;
     if (!text) text = 'Process the attached file' + (artifacts.length > 1 ? 's' : '') + '.';
     if (!messages.length) log.textContent = '';
     input.value = '';
@@ -769,7 +898,7 @@
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); form.requestSubmit(); }
   });
   input.addEventListener('input', scheduleContext);
-  document.getElementById('chat-new').addEventListener('click', function () {
+  function newChat() {
     var previousChatId = chatId;
     fetch(d.artifactsUrl + '/' + encodeURIComponent(previousChatId), {
       method: 'DELETE',
@@ -784,10 +913,17 @@
         return (c === 'x' ? r : (r & 3 | 8)).toString(16);
       });
     save(CHAT_KEY, chatId);
+    toolServers = null;
     persist();
+    resetUsage();
     render();
     renderArtifactList();
     input.focus();
+  }
+  document.getElementById('chat-new').addEventListener('click', newChat);
+  var compactButton = document.getElementById('chat-compact');
+  if (compactButton) compactButton.addEventListener('click', function () {
+    if (!send.disabled) compactChat();
   });
   document.getElementById('chat-download-md').addEventListener('click', function () {
     download(markdownExport(), 'text/markdown;charset=utf-8', 'md');
@@ -812,6 +948,7 @@
     });
   }
 
+  if (usage.chat !== chatId) resetUsage(); else renderUsage();
   render();
   loadServerData();
   loadArtifacts().catch(function (err) { bubble('error', err.message); });

@@ -42,7 +42,7 @@ from flask_login import current_user, login_required
 from markdown_it import MarkdownIt
 from sqlalchemy import or_
 
-from . import audit, catalog, chat_artifacts, probe, secret_store, vaultwarden
+from . import audit, catalog, chat_artifacts, chat_context, probe, secret_store, vaultwarden
 from .config_formats import recommended_llm
 from .extensions import db, limiter
 from .models import ChatHistory, ChatPreset, ChatPresetServer, ChatPresetShare, ChatToolApproval, User
@@ -54,7 +54,9 @@ DEFAULT_SYSTEM_PROMPT = (
     "You are an assistant inside mcprack, a catalog of MCP servers. The tools you can call come from the "
     "MCP servers this chat is scoped to; each tool name starts with its server's name. Use them when they "
     "help to answer; the user approves each call. Say plainly when a tool failed or you do not know. "
-    "After a tool result, use it to answer and do not repeat an identical call. Answer in the user's language."
+    "After a tool result, use it to answer and do not repeat an identical call. Images and files a tool "
+    "returns are shown to the user in the chat automatically; do not repeat their data or links. "
+    "Answer in the user's language."
 )
 MAX_MESSAGES = 200
 MAX_MESSAGE_CHARS = 100_000
@@ -72,6 +74,10 @@ _ALIAS_UNSAFE = re.compile(r"[^A-Za-z0-9_-]")
 
 # (user id, token version, server id, limit) -> (expires, tools, incomplete)
 _tools_cache: dict = {}
+# same key -> (expires, error message): a server that failed to list is not
+# asked again on every chat round while it is down
+_tools_errors: dict = {}
+TOOLS_ERROR_TTL_SECONDS = 60
 _tools_lock = threading.Lock()
 _agent_model_cache: dict = {}
 
@@ -102,7 +108,8 @@ class ContextOverflow(ChatError):
     `used` / `limit` are the token counts it reported, when it did."""
 
     def __init__(self, used=None, limit=None):
-        super().__init__("the conversation does not fit into the model's context - start a new chat")
+        super().__init__("the conversation does not fit into the model's context - "
+                         "type /compact to summarize it or /clear to start a new chat")
         self.used, self.limit = used, limit
 
 
@@ -321,22 +328,27 @@ def _user_tools(user, servers, refresh=False):
     limit = int(current_app.config.get("CHAT_MAX_TOOLS", MAX_TOOLS))
     if limit < 1:
         raise ValueError("CHAT_MAX_TOOLS must be a positive integer")
-    found, missing = {}, []
+    found, missing, errors = {}, [], {}
     with _tools_lock:
         for server in servers:
-            hit = _tools_cache.get((user.id, version, server.id, limit))
+            key = (user.id, version, server.id, limit)
+            hit = _tools_cache.get(key)
+            failed = _tools_errors.get(key)
             if hit and not refresh and hit[0] > now:
                 found[server.id] = (hit[1], hit[2])
+            elif failed and not refresh and failed[0] > now:
+                errors[server.name] = failed[1]
             else:
                 missing.append(server)
-    errors = {}
     if missing:
         # URLs need the app/request context, so they are built here; the
-        # threads only do HTTP.
+        # threads only do HTTP. A cold stdio proxy needs 10-15 s to start, so
+        # listing waits at least CHAT_TOOLS_LIST_TIMEOUT.
+        list_timeout = float(current_app.config.get("CHAT_TOOLS_LIST_TIMEOUT", 30))
         jobs = {
             server.id: (
                 catalog._chat_relay_url(user, server.id),
-                min(60.0, catalog._proxy_request_timeout(server, user)),
+                min(60.0, max(list_timeout, catalog._proxy_request_timeout(server, user))),
             )
             for server in missing
         }
@@ -350,10 +362,13 @@ def _user_tools(user, servers, refresh=False):
                 tools, incomplete = futures[server.id].result()
             except probe.McpCallError as exc:
                 errors[server.name] = str(exc)
+                with _tools_lock:
+                    _tools_errors[(user.id, version, server.id, limit)] = (now + TOOLS_ERROR_TTL_SECONDS, str(exc))
                 continue
             found[server.id] = (tools, incomplete)
             with _tools_lock:
                 _tools_cache[(user.id, version, server.id, limit)] = (now + TOOLS_TTL_SECONDS, tools, incomplete)
+                _tools_errors.pop((user.id, version, server.id, limit), None)
 
     approvals = {
         (row.server_id, row.tool_name): row
@@ -546,6 +561,81 @@ def _fixed_context_tokens(system, tools):
     return _estimate_tokens(tools) + _estimate_tokens({"role": "system", "content": system})
 
 
+def _server_label(scope, server_id):
+    for server in scope:
+        if server.id == server_id:
+            return server.label or server.name
+    return str(server_id)
+
+
+def _tools_budget(budget, system, messages):
+    """Tokens the tool definitions may take: their configured share of the
+    input budget, or more when the conversation leaves room for it."""
+    share = float(current_app.config.get("CHAT_TOOLS_CONTEXT_SHARE", 0.5))
+    share = min(0.9, max(0.1, share))
+    room = budget - _estimate_tokens({"role": "system", "content": system}) - sum(
+        _estimate_tokens(m) for m in messages
+    )
+    return max(int(budget * share), room)
+
+
+def _route_servers(llm, entries, scope, messages, timeout, usage):
+    """Ask the model which servers the latest message needs. Returns server
+    ids, or None when it could not tell (the caller then takes servers in
+    order). The first try asks a thinking model not to think (llama.cpp's
+    chat_template_kwargs); a provider that refuses that gets a plain request."""
+    router, numbers = chat_context.router_messages(entries, {s.id: s for s in scope}, messages)
+    attempts = (
+        {"max_tokens": 256, "chat_template_kwargs": {"enable_thinking": False}},
+        {"max_tokens": llm.get("max_output_tokens") or 2048},
+    )
+    started = time.monotonic()
+    for extra in attempts:
+        payload = {"model": llm["model"], "stream": False, "temperature": 0, "messages": router, **extra}
+        remaining = timeout - (time.monotonic() - started)
+        if remaining < 5:
+            break
+        try:
+            answer = _llm_request(llm, payload, remaining)
+        except ChatError as exc:
+            logger.info("chat: server routing request failed: %s", exc)
+            continue
+        chat_context.add_usage(usage, answer)
+        picked = chat_context.parse_router_answer(answer, numbers)
+        if picked is not None:
+            return picked
+    return None
+
+
+def _plan_request_tools(llm, entries, scope, messages, system, budget, routed, usage, timeout):
+    """(tools for the LLM, routed server ids or None, left-out server ids).
+
+    All tools when they fit their budget; else the servers the model picked
+    for this turn (`routed`, from the page, or a routing request), always
+    with the servers whose tools it already called in this turn."""
+    if not entries:
+        return [], None, []
+    if budget is None:
+        return _llm_tools(entries), None, []
+    tools_budget = _tools_budget(budget, system, messages)
+    tools, _sent, left_out, _compacted = chat_context.plan_tools(entries, tools_budget)
+    if not left_out:
+        return tools, None, []
+    scope_ids = {server.id for server in scope}
+    if routed is not None:
+        chosen = [sid for sid in routed if sid in scope_ids]
+    else:
+        # leave the answer itself at least half of the LLM wait
+        chosen = _route_servers(llm, entries, scope, messages, timeout / 2, usage)
+        if chosen is None:
+            chosen = chat_context.server_order(entries)
+    must = chat_context.current_turn_servers(entries, messages)
+    wanted = must + [sid for sid in chosen if sid not in must]
+    tools, sent, _left, _compacted = chat_context.plan_tools(entries, tools_budget, wanted)
+    every = chat_context.server_order(entries)
+    return tools, sent, [sid for sid in every if sid not in sent]
+
+
 def _tool_call_signature(call):
     function = call["function"]
     arguments = function["arguments"]
@@ -635,9 +725,25 @@ def _page_context():
 def index():
     if getattr(g, "api_token", None) is not None or not current_user.chat_allowed:
         return render_template("chat.html", llm=None, agent=None, chat_denied=True, has_servers=False), 403
+    subscribed = sorted(catalog._selected_enabled_allowed_servers(current_user), key=lambda server: server.name)
+    # Shown at once, grey until /api/servers reports whether each one works.
+    strip = [
+        {
+            "id": server.id,
+            "label": server.label or server.name,
+            "icon_url": url_for("catalog.server_icon", server_id=server.id),
+            "page_url": url_for("catalog.server_page", server_uuid=server.uuid),
+        }
+        for server in subscribed
+    ]
+    cfg = current_app.config
     return render_template(
         "chat.html",
-        has_servers=bool(catalog._selected_enabled_allowed_servers(current_user)),
+        has_servers=bool(subscribed),
+        strip_servers=strip,
+        price_input=float(cfg.get("CHAT_PRICE_INPUT_PER_MTOK") or 0),
+        price_output=float(cfg.get("CHAT_PRICE_OUTPUT_PER_MTOK") or 0),
+        credit_unit=cfg.get("CHAT_CREDIT_UNIT") or "credits",
         **_page_context(),
     )
 
@@ -983,8 +1089,16 @@ def context():
     except (ChatError, chat_artifacts.ChatArtifactError) as exc:
         return _error(str(exc))
     system += _artifact_prompt(artifacts)
-    used = _fixed_context_tokens(system, _llm_tools(entries)) + sum(_estimate_tokens(m) for m in messages)
-    return jsonify(used=used, limit=_input_budget(llm), note=_tools_note(errors, incomplete))
+    budget = _input_budget(llm)
+    tools, left_out = _llm_tools(entries), []
+    if budget is not None and entries:
+        # what /complete sends before it asks the model to pick servers
+        tools, _sent, left_out, _compacted = chat_context.plan_tools(
+            entries, _tools_budget(budget, system, messages)
+        )
+    used = _fixed_context_tokens(system, tools) + sum(_estimate_tokens(m) for m in messages)
+    return jsonify(used=used, limit=budget, note=_tools_note(errors, incomplete),
+                   tools_selected=bool(left_out))
 
 
 @bp.route("/api/complete", methods=["POST"])
@@ -1017,13 +1131,30 @@ def complete():
     payload = {"model": llm["model"], "stream": False}
     if llm.get("max_output_tokens"):
         payload["max_tokens"] = llm["max_output_tokens"]
-    if entries:
-        payload["tools"] = _llm_tools(entries)
-    fixed = _fixed_context_tokens(system, payload.get("tools") or [])
     budget = _input_budget(llm)
     timeout = float(current_app.config.get("CHAT_LLM_TIMEOUT", 100))
-    completed_calls = _completed_tool_signatures(messages)
+    usage = {}
     request_started = time.monotonic()
+    try:
+        routed = _requested_server_ids(body.get("tool_servers"))
+        tools, tool_servers, left_out = _plan_request_tools(
+            llm, entries, scope, messages, system, budget, routed, usage, timeout
+        )
+    except ChatError as exc:
+        return _error(str(exc))
+    if tools:
+        payload["tools"] = tools
+    if left_out and routed is None:
+        offered = ", ".join(_server_label(scope, sid) for sid in tool_servers)
+        if offered:
+            scope_note = _("The model's context window is too small for the tools of all your MCP servers, "
+                           "so this message only offers the tools of: %(servers)s.", servers=offered)
+        else:
+            scope_note = _("The model's context window is too small for the tools of all your MCP servers "
+                           "and none of them seemed needed for this message.")
+        tools_note = f"{tools_note} {scope_note}" if tools_note else scope_note
+    fixed = _fixed_context_tokens(system, payload.get("tools") or [])
+    completed_calls = _completed_tool_signatures(messages)
     try:
         for attempt in (1, 2):
             if budget is None:
@@ -1032,7 +1163,8 @@ def complete():
                 sent, dropped, shortened = _fit_messages(messages, fixed, budget)
             payload["messages"] = [{"role": "system", "content": system}, *sent]
             try:
-                answer = _llm_request(llm, payload, timeout)
+                answer = _llm_request(llm, payload, max(1.0, timeout - (time.monotonic() - request_started)))
+                chat_context.add_usage(usage, answer)
                 break
             except ContextOverflow as exc:
                 if attempt == 2:
@@ -1092,6 +1224,7 @@ def complete():
             retry_payload["messages"] = [{"role": "system", "content": system}, *retry_sent]
             remaining = max(1.0, min(timeout, 110.0 - (time.monotonic() - request_started)))
             answer = _llm_request(llm, retry_payload, remaining)
+            chat_context.add_usage(usage, answer)
             choice = (answer.get("choices") or [{}])[0]
             message = choice.get("message") or {}
             content = message.get("content") if isinstance(message.get("content"), str) else ""
@@ -1142,7 +1275,59 @@ def complete():
         if c["function"]["name"] in entries
     }
     return jsonify(message=reply, content_html=_markdown_html(content), tools=meta, note=tools_note,
-                   model=llm["model"], reasoning=reasoning[:20_000])
+                   model=llm["model"], reasoning=reasoning[:20_000], usage=usage,
+                   tool_servers=tool_servers)
+
+
+@bp.route("/api/compact", methods=["POST"])
+@login_required
+@limiter.limit(lambda: current_app.config.get("CHAT_RATE_LIMIT", "60 per minute"))
+def compact():
+    """/compact: the LLM summarizes the conversation; the page replaces the
+    conversation with the summary to free the context window."""
+    denied = _forbidden()
+    if denied:
+        return denied
+    llm = _llm()
+    if not llm:
+        return _error("no LLM is configured for the chat", 404)
+    body = request.get_json(silent=True) or {}
+    try:
+        messages = _clean_messages(body.get("messages"))
+    except ChatError as exc:
+        return _error(str(exc))
+    budget = _input_budget(llm) or 24_000
+    prompt_tokens = _estimate_tokens({"role": "system", "content": chat_context.COMPACT_PROMPT})
+    transcript = chat_context.compact_transcript(messages, max(1000, budget - prompt_tokens - 200))
+    payload = {
+        "model": llm["model"],
+        "stream": False,
+        "messages": [
+            {"role": "system", "content": chat_context.COMPACT_PROMPT},
+            {"role": "user", "content": transcript},
+        ],
+    }
+    if llm.get("max_output_tokens"):
+        payload["max_tokens"] = llm["max_output_tokens"]
+    usage = {}
+    try:
+        answer = _llm_request(llm, payload, float(current_app.config.get("CHAT_LLM_TIMEOUT", 100)))
+        chat_context.add_usage(usage, answer)
+        message = ((answer.get("choices") or [{}])[0].get("message")) or {}
+        summary = message.get("content") if isinstance(message.get("content"), str) else ""
+        if not summary.strip() and isinstance(message.get("reasoning_content"), str):
+            summary = message["reasoning_content"]
+    except ContextOverflow as exc:
+        return _error(str(exc), 413)
+    except ChatError as exc:
+        return _error(str(exc), 502)
+    except (AttributeError, TypeError, IndexError):
+        return _error("the LLM answer could not be read", 502)
+    summary = summary.strip()
+    if not summary:
+        return _error("the LLM returned an empty summary", 502)
+    return jsonify(summary=summary, content_html=_markdown_html(summary), usage=usage,
+                   compacted=len(messages))
 
 
 def _artifact_view(item, chat_id):

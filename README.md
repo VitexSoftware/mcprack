@@ -1441,6 +1441,10 @@ through a filesystem MCP server instead.
 | `CHAT_LLM_TIMEOUT` / `MCP_PROXY_REQUEST_TIMEOUT` | `100` / `10` s | LLM wait; default MCP request timeout (servers may override it) |
 | `MCP_PROXY_USER_REQUEST_TIMEOUT_MAX` | `900` s | Upper bound for the request timeout a user sets on a server page |
 | `CHAT_MAX_TOOLS` | `128` | Maximum tools sent to the model; set a positive value supported by the LLM provider |
+| `CHAT_TOOLS_LIST_TIMEOUT` | `30` s | Wait for one server's tool list (a cold stdio proxy needs 10-15 s to start) |
+| `CHAT_TOOLS_CONTEXT_SHARE` | `0.5` | Share of the input budget tool definitions may take before the model picks servers per message |
+| `CHAT_PRICE_INPUT_PER_MTOK` / `CHAT_PRICE_OUTPUT_PER_MTOK` | `0` / `0` | LLM price per million input / output tokens; with a price the chat shows the cost of a conversation |
+| `CHAT_CREDIT_UNIT` | `credits` | Unit the cost is shown in (e.g. `USD`, `Kč`, `credits`) |
 | `CHAT_RATE_LIMIT` / `CHAT_TOOL_RATE_LIMIT` | `60` / `120 per minute` | Per-client rate limits |
 | `CHAT_RENDER_RATE_LIMIT` | `60 per minute` | Re-rendering stored replies |
 | `CHAT_ARTIFACT_DIR` | auto | Private filesystem root for chat files |
@@ -1451,6 +1455,21 @@ through a filesystem MCP server instead.
 Long conversations are cut to the LLM's context window per request (the tab
 keeps the whole history) - see *Context budget* under
 [Cline CLI](#cline-cli-recommended-agent).
+
+When the subscribed servers' tool definitions do not fit their share of a
+small context window (a 32k local model cannot take a dozen servers), the
+chat first shortens the tool descriptions and then sends one short routing
+request: the model sees only server names and tool names and answers which
+servers the message needs; only their tools are sent for that turn. Clients
+with large windows (Claude, Copilot) are not affected.
+
+In the chat, `/compact` (or the *Compact* button) replaces the conversation
+with a summary written by the LLM, `/clear` starts a new chat and `/help`
+lists the commands; both ways out are offered under a "does not fit" error.
+Under the message box the chat shows the tokens the conversation used (as the
+LLM reported them) and, when a price is configured, their cost. The icons of
+the subscribed servers appear at once in grey and turn green, orange or red
+once their tool list was checked.
 
 Thinking models (Qwen3.x on llama.cpp) sometimes leave the answer in
 `reasoning_content` when tools are offered; the chat shows it as the answer,

@@ -206,6 +206,18 @@ class Config:
     CHAT_MAX_TOOLS = int(os.environ.get("CHAT_MAX_TOOLS", "128"))
     if CHAT_MAX_TOOLS < 1:
         raise ValueError("CHAT_MAX_TOOLS must be a positive integer")
+    # tools/list wait per server in the chat; a cold stdio proxy needs 10-15 s
+    # to start, longer than the default MCP request timeout.
+    CHAT_TOOLS_LIST_TIMEOUT = float(os.environ.get("CHAT_TOOLS_LIST_TIMEOUT", "30"))
+    # Share of the model's input budget the tool definitions may take. When
+    # the subscribed servers' tools need more, the chat lets the model pick the
+    # servers a message needs and sends only theirs (small context windows).
+    CHAT_TOOLS_CONTEXT_SHARE = float(os.environ.get("CHAT_TOOLS_CONTEXT_SHARE", "0.5"))
+    # What the LLM costs, per million tokens, in CHAT_CREDIT_UNIT; the chat
+    # shows the tokens a conversation used and, with a price, their cost.
+    CHAT_PRICE_INPUT_PER_MTOK = float(os.environ.get("CHAT_PRICE_INPUT_PER_MTOK", "0"))
+    CHAT_PRICE_OUTPUT_PER_MTOK = float(os.environ.get("CHAT_PRICE_OUTPUT_PER_MTOK", "0"))
+    CHAT_CREDIT_UNIT = os.environ.get("CHAT_CREDIT_UNIT", "credits")
     # "Always run" chat approvals lapse after this many days; 0 = never (vitex#265)
     CHAT_TOOL_APPROVAL_DAYS = int(os.environ.get("CHAT_TOOL_APPROVAL_DAYS", "90"))
     # Optional second chat engine: SpojeNetIT policy-agent (OpenAI-compatible

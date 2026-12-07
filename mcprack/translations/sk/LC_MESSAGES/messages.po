@@ -2849,3 +2849,57 @@ msgstr "Uložiť časový limit"
 
 msgid "Use default timeout"
 msgstr "Použiť predvolený časový limit"
+
+msgid "Replace the conversation with its summary to free the context window (/compact)"
+msgstr "Nahradiť konverzáciu jej zhrnutím a uvoľniť kontextové okno (/compact)"
+
+msgid "Compact"
+msgstr "Zhustiť"
+
+msgid "Start a new chat (/clear)"
+msgstr "Začať nový chat (/clear)"
+
+msgid "Checking…"
+msgstr "Overuje sa…"
+
+msgid "Used: {total} tokens (input {input}, output {output})"
+msgstr "Spotreba: {total} tokenov (vstup {input}, výstup {output})"
+
+msgid "cost {cost} {unit}"
+msgstr "cena {cost} {unit}"
+
+msgid "Used: 0 tokens"
+msgstr "Spotreba: 0 tokenov"
+
+msgid "(estimated)"
+msgstr "(odhad)"
+
+msgid "Summarizing the conversation…"
+msgstr "Zhŕňam konverzáciu…"
+
+msgid "The conversation ({count} messages) was replaced by its summary."
+msgstr "Konverzácia ({count} správ) bola nahradená svojím zhrnutím."
+
+msgid "Summarize our conversation so far."
+msgstr "Zhrň doterajšiu konverzáciu."
+
+msgid "There is nothing to compact yet."
+msgstr "Zatiaľ nie je čo zhustiť."
+
+msgid "Commands: /compact summarizes the conversation to free the context window, /clear starts a new chat, /help shows this list."
+msgstr "Príkazy: /compact zhrnie konverzáciu a uvoľní kontextové okno, /clear začne nový chat, /help zobrazí tento zoznam."
+
+msgid "Free the context window:"
+msgstr "Uvoľniť kontextové okno:"
+
+msgid "Tools are chosen per message because they do not all fit."
+msgstr "Nástroje sa vyberajú pre každú správu, pretože sa všetky nezmestia."
+
+msgid "Message… (Enter to send, Shift+Enter for a new line, /help for commands)"
+msgstr "Správa… (Enter odošle, Shift+Enter nový riadok, /help príkazy)"
+
+msgid "The model's context window is too small for the tools of all your MCP servers, so this message only offers the tools of: %(servers)s."
+msgstr "Kontextové okno modelu je na nástroje všetkých vašich MCP serverov príliš malé, preto táto správa ponúka iba nástroje: %(servers)s."
+
+msgid "The model's context window is too small for the tools of all your MCP servers and none of them seemed needed for this message."
+msgstr "Kontextové okno modelu je na nástroje všetkých vašich MCP serverov príliš malé a pre túto správu sa žiadny nezdal potrebný."

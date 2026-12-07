@@ -3001,6 +3001,42 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
   filter: sepia(1) saturate(4) hue-rotate(310deg);
 }
 
+/* subscribed server whose tools are still being listed */
+.chat-server-item.is-checking { border-color: var(--color-border-secondary, var(--color-border)); }
+.chat-server-item.is-checking .chat-server-icon {
+  filter: grayscale(1);
+  opacity: .55;
+  animation: chat-server-checking 1.4s ease-in-out infinite;
+}
+@keyframes chat-server-checking { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) {
+  .chat-server-item.is-checking .chat-server-icon { animation: none; }
+}
+
+/* tokens used and their cost, under the message box */
+.chat-usage { grid-column: 1 / -1; }
+.chat-usage span { font-variant-numeric: tabular-nums; }
+
+/* an image a tool returned, shown in the conversation, not only in its result */
+.chat-tool-image {
+  display: block;
+  margin-top: var(--space-sm);
+}
+.chat-tool-image img {
+  display: block;
+  max-width: min(100%, 512px);
+  height: auto;
+  border-radius: var(--border-radius-md);
+  border: 1px solid var(--color-border);
+}
+.chat-overflow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+}
+
 .chat-form textarea {
   flex: 1;
   min-width: 0;
