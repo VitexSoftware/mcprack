@@ -180,6 +180,10 @@ def _fit_messages(messages, fixed_tokens, budget):
 def _llm():
     if not current_app.config.get("CHAT_ENABLED", True):
         return None
+    from . import llm_gateway
+
+    if llm_gateway.enabled(current_app.config):
+        return llm_gateway.chat_engine(current_app.config, current_user)
     return recommended_llm(current_app.config)
 
 
@@ -679,10 +683,12 @@ def _llm_request(llm, payload, timeout):
     if llm.get("api_key") and llm["api_key"] != "none":
         headers["Authorization"] = f"Bearer {llm['api_key']}"
     req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
+    started = time.monotonic()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response:
             raw = response.read(MAX_LLM_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as exc:
+        _record_llm_usage(llm, None, "error", started)
         detail = exc.read(500).decode("utf-8", "replace")
         logger.warning("chat: LLM answered HTTP %s: %s", exc.code, detail)
         if exc.code in (400, 413) and any(hint in detail.lower() for hint in _OVERFLOW_HINTS):
@@ -693,11 +699,35 @@ def _llm_request(llm, payload, timeout):
         logger.warning("chat: LLM unreachable: %s", exc)
         raise ChatError("the LLM is not reachable or did not answer in time") from exc
     if len(raw) > MAX_LLM_RESPONSE_BYTES:
+        _record_llm_usage(llm, None, "error", started)
         raise ChatError("the LLM answer is too large")
     try:
-        return json.loads(raw)
+        answer = json.loads(raw)
     except ValueError as exc:
+        _record_llm_usage(llm, None, "error", started)
         raise ChatError("the LLM did not answer with JSON") from exc
+    _record_llm_usage(llm, answer, "ok", started)
+    return answer
+
+
+def _record_llm_usage(llm, answer, status, started):
+    """One web chat LLM call into the usage ledger (llm_gateway.record_usage),
+    billed to the signed-in user."""
+    from flask import has_request_context
+
+    from . import llm_gateway
+
+    if not has_request_context():
+        return
+    user_id = current_user.id if current_user and current_user.is_authenticated else None
+    llm_gateway.record_usage(
+        model=llm.get("ledger_model") or llm.get("alias") or llm.get("model"),
+        usage=llm_gateway.parse_usage(answer),
+        user_id=user_id,
+        client="web-chat",
+        status=status,
+        duration_ms=(time.monotonic() - started) * 1000,
+    )
 
 
 def _error(message, status=400):
@@ -1301,7 +1331,7 @@ def complete():
         if c["function"]["name"] in entries
     }
     return jsonify(message=reply, content_html=_markdown_html(content), tools=meta, note=tools_note,
-                   model=llm["model"], reasoning=reasoning[:20_000], usage=usage,
+                   model=llm.get("alias") or llm["model"], reasoning=reasoning[:20_000], usage=usage,
                    tool_servers=tool_servers)
 
 

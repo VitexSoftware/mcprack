@@ -1,3 +1,20 @@
+mcprack (1.11.0-1) UNRELEASED; urgency=medium
+
+  * LLM gateway /llm/v1: OpenAI-compatible proxy in front of llama-
+    server (router mode). Users pick a model from llm_models (per-user
+    grants), every call is recorded with tokens, server time and price
+    in the llm_usage ledger (spoje#20477).
+  * Cost-based prices (USD per 1M tokens): mcprack llm price-
+    calc/calibrate from power, kWh price, hardware amortization, margin
+    and the throughput measured in the ledger.
+  * GET /api/v1/me/agent advertises the gateway with every allowed model
+    and its pricing; POST /api/v1/me/llm-key mints a personal llm:access
+    key; usage API /api/v1/me/llm/usage and /api/v1/admin/llm/usage;
+    admin price list /api/v1/admin/llm/models.
+  * Web chat calls are recorded in the usage ledger (client web-chat).
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Mon, 07 Dec 2026 17:48:53 +0100
+
 mcprack (1.10.1-1) unstable; urgency=medium
 
   * Aggregate presets: every chat preset is also an aggregate endpoint

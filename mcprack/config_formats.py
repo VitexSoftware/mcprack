@@ -204,14 +204,56 @@ def llm_token_budget(context_window, max_input=None, max_output=None):
     return max(1, min(budget, context_window - output)), output
 
 
-def recommended_llm(cfg):
-    """The LLM advertised by RECOMMENDED_LLM_* settings, as a plain dict, or
-    None when RECOMMENDED_LLM_BASE_URL / _MODEL are not both set.
+def _gateway_llm(cfg, user):
+    """recommended_llm() when the LLM gateway is on: the gateway's address,
+    the user's default model and every model he may use, with prices. There
+    is no shared key - each client gets its own (POST /api/v1/me/llm-key)."""
+    from . import llm_gateway
+
+    if not llm_gateway.enabled(cfg):
+        return None
+    models = llm_gateway.allowed_models(user)
+    default = llm_gateway.default_model(user)
+    if default is None:
+        return None
+    max_input, max_output = llm_token_budget(
+        default.context_window, default.max_input_tokens, default.max_output_tokens
+    )
+    views = []
+    for model in models:
+        view = llm_gateway.model_view(model)
+        view["max_input_tokens"], view["max_output_tokens"] = llm_token_budget(
+            model.context_window, model.max_input_tokens, model.max_output_tokens
+        )
+        views.append(view)
+    return {
+        "provider": (cfg.get("RECOMMENDED_LLM_PROVIDER") or "openai-compatible").strip(),
+        "base_url": llm_gateway.public_base_url(cfg),
+        "model": default.alias,
+        "context_window": default.context_window,
+        "max_input_tokens": max_input,
+        "max_output_tokens": max_output,
+        "api_key": None,
+        "api_key_endpoint": "/api/v1/me/llm-key",
+        "gateway": True,
+        "pricing": default.pricing(),
+        "models": views,
+    }
+
+
+def recommended_llm(cfg, user=None):
+    """The LLM advertised to `user`, as a plain dict: the LLM gateway (see
+    _gateway_llm) when it is configured and offers a model, otherwise the
+    RECOMMENDED_LLM_* settings, or None when RECOMMENDED_LLM_BASE_URL /
+    _MODEL are not both set.
 
     `context_window` is the server's real context size; `max_input_tokens` is
     how much of it a client should fill before compacting the conversation and
     `max_output_tokens` how long one answer (reasoning included) may get - see
     llm_token_budget()."""
+    gateway = _gateway_llm(cfg, user)
+    if gateway is not None:
+        return gateway
     base_url = (cfg.get("RECOMMENDED_LLM_BASE_URL") or "").strip()
     model = (cfg.get("RECOMMENDED_LLM_MODEL") or "").strip()
     if not base_url or not model:
@@ -222,7 +264,7 @@ def recommended_llm(cfg):
         _positive_int(cfg, "RECOMMENDED_LLM_MAX_INPUT_TOKENS"),
         _positive_int(cfg, "RECOMMENDED_LLM_MAX_OUTPUT_TOKENS"),
     )
-    return {
+    llm = {
         "provider": (cfg.get("RECOMMENDED_LLM_PROVIDER") or "openai-compatible").strip(),
         "base_url": base_url,
         "model": model,
@@ -231,3 +273,15 @@ def recommended_llm(cfg):
         "max_output_tokens": max_output,
         "api_key": (cfg.get("RECOMMENDED_LLM_API_KEY") or "").strip() or "none",
     }
+    price_input = float(cfg.get("CHAT_PRICE_INPUT_PER_MTOK") or 0)
+    price_output = float(cfg.get("CHAT_PRICE_OUTPUT_PER_MTOK") or 0)
+    if price_input or price_output:
+        llm["pricing"] = {
+            "input": price_input,
+            "output": price_output,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0,
+            "currency": cfg.get("CHAT_CREDIT_UNIT") or "credits",
+            "unit": "1M tokens",
+        }
+    return llm

@@ -341,6 +341,7 @@ def create_app(config_object=Config):
     from .api import bp as api_bp
     from .management_mcp import bp as management_mcp_bp
     from .chat import bp as chat_bp
+    from .llm_gateway import bp as llm_gateway_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(admin_bp)
@@ -348,10 +349,13 @@ def create_app(config_object=Config):
     app.register_blueprint(api_bp)
     app.register_blueprint(management_mcp_bp)
     app.register_blueprint(chat_bp)
+    app.register_blueprint(llm_gateway_bp)
     # Bearer-token requests carry no ambient cookie for a forged cross-site
     # request to exploit, and no browser JS calls into /api/v1/* exist today
     # - see api.py's module docstring for the full rationale.
     csrf.exempt(api_bp)
+    # The LLM gateway accepts bearer tokens only (llm_gateway._authorized).
+    csrf.exempt(llm_gateway_bp)
 
     # One central DEMO_MODE write guard for HTML *and* API routes.
     from . import demo, reauth

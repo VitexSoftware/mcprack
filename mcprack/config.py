@@ -178,6 +178,30 @@ class Config:
     RECOMMENDED_LLM_MAX_INPUT_TOKENS = os.environ.get("RECOMMENDED_LLM_MAX_INPUT_TOKENS", "")
     RECOMMENDED_LLM_MAX_OUTPUT_TOKENS = os.environ.get("RECOMMENDED_LLM_MAX_OUTPUT_TOKENS", "")
     RECOMMENDED_LLM_API_KEY = os.environ.get("RECOMMENDED_LLM_API_KEY", "")
+    # LLM gateway (/llm/v1, llm_gateway.py): mcprack sits between every client
+    # and the LLM server, lets each user pick from the models in `llm_models`
+    # and records every call with its tokens and price (`llm_usage`). Set the
+    # upstream (llama-server, router mode with --models-preset) to turn it on;
+    # the advertised LLM (`GET /api/v1/me/agent`) then points at the gateway
+    # and each user gets an own key (`POST /api/v1/me/llm-key`).
+    LLM_UPSTREAM_BASE_URL = os.environ.get("LLM_UPSTREAM_BASE_URL", "")
+    LLM_UPSTREAM_API_KEY = os.environ.get("LLM_UPSTREAM_API_KEY", "")
+    LLM_UPSTREAM_API_KEY_FILE = os.environ.get("LLM_UPSTREAM_API_KEY_FILE", "")
+    # Long: a model switch in the router loads ~20 GB before the first token.
+    LLM_UPSTREAM_TIMEOUT = float(os.environ.get("LLM_UPSTREAM_TIMEOUT", "600"))
+    LLM_GATEWAY_MAX_REQUEST_BYTES = int(os.environ.get("LLM_GATEWAY_MAX_REQUEST_BYTES", str(32 * 1024 * 1024)))
+    # Cost model for `flask llm price-calc` / `flask llm calibrate`
+    # (llm_pricing.py): the hourly cost of the LLM server divided by the
+    # tokens it processes per hour, plus margin. CZK amounts are converted
+    # with LLM_PRICE_USD_CZK (CZK for one USD, ČNB rate).
+    LLM_PRICE_POWER_W = float(os.environ.get("LLM_PRICE_POWER_W", "450"))
+    LLM_PRICE_KWH_CZK = float(os.environ.get("LLM_PRICE_KWH_CZK", "6"))
+    LLM_PRICE_CAPEX_CZK = float(os.environ.get("LLM_PRICE_CAPEX_CZK", "60000"))
+    LLM_PRICE_LIFETIME_YEARS = float(os.environ.get("LLM_PRICE_LIFETIME_YEARS", "3"))
+    LLM_PRICE_UTILIZATION = float(os.environ.get("LLM_PRICE_UTILIZATION", "0.3"))
+    LLM_PRICE_MARGIN = float(os.environ.get("LLM_PRICE_MARGIN", "0.3"))
+    LLM_PRICE_CACHE_READ_SHARE = float(os.environ.get("LLM_PRICE_CACHE_READ_SHARE", "0.1"))
+    LLM_PRICE_USD_CZK = float(os.environ.get("LLM_PRICE_USD_CZK", "21"))
     # Web chat (/chat) with that LLM, the user's MCP servers as tools. Shown
     # only when an LLM is advertised; CHAT_ENABLED=false hides it anyway.
     CHAT_ENABLED = os.environ.get("CHAT_ENABLED", "true").lower() in ("true", "1", "yes")

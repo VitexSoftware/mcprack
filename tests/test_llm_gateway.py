@@ -1,0 +1,268 @@
+"""LLM gateway (/llm/v1): model choice, passthrough, usage ledger and prices."""
+
+import io
+import json
+import urllib.error
+
+import pytest
+
+from mcprack import llm_gateway, llm_pricing, llm_usage
+from mcprack.config_formats import recommended_llm
+from mcprack.extensions import db
+from mcprack.models import ApiToken, LlmModel, LlmUsage, User, UserLlmModel
+
+UPSTREAM_ID = "/var/lib/llm/Qwen_Qwen3.5-27B-Q5_K_M.gguf"
+
+
+class FakeResponse:
+    def __init__(self, body=b"", lines=None, status=200):
+        self.status = status
+        self._body = body
+        self._lines = lines or []
+        self.closed = False
+
+    def read(self, *_args):
+        return self._body
+
+    def __iter__(self):
+        return iter(self._lines)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.closed = True
+
+
+def _answer(model=UPSTREAM_ID, prompt=1000, cached=600, completion=200):
+    return {
+        "id": "chatcmpl-1",
+        "object": "chat.completion",
+        "model": model,
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": "hi"}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion,
+                  "prompt_tokens_details": {"cached_tokens": cached}},
+        "timings": {"cache_n": cached, "prompt_n": prompt - cached, "prompt_ms": 1000.0,
+                    "predicted_n": completion, "predicted_ms": 10000.0},
+    }
+
+
+@pytest.fixture
+def gateway(app, monkeypatch):
+    app.config["LLM_UPSTREAM_BASE_URL"] = "http://llm.test:8080/v1"
+    app.config["LLM_UPSTREAM_API_KEY"] = "upstream-secret"
+    app.config["PUBLIC_BASE_URL"] = "https://mcprack.test"
+    user = User(username="alice", auth_type="local")
+    user.set_password("pw")
+    db.session.add(user)
+    db.session.add(LlmModel(alias="qwen3.5-27b", upstream_model=UPSTREAM_ID, context_window=32768,
+                            price_input=1.0, price_output=10.0, price_cache_read=0.1, is_default=True))
+    db.session.add(LlmModel(alias="qwen3.5-9b", upstream_model="qwen3.5-9b", context_window=131072,
+                            price_input=0.2, price_output=2.0, sort=1))
+    db.session.commit()
+    raw, token = ApiToken.generate("llm:cline", user.id, scopes=["llm:access"])
+    db.session.add(token)
+    db.session.commit()
+    calls = []
+
+    def fake_request(up, path, payload, stream):
+        calls.append({"up": up, "path": path, "payload": payload, "stream": stream})
+        return fake_request.response
+
+    fake_request.response = FakeResponse(json.dumps(_answer()).encode())
+    monkeypatch.setattr(llm_gateway, "_upstream_request", fake_request)
+    return {"user_id": user.id, "key": raw, "token_id": token.id, "calls": calls, "fake": fake_request}
+
+
+def _auth(key):
+    return {"Authorization": f"Bearer {key}"}
+
+
+def test_models_lists_allowed_models_with_pricing(client, gateway):
+    resp = client.get("/llm/v1/models", headers=_auth(gateway["key"]))
+    assert resp.status_code == 200
+    data = resp.get_json()["data"]
+    assert [m["id"] for m in data] == ["qwen3.5-27b", "qwen3.5-9b"]
+    assert data[0]["pricing"] == {"input": 1.0, "output": 10.0, "cacheRead": 0.1, "cacheWrite": 0.0,
+                                  "currency": "USD", "unit": "1M tokens"}
+    assert data[0]["default"] is True
+
+
+def test_models_need_a_key_with_llm_scope(app, client, gateway):
+    assert client.get("/llm/v1/models").status_code == 401
+    raw, token = ApiToken.generate("cfg", gateway["user_id"], scopes=["config:read"])
+    db.session.add(token)
+    db.session.commit()
+    assert client.get("/llm/v1/models", headers=_auth(raw)).status_code == 403
+
+
+def test_user_restricted_to_granted_models(client, gateway):
+    model = LlmModel.query.filter_by(alias="qwen3.5-9b").one()
+    db.session.add(UserLlmModel(user_id=gateway["user_id"], model_id=model.id))
+    db.session.commit()
+    data = client.get("/llm/v1/models", headers=_auth(gateway["key"])).get_json()["data"]
+    assert [m["id"] for m in data] == ["qwen3.5-9b"]
+    resp = client.post("/llm/v1/chat/completions", headers=_auth(gateway["key"]),
+                       json={"model": "qwen3.5-27b", "messages": [{"role": "user", "content": "x"}]})
+    assert resp.status_code == 404
+    assert gateway["calls"] == []
+
+
+def test_chat_completion_rewrites_model_and_records_cost(client, gateway):
+    resp = client.post("/llm/v1/chat/completions", headers={**_auth(gateway["key"]), "X-MCPRack-Client": "cline/test"},
+                       json={"model": "qwen3.5-27b", "messages": [{"role": "user", "content": "x"}]})
+    assert resp.status_code == 200
+    assert resp.get_json()["model"] == "qwen3.5-27b"
+    call = gateway["calls"][0]
+    assert call["payload"]["model"] == UPSTREAM_ID
+    assert call["up"]["api_key"] == "upstream-secret"
+    row = LlmUsage.query.one()
+    assert (row.prompt_tokens, row.cached_tokens, row.completion_tokens) == (1000, 600, 200)
+    assert row.client == "cline/test"
+    assert row.api_token_id == gateway["token_id"]
+    # 400 fresh x $1 + 600 cached x $0.1 + 200 out x $10, per million
+    assert row.cost_usd == pytest.approx((400 * 1.0 + 600 * 0.1 + 200 * 10.0) / 1e6)
+    assert row.prompt_ms == 1000.0 and row.predicted_ms == 10000.0
+
+
+def test_model_defaults_and_upstream_id_accepted(client, gateway):
+    client.post("/llm/v1/chat/completions", headers=_auth(gateway["key"]),
+                json={"messages": [{"role": "user", "content": "x"}]})
+    client.post("/llm/v1/chat/completions", headers=_auth(gateway["key"]),
+                json={"model": UPSTREAM_ID, "messages": [{"role": "user", "content": "x"}]})
+    assert [c["payload"]["model"] for c in gateway["calls"]] == [UPSTREAM_ID, UPSTREAM_ID]
+    assert {row.model_alias for row in LlmUsage.query.all()} == {"qwen3.5-27b"}
+
+
+def test_stream_passthrough_forces_usage_and_bills(client, gateway):
+    chunk = {"choices": [{"delta": {"content": "hi"}}], "model": UPSTREAM_ID}
+    last = {"choices": [], "model": UPSTREAM_ID, **{k: v for k, v in _answer().items() if k in ("usage", "timings")}}
+    gateway["fake"].response = FakeResponse(lines=[
+        f"data: {json.dumps(chunk)}\n".encode(), b"\n",
+        f"data: {json.dumps(last)}\n".encode(), b"\n",
+        b"data: [DONE]\n", b"\n",
+    ])
+    resp = client.post("/llm/v1/chat/completions", headers=_auth(gateway["key"]),
+                       json={"model": "qwen3.5-27b", "stream": True, "messages": [{"role": "user", "content": "x"}]})
+    body = resp.get_data()
+    assert resp.status_code == 200
+    assert b'"model":"qwen3.5-27b"' in body and UPSTREAM_ID.encode() not in body
+    assert gateway["calls"][0]["payload"]["stream_options"] == {"include_usage": True}
+    row = LlmUsage.query.one()
+    assert row.status == "ok"
+    assert row.completion_tokens == 200
+
+
+def test_upstream_error_is_passed_through_and_logged(client, gateway, monkeypatch):
+    def failing(up, path, payload, stream):
+        raise urllib.error.HTTPError("http://llm.test", 400, "bad", {"Content-Type": "application/json"},
+                                     io.BytesIO(b'{"error":{"message":"exceeds the available context size"}}'))
+
+    monkeypatch.setattr(llm_gateway, "_upstream_request", failing)
+    resp = client.post("/llm/v1/chat/completions", headers=_auth(gateway["key"]),
+                       json={"model": "qwen3.5-27b", "messages": [{"role": "user", "content": "x"}]})
+    assert resp.status_code == 400
+    assert b"context size" in resp.get_data()
+    row = LlmUsage.query.one()
+    assert row.status == "error" and row.cost_usd == 0
+
+
+def test_gateway_off_answers_503(app, client, gateway):
+    app.config["LLM_UPSTREAM_BASE_URL"] = ""
+    resp = client.post("/llm/v1/chat/completions", headers=_auth(gateway["key"]),
+                       json={"messages": [{"role": "user", "content": "x"}]})
+    assert resp.status_code == 503
+
+
+def test_recommended_llm_points_at_gateway(app, gateway):
+    user = db.session.get(User, gateway["user_id"])
+    with app.test_request_context():
+        llm = recommended_llm(app.config, user=user)
+    assert llm["base_url"] == "https://mcprack.test/llm/v1"
+    assert llm["model"] == "qwen3.5-27b"
+    assert llm["api_key"] is None and llm["gateway"] is True
+    assert [m["id"] for m in llm["models"]] == ["qwen3.5-27b", "qwen3.5-9b"]
+    assert llm["models"][1]["max_input_tokens"] == 65536
+
+
+def test_me_llm_key_mints_scoped_key_and_revokes_previous(app, client, gateway):
+    raw, token = ApiToken.generate("sync", gateway["user_id"], scopes=["config:read", "llm:access"])
+    db.session.add(token)
+    db.session.commit()
+    first = client.post("/api/v1/me/llm-key", headers=_auth(raw), json={"client": "cline", "host": "pc1"})
+    assert first.status_code == 201
+    body = first.get_json()["data"]
+    assert body["name"] == "llm:cline@pc1"
+    assert body["base_url"] == "https://mcprack.test/llm/v1"
+    second = client.post("/api/v1/me/llm-key", headers=_auth(raw), json={"client": "cline", "host": "pc1"})
+    assert second.status_code == 201
+    assert client.get("/llm/v1/models", headers=_auth(body["token"])).status_code == 401
+    assert client.get("/llm/v1/models", headers=_auth(second.get_json()["data"]["token"])).status_code == 200
+
+
+def test_me_llm_key_refused_for_config_only_token(client, gateway):
+    raw, token = ApiToken.generate("sync", gateway["user_id"], scopes=["config:read"])
+    db.session.add(token)
+    db.session.commit()
+    assert client.post("/api/v1/me/llm-key", headers=_auth(raw), json={}).status_code == 403
+
+
+def test_usage_summary_and_api(app, client, gateway):
+    for _ in range(2):
+        client.post("/llm/v1/chat/completions", headers=_auth(gateway["key"]),
+                    json={"model": "qwen3.5-27b", "messages": [{"role": "user", "content": "x"}]})
+    resp = client.get("/api/v1/me/llm/usage?group_by=model&usd_czk=20", headers=_auth(gateway["key"]))
+    assert resp.status_code == 200
+    data = resp.get_json()["data"]
+    assert data["rows"][0]["key"] == "qwen3.5-27b"
+    assert data["total"]["calls"] == 2
+    assert data["total"]["cost_czk"] == round(data["total"]["cost_usd"] * 20, 2)
+    start, end = llm_usage.month_range()
+    by_user = llm_usage.summary(start, end, group_by="user")
+    assert by_user[0]["key"] == "alice" and by_user[0]["completion_tokens"] == 400
+
+
+def test_cost_model_prices():
+    cost = llm_pricing.CostModel(power_w=500, kwh_czk=6, capex_czk=0, lifetime_years=3, utilization=1,
+                                 margin=0, cache_read_share=0.1, usd_czk=20)
+    # 3 CZK/h; 1000 tok/s = 3.6 M tok/h -> 0.8333 CZK/Mtok -> 0.0417 USD
+    prices = cost.prices(1000, 10)
+    assert prices["price_input"] == pytest.approx(0.0417, abs=1e-4)
+    assert prices["price_output"] == pytest.approx(4.1667, abs=1e-4)
+    assert prices["price_cache_read"] == pytest.approx(0.0042, abs=1e-4)
+
+
+def test_calibrate_uses_ledger_throughput(app, gateway):
+    model = LlmModel.query.filter_by(alias="qwen3.5-27b").one()
+    llm_gateway.record_usage(model=model, user_id=gateway["user_id"],
+                             usage={"prompt_tokens": 2000, "cached_tokens": 0, "completion_tokens": 500,
+                                    "prompt_ms": 4000.0, "predicted_ms": 25000.0})
+    prompt_tps, gen_tps, calls = llm_pricing.measured_throughput("qwen3.5-27b")
+    assert prompt_tps == pytest.approx(500)
+    assert gen_tps == pytest.approx(20)
+    assert calls == {"prompt_calls": 1, "generation_calls": 1}
+
+
+def test_seed_from_recommended(app):
+    app.config.update(RECOMMENDED_LLM_MODEL="m1", RECOMMENDED_LLM_CONTEXT_WINDOW="8192")
+    model = llm_gateway.seed_from_recommended(app.config)
+    assert model.alias == "m1" and model.context_window == 8192 and model.is_default
+    assert llm_gateway.seed_from_recommended(app.config) is None
+
+
+def test_web_chat_call_is_recorded_with_gateway_model(app, gateway, monkeypatch):
+    from mcprack import chat
+
+    def fake_urlopen(req, timeout):
+        assert req.full_url == "http://llm.test:8080/v1/chat/completions"
+        assert req.headers["Authorization"] == "Bearer upstream-secret"
+        return FakeResponse(json.dumps(_answer()).encode())
+
+    monkeypatch.setattr(chat.urllib.request, "urlopen", fake_urlopen)
+    user = db.session.get(User, gateway["user_id"])
+    with app.test_request_context():
+        engine = llm_gateway.chat_engine(app.config, user)
+        assert engine["model"] == UPSTREAM_ID and engine["alias"] == "qwen3.5-27b"
+        chat._llm_request(engine, {"model": engine["model"], "messages": []}, 5)
+    row = LlmUsage.query.one()
+    assert row.client == "web-chat" and row.model_alias == "qwen3.5-27b" and row.cost_usd > 0

@@ -27,6 +27,8 @@ tags:
   - name: selections
   - name: overrides
   - name: config
+  - name: llm
+    description: LLM gateway - personal keys, models, prices and usage (the /llm/v1 gateway itself is OpenAI-compatible and not described here)
   - name: admin-servers
   - name: admin-users
   - name: admin-selections
@@ -175,7 +177,7 @@ paths:
                   description: >
                     Optional scope restriction. Known scopes: profile:read,
                     tokens:manage, servers:read, selections:manage,
-                    overrides:manage, config:read, proxy:access, admin:read,
+                    overrides:manage, config:read, proxy:access, llm:access, admin:read,
                     admin:write.
                     An omitted/empty list or "*" means unrestricted. A scoped
                     bearer token can only create tokens whose scopes are a
@@ -411,11 +413,247 @@ paths:
                           base_url: {type: string, example: "http://10.11.182.105:8080/v1"}
                           model: {type: string}
                           context_window: {type: integer, nullable: true}
-                          api_key: {type: string, example: none}
+                          max_input_tokens: {type: integer, nullable: true}
+                          max_output_tokens: {type: integer, nullable: true}
+                          api_key:
+                            type: string
+                            nullable: true
+                            description: Shared key; null with the LLM gateway (use api_key_endpoint).
+                          api_key_endpoint: {type: string, example: /api/v1/me/llm-key}
+                          gateway: {type: boolean}
+                          pricing: {$ref: "#/components/schemas/LlmPricing"}
+                          models:
+                            type: array
+                            items: {$ref: "#/components/schemas/LlmModel"}
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/InsufficientScope"
+
+  /me/llm-key:
+    post:
+      operationId: createMyLlmKey
+      tags: [llm]
+      summary: Mint a personal key for the LLM gateway
+      description: >
+        Creates an API token carrying only the `llm:access` scope, named
+        `llm:<client>@<host>`; a previous key of the same name is revoked. The
+        raw key is returned once. Requires a token with `llm:access` or
+        `tokens:manage`. 404 when the LLM gateway is not configured.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                client: {type: string, example: cline}
+                host: {type: string, example: workstation}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id: {type: integer}
+                      name: {type: string}
+                      token: {type: string}
+                      base_url: {type: string, example: "https://mcprack.example.com/llm/v1"}
+                      expires_at: {type: string, format: date-time, nullable: true}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /me/llm/models:
+    get:
+      operationId: listMyLlmModels
+      tags: [llm]
+      summary: LLM models this user may use, with prices
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: "#/components/schemas/LlmModel"}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+
+  /me/llm/usage:
+    get:
+      operationId: getMyLlmUsage
+      tags: [llm]
+      summary: The caller's LLM usage and cost
+      parameters:
+        - {name: month, in: query, schema: {type: string, example: "2026-12"}}
+        - {name: from, in: query, schema: {type: string, format: date}}
+        - {name: to, in: query, description: exclusive, schema: {type: string, format: date}}
+        - {name: group_by, in: query, schema: {type: string, enum: [model, client, day, month]}}
+        - {name: usd_czk, in: query, description: also report CZK at this rate, schema: {type: number}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {$ref: "#/components/schemas/LlmUsageSummary"}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+
+  /admin/llm/usage:
+    get:
+      operationId: getAdminLlmUsage
+      tags: [llm]
+      summary: Everybody's LLM usage and cost (admin) - the billing basis
+      parameters:
+        - {name: month, in: query, schema: {type: string, example: "2026-12"}}
+        - {name: from, in: query, schema: {type: string, format: date}}
+        - {name: to, in: query, description: exclusive, schema: {type: string, format: date}}
+        - {name: group_by, in: query, schema: {type: string, enum: [user, model, client, day, month]}}
+        - {name: user_id, in: query, schema: {type: integer}}
+        - {name: usd_czk, in: query, schema: {type: number}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {$ref: "#/components/schemas/LlmUsageSummary"}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/llm/models:
+    get:
+      operationId: listAdminLlmModels
+      tags: [llm]
+      summary: All LLM models incl. disabled (admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: "#/components/schemas/LlmModel"}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createAdminLlmModel
+      tags: [llm]
+      summary: Offer a new LLM model (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LlmModelInput"}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {$ref: "#/components/schemas/LlmModel"}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: A model with this alias exists
+
+  /admin/llm/models/{alias}:
+    parameters:
+      - {name: alias, in: path, required: true, schema: {type: string}}
+    put:
+      operationId: updateAdminLlmModel
+      tags: [llm]
+      summary: Change an LLM model, its prices or availability (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LlmModelInput"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {$ref: "#/components/schemas/LlmModel"}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: patchAdminLlmModel
+      tags: [llm]
+      summary: Change some fields of an LLM model (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LlmModelInput"}
+      responses:
+        "200":
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteAdminLlmModel
+      tags: [llm]
+      summary: Stop offering an LLM model (admin)
+      responses:
+        "200":
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /admin/servers:
     get:
@@ -1432,6 +1670,68 @@ components:
             $ref: "#/components/schemas/ErrorEnvelope"
 
   schemas:
+    LlmPricing:
+      type: object
+      description: Price per million tokens (Cline's `pricing` unit).
+      properties:
+        input: {type: number}
+        output: {type: number}
+        cacheRead: {type: number}
+        cacheWrite: {type: number}
+        currency: {type: string, example: USD}
+        unit: {type: string, example: 1M tokens}
+    LlmModel:
+      type: object
+      properties:
+        id: {type: string, example: qwen3.5-27b}
+        object: {type: string, example: model}
+        name: {type: string}
+        context_window: {type: integer, nullable: true}
+        max_input_tokens: {type: integer, nullable: true}
+        max_output_tokens: {type: integer, nullable: true}
+        supports_vision: {type: boolean}
+        default: {type: boolean}
+        pricing: {$ref: "#/components/schemas/LlmPricing"}
+        upstream_model: {type: string, description: admin views only}
+        enabled: {type: boolean, description: admin views only}
+    LlmModelInput:
+      type: object
+      properties:
+        alias: {type: string, description: create only}
+        upstream_model: {type: string}
+        display_name: {type: string}
+        context_window: {type: integer}
+        max_input_tokens: {type: integer}
+        max_output_tokens: {type: integer}
+        supports_vision: {type: boolean}
+        price_input: {type: number, description: USD per 1M prompt tokens}
+        price_output: {type: number, description: USD per 1M generated tokens}
+        price_cache_read: {type: number, description: USD per 1M cached prompt tokens}
+        enabled: {type: boolean}
+        sort: {type: integer}
+        default: {type: boolean}
+    LlmUsageRow:
+      type: object
+      properties:
+        key: {type: string}
+        calls: {type: integer}
+        prompt_tokens: {type: integer}
+        cached_tokens: {type: integer}
+        completion_tokens: {type: integer}
+        cost_usd: {type: number}
+        cost_czk: {type: number}
+    LlmUsageSummary:
+      type: object
+      properties:
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        group_by: {type: string}
+        currency: {type: string, example: USD}
+        usd_czk: {type: number}
+        rows:
+          type: array
+          items: {$ref: "#/components/schemas/LlmUsageRow"}
+        total: {$ref: "#/components/schemas/LlmUsageRow"}
     ErrorEnvelope:
       type: object
       properties:

@@ -27,6 +27,8 @@ HARDENING_MIGRATIONS = [
     ("add_server_request_timeout", "add_chat_approval_fingerprint", "mcp_servers", "request_timeout"),
     ("add_chat_artifacts_history", "add_server_request_timeout", "users", "chat_artifact_quota_mb"),
     ("add_chat_artifacts_history", "add_server_request_timeout", "users", "chat_history_retention_days"),
+    ("add_llm_gateway", "add_user_server_preferences", "llm_usage", "cost_usd"),
+    ("add_llm_gateway", "add_user_server_preferences", "llm_models", "price_output"),
 ]
 
 

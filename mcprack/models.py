@@ -160,6 +160,7 @@ API_TOKEN_SCOPES = (
     "overrides:manage",  # GET/PUT/DELETE /api/v1/me/overrides/{serverId}
     "config:read",       # GET /api/v1/me/config/{client}
     "proxy:access",      # Authorization: Bearer on /proxy/mcp/<server_id>
+    "llm:access",        # Authorization: Bearer on the LLM gateway /llm/v1/*
     "admin:read",        # every GET under /api/v1/admin/*
     "admin:write",       # every non-GET under /api/v1/admin/* (also covers GETs)
 )
@@ -853,3 +854,76 @@ def _forget_chat_approvals_on_deny(mapper, connection, permission):
 @event.listens_for(UserServerPermission, "after_delete")
 def _forget_chat_approvals_on_removed_grant(mapper, connection, permission):
     _forget_chat_approvals(connection, permission)
+
+
+# --- LLM gateway (llm_gateway.py): models on offer, their price, the ledger ---
+
+
+class LlmModel(db.Model):
+    """A model the LLM gateway offers. `alias` is the id clients send in
+    `model`; `upstream_model` the id the upstream (llama-server router) knows.
+    Prices are USD per million tokens - the unit Cline's `pricing` uses."""
+
+    __tablename__ = "llm_models"
+
+    id = db.Column(db.Integer, primary_key=True)
+    alias = db.Column(db.String(150), nullable=False, unique=True, index=True)
+    upstream_model = db.Column(db.String(255), nullable=False)
+    display_name = db.Column(db.String(255), nullable=True)
+    context_window = db.Column(db.Integer, nullable=True)
+    max_input_tokens = db.Column(db.Integer, nullable=True)
+    max_output_tokens = db.Column(db.Integer, nullable=True)
+    supports_vision = db.Column(db.Boolean, nullable=False, default=False)
+    price_input = db.Column(db.Float, nullable=False, default=0.0)
+    price_output = db.Column(db.Float, nullable=False, default=0.0)
+    price_cache_read = db.Column(db.Float, nullable=False, default=0.0)
+    enabled = db.Column(db.Boolean, nullable=False, default=True)
+    is_default = db.Column(db.Boolean, nullable=False, default=False)
+    sort = db.Column(db.Integer, nullable=False, default=0)
+    updated_at = db.Column(db.DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+    def pricing(self):
+        return {
+            "input": self.price_input or 0.0,
+            "output": self.price_output or 0.0,
+            "cacheRead": self.price_cache_read or 0.0,
+            "cacheWrite": 0.0,
+            "currency": "USD",
+            "unit": "1M tokens",
+        }
+
+
+class UserLlmModel(db.Model):
+    """Models a user may use. A user with no row may use every enabled model."""
+
+    __tablename__ = "user_llm_models"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    model_id = db.Column(db.Integer, db.ForeignKey("llm_models.id", ondelete="CASCADE"), primary_key=True)
+
+
+class LlmUsage(db.Model):
+    """One LLM call through the gateway (or the web chat): the billing ledger.
+    Prices are copied at the time of the call so later price changes do not
+    rewrite history."""
+
+    __tablename__ = "llm_usage"
+
+    id = db.Column(db.Integer, primary_key=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=_utcnow, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    api_token_id = db.Column(db.Integer, db.ForeignKey("api_tokens.id", ondelete="SET NULL"), nullable=True)
+    client = db.Column(db.String(150), nullable=True)
+    model_alias = db.Column(db.String(150), nullable=False, index=True)
+    endpoint = db.Column(db.String(50), nullable=False, default="chat/completions")
+    status = db.Column(db.String(20), nullable=False, default="ok")
+    prompt_tokens = db.Column(db.Integer, nullable=False, default=0)
+    cached_tokens = db.Column(db.Integer, nullable=False, default=0)
+    completion_tokens = db.Column(db.Integer, nullable=False, default=0)
+    prompt_ms = db.Column(db.Float, nullable=True)
+    predicted_ms = db.Column(db.Float, nullable=True)
+    duration_ms = db.Column(db.Float, nullable=True)
+    price_input = db.Column(db.Float, nullable=False, default=0.0)
+    price_output = db.Column(db.Float, nullable=False, default=0.0)
+    price_cache_read = db.Column(db.Float, nullable=False, default=0.0)
+    cost_usd = db.Column(db.Float, nullable=False, default=0.0)

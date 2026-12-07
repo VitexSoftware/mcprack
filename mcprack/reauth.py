@@ -86,6 +86,9 @@ REVIEWED_NOT_SENSITIVE = {
     "api.admin_user_override_set": "per-user env values, validated by env_policy",
     "api.admin_user_override_delete": "removes a user's override",
     "api.admin_user_revoke_tokens": "a defensive action: takes access away",
+    "api.admin_llm_model_create": "LLM gateway price list / model offer, no privileges",
+    "api.admin_llm_model_update": "LLM gateway price list / model offer, no privileges",
+    "api.admin_llm_model_delete": "LLM gateway price list / model offer, no privileges",
 }
 
 # Endpoints that issue a CREDENTIAL which outlives the session and is exempt from

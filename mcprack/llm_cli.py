@@ -1,0 +1,210 @@
+"""`flask llm ...` / `mcprack llm ...`: models offered by the LLM gateway,
+their prices and the usage ledger."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+
+import click
+from flask import current_app
+from flask.cli import AppGroup
+
+from . import llm_gateway, llm_pricing, llm_usage
+from .extensions import db
+from .models import LlmModel, User, UserLlmModel
+
+llm_cli = AppGroup("llm", help="LLM gateway: models, prices and usage.")
+model_cli = AppGroup("model", help="Manage the models the LLM gateway offers.")
+llm_cli.add_command(model_cli, name="model")
+
+_FIELDS = {
+    "upstream": "upstream_model",
+    "name": "display_name",
+    "context_window": "context_window",
+    "max_input_tokens": "max_input_tokens",
+    "max_output_tokens": "max_output_tokens",
+    "price_input": "price_input",
+    "price_output": "price_output",
+    "price_cache_read": "price_cache_read",
+    "sort": "sort",
+}
+
+
+def _model_or_fail(alias):
+    model = LlmModel.query.filter_by(alias=alias).first()
+    if model is None:
+        raise click.ClickException(f"no model '{alias}'")
+    return model
+
+
+def _set_default(model):
+    LlmModel.query.filter(LlmModel.id != model.id).update({"is_default": False})
+    model.is_default = True
+
+
+def _model_options(command):
+    for option in reversed((
+        click.option("--upstream", help="Model id the upstream knows (llama-server preset name)."),
+        click.option("--name", help="Display name."),
+        click.option("--context-window", type=int),
+        click.option("--max-input-tokens", type=int),
+        click.option("--max-output-tokens", type=int),
+        click.option("--price-input", type=float, help="USD per 1M prompt tokens."),
+        click.option("--price-output", type=float, help="USD per 1M generated tokens."),
+        click.option("--price-cache-read", type=float, help="USD per 1M cached prompt tokens."),
+        click.option("--sort", type=int),
+        click.option("--vision/--no-vision", default=None),
+        click.option("--enable/--disable", "enabled", default=None),
+        click.option("--default", "make_default", is_flag=True, help="Offer it as the default model."),
+    )):
+        command = option(command)
+    return command
+
+
+def _apply(model, values):
+    for option, column in _FIELDS.items():
+        if values.get(option) is not None:
+            setattr(model, column, values[option])
+    if values.get("vision") is not None:
+        model.supports_vision = values["vision"]
+    if values.get("enabled") is not None:
+        model.enabled = values["enabled"]
+    if values.get("make_default"):
+        _set_default(model)
+
+
+@model_cli.command("list")
+@click.option("--json", "as_json", is_flag=True)
+def model_list(as_json):
+    models = llm_gateway.all_models(include_disabled=True)
+    if as_json:
+        click.echo(json.dumps([{**llm_gateway.model_view(m), "upstream_model": m.upstream_model,
+                                "enabled": m.enabled} for m in models], indent=2))
+        return
+    for m in models:
+        flags = ("*" if m.is_default else " ") + (" " if m.enabled else "x")
+        click.echo(f"{flags} {m.alias:24} -> {m.upstream_model:40} ctx={m.context_window or '-':>7} "
+                   f"in=${m.price_input:.4f} out=${m.price_output:.4f} cache=${m.price_cache_read:.4f} /1M")
+
+
+@model_cli.command("add")
+@click.argument("alias")
+@_model_options
+def model_add(alias, **values):
+    if LlmModel.query.filter_by(alias=alias).first():
+        raise click.ClickException(f"model '{alias}' exists; use 'llm model set'")
+    model = LlmModel(alias=alias, upstream_model=values.get("upstream") or alias,
+                     is_default=not LlmModel.query.count())
+    _apply(model, values)
+    db.session.add(model)
+    db.session.commit()
+    click.echo(f"Added {alias}")
+
+
+@model_cli.command("set")
+@click.argument("alias")
+@_model_options
+def model_set(alias, **values):
+    model = _model_or_fail(alias)
+    _apply(model, values)
+    db.session.commit()
+    click.echo(f"Updated {alias}")
+
+
+@model_cli.command("remove")
+@click.argument("alias")
+def model_remove(alias):
+    db.session.delete(_model_or_fail(alias))
+    db.session.commit()
+    click.echo(f"Removed {alias}")
+
+
+@model_cli.command("grant")
+@click.argument("username")
+@click.argument("aliases", nargs=-1)
+def model_grant(username, aliases):
+    """Limit USERNAME to the given models (none given = every enabled model)."""
+    user = User.query.filter_by(username=username).first()
+    if user is None:
+        raise click.ClickException(f"no user '{username}'")
+    UserLlmModel.query.filter_by(user_id=user.id).delete()
+    for alias in aliases:
+        db.session.add(UserLlmModel(user_id=user.id, model_id=_model_or_fail(alias).id))
+    db.session.commit()
+    click.echo(f"{username}: {', '.join(aliases) or 'every enabled model'}")
+
+
+@llm_cli.command("seed")
+def seed():
+    """Create the RECOMMENDED_LLM_* model when no model exists yet."""
+    model = llm_gateway.seed_from_recommended(current_app.config)
+    click.echo(f"Seeded {model.alias}" if model else "Nothing to seed (models exist or RECOMMENDED_LLM_MODEL empty)")
+
+
+def _cost_options(command):
+    for option in reversed((
+        click.option("--power-w", type=float, help="Power draw of the server under load [W]."),
+        click.option("--kwh-czk", type=float, help="Price of 1 kWh [CZK]."),
+        click.option("--capex-czk", type=float, help="Hardware price [CZK]."),
+        click.option("--lifetime-years", type=float),
+        click.option("--utilization", type=float, help="Share of the time the server is busy (0-1)."),
+        click.option("--margin", type=float, help="0.3 = +30 %."),
+        click.option("--usd-czk", type=float, help="CZK for 1 USD (ČNB)."),
+    )):
+        command = option(command)
+    return command
+
+
+@llm_cli.command("price-calc")
+@click.option("--prompt-tps", type=float, required=True, help="Prompt processing speed [tokens/s].")
+@click.option("--generation-tps", type=float, required=True, help="Generation speed [tokens/s].")
+@_cost_options
+def price_calc(prompt_tps, generation_tps, **overrides):
+    """Print cost-based prices for the given throughput."""
+    cost = llm_pricing.CostModel.from_config(current_app.config, **overrides)
+    click.echo(f"Hourly cost: {cost.hourly_cost_czk():.2f} CZK")
+    for key, value in cost.prices(prompt_tps, generation_tps).items():
+        click.echo(f"{key}: ${value:.4f} / 1M tokens")
+
+
+@llm_cli.command("calibrate")
+@click.option("--days", type=int, default=30, help="Use the ledger of the last N days.")
+@click.option("--apply", "apply_", is_flag=True, help="Write the prices to the models.")
+@_cost_options
+def calibrate(days, apply_, **overrides):
+    """Compute each model's price from the throughput measured in the ledger."""
+    cost = llm_pricing.CostModel.from_config(current_app.config, **overrides)
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    click.echo(f"Hourly cost: {cost.hourly_cost_czk():.2f} CZK")
+    for model in llm_gateway.all_models(include_disabled=True):
+        prompt_tps, gen_tps, calls = llm_pricing.measured_throughput(model.alias, since)
+        if not prompt_tps or not gen_tps:
+            click.echo(f"{model.alias}: not enough data ({calls})")
+            continue
+        prices = cost.prices(prompt_tps, gen_tps)
+        click.echo(f"{model.alias}: {prompt_tps:.1f} / {gen_tps:.1f} tok/s ({calls}) -> "
+                   f"in ${prices['price_input']:.4f} out ${prices['price_output']:.4f} "
+                   f"cache ${prices['price_cache_read']:.4f} /1M")
+        if apply_:
+            for key, value in prices.items():
+                setattr(model, key, value)
+    if apply_:
+        db.session.commit()
+        click.echo("Prices written.")
+
+
+@llm_cli.command("usage")
+@click.option("--month", help="YYYY-MM (default: this month).")
+@click.option("--group-by", type=click.Choice(llm_usage.GROUPS), default="user")
+@click.option("--usd-czk", type=float, help="Also show CZK at this rate.")
+def usage(month, group_by, usd_czk):
+    """Usage and cost summary (the billing basis)."""
+    start, end = llm_usage.month_range(month)
+    rows = llm_usage.summary(start, end, group_by=group_by)
+    click.echo(f"{start:%Y-%m-%d} .. {end:%Y-%m-%d}, by {group_by}")
+    for row in rows:
+        czk = f"  {row['cost_usd'] * usd_czk:10.2f} CZK" if usd_czk else ""
+        click.echo(f"{str(row['key']):30} calls={row['calls']:6} in={row['prompt_tokens']:10} "
+                   f"cached={row['cached_tokens']:10} out={row['completion_tokens']:9} "
+                   f"${row['cost_usd']:10.4f}{czk}")

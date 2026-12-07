@@ -1438,6 +1438,9 @@ def register_management_cli(app):
     app.cli.add_command(secret_cli)
     app.cli.add_command(template_cli)
     app.cli.add_command(init_config)
+    from .llm_cli import llm_cli
+
+    app.cli.add_command(llm_cli)
 
 
 @server_cli.command("manifest-validate")

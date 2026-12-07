@@ -16,6 +16,7 @@ import copy
 import functools
 import json
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
@@ -43,6 +44,7 @@ from .models import (
     AuditLogEntry,
     ChatHistory,
     ConfigTemplate,
+    LlmModel,
     McpServer,
     User,
     UserServerAccessRequest,
@@ -1179,7 +1181,8 @@ def me_config(client):
 @api_scope_required("config:read")
 def me_agent():
     """The agent setup this mcprack recommends: which client format to use and
-    which LLM it should talk to (RECOMMENDED_AGENT / RECOMMENDED_LLM_*).
+    which LLM it should talk to (RECOMMENDED_AGENT / RECOMMENDED_LLM_*, or the
+    LLM gateway with the models this user may use and their prices).
     `llm` is null when no LLM is advertised."""
     from .config_formats import recommended_llm
 
@@ -1189,9 +1192,219 @@ def me_agent():
         {
             "recommended_client": client,
             "config_path": f"/api/v1/me/config/{client}",
-            "llm": recommended_llm(cfg),
+            "llm": recommended_llm(cfg, user=current_user),
         }
     )
+
+
+# --- LLM gateway: personal key, models, usage --------------------------------
+
+def _llm_key_name(data):
+    client = re.sub(r"[^A-Za-z0-9_.@-]", "_", str(data.get("client") or "client"))[:40]
+    host = re.sub(r"[^A-Za-z0-9_.-]", "_", str(data.get("host") or ""))[:60]
+    return f"llm:{client}@{host}" if host else f"llm:{client}"
+
+
+@bp.route("/me/llm-key", methods=["POST"])
+@api_login_required
+@api_scope_required("llm:access", "tokens:manage")
+@limiter.limit("10 per minute")
+def me_llm_key():
+    """Mint a personal key for the LLM gateway (scope llm:access only) for
+    one client installation (`client`, `host`); a previous key of the same
+    name is revoked. The raw key is returned once."""
+    from . import llm_gateway
+
+    if not llm_gateway.enabled():
+        return api_error(404, "llm_gateway_disabled", "This mcprack has no LLM gateway")
+    data = request.get_json(silent=True) or {}
+    name = _llm_key_name(data)
+    now = datetime.now(timezone.utc)
+    default_days = int(current_app.config.get("API_TOKEN_DEFAULT_EXPIRY_DAYS", 90))
+    expires_at = now + timedelta(days=default_days) if default_days > 0 else None
+    creator = getattr(g, "api_token", None)
+    creator_expires_at = getattr(creator, "expires_at_utc", None)
+    if creator_expires_at is not None and (expires_at is None or expires_at > creator_expires_at):
+        expires_at = creator_expires_at
+    for old in ApiToken.query.filter_by(user_id=current_user.id, name=name, revoked_at=None).all():
+        old.revoked_at = now
+    raw, token = ApiToken.generate(name, current_user.id, expires_at=expires_at, scopes=["llm:access"])
+    db.session.add(token)
+    db.session.commit()
+    audit.log_audit_event(
+        "credential_access", "success", user=current_user, error_message=f"LLM key '{name}' created"
+    )
+    body = _token_summary(token)
+    body["token"] = raw
+    body["base_url"] = llm_gateway.public_base_url()
+    return api_ok(body, status=201)
+
+
+@bp.route("/me/llm/models", methods=["GET"])
+@api_login_required
+@api_scope_required("config:read", "llm:access")
+def me_llm_models():
+    from . import llm_gateway
+
+    return api_ok([llm_gateway.model_view(m) for m in llm_gateway.allowed_models(current_user)])
+
+
+def _usage_query_args():
+    from . import llm_usage
+
+    group_by = request.args.get("group_by") or "model"
+    if group_by not in llm_usage.GROUPS:
+        return None, api_error(400, "invalid_request", f"group_by must be one of {', '.join(llm_usage.GROUPS)}")
+    try:
+        start, end = llm_usage.parse_range(request.args.get("from"), request.args.get("to"), request.args.get("month"))
+    except ValueError:
+        return None, api_error(400, "invalid_request", "from/to must be YYYY-MM-DD, month YYYY-MM")
+    return (start, end, group_by), None
+
+
+def _usage_body(rows, start, end, group_by):
+    from . import llm_usage
+
+    body = {
+        "from": start.date().isoformat(),
+        "to": end.date().isoformat(),
+        "group_by": group_by,
+        "currency": "USD",
+        "rows": rows,
+        "total": llm_usage.totals(rows),
+    }
+    rate = request.args.get("usd_czk", type=float)
+    if rate:
+        body["usd_czk"] = rate
+        body["total"]["cost_czk"] = round(body["total"]["cost_usd"] * rate, 2)
+        for row in rows:
+            row["cost_czk"] = round(row["cost_usd"] * rate, 2)
+    return body
+
+
+@bp.route("/me/llm/usage", methods=["GET"])
+@api_login_required
+@api_scope_required("profile:read", "llm:access")
+def me_llm_usage():
+    """The caller's LLM usage: ?month=YYYY-MM or ?from=&to= (to exclusive),
+    group_by=model|client|day|month, optional usd_czk=<rate>."""
+    from . import llm_usage
+
+    args, error = _usage_query_args()
+    if error:
+        return error
+    start, end, group_by = args
+    if group_by == "user":
+        group_by = "model"
+    rows = llm_usage.summary(start, end, group_by=group_by, user_id=current_user.id)
+    return api_ok(_usage_body(rows, start, end, group_by))
+
+
+@bp.route("/admin/llm/usage", methods=["GET"])
+@api_admin_required
+def admin_llm_usage():
+    """Everybody's LLM usage (the billing basis), group_by=user by default;
+    ?user_id= narrows to one user."""
+    from . import llm_usage
+
+    if not request.args.get("group_by"):
+        request.args = request.args.copy()
+        request.args["group_by"] = "user"
+    args, error = _usage_query_args()
+    if error:
+        return error
+    start, end, group_by = args
+    rows = llm_usage.summary(start, end, group_by=group_by, user_id=request.args.get("user_id", type=int))
+    return api_ok(_usage_body(rows, start, end, group_by))
+
+
+_LLM_MODEL_FIELDS = {
+    "upstream_model": str, "display_name": str, "context_window": int, "max_input_tokens": int,
+    "max_output_tokens": int, "supports_vision": bool, "price_input": float, "price_output": float,
+    "price_cache_read": float, "enabled": bool, "sort": int,
+}
+
+
+def _llm_model_admin_view(model):
+    from . import llm_gateway
+
+    return {**llm_gateway.model_view(model), "upstream_model": model.upstream_model, "enabled": model.enabled,
+            "sort": model.sort}
+
+
+def _apply_llm_model(model, data):
+    for field, kind in _LLM_MODEL_FIELDS.items():
+        if field not in data:
+            continue
+        value = data[field]
+        if value is None and field not in ("upstream_model", "supports_vision", "enabled", "sort"):
+            setattr(model, field, None if kind is not float else 0.0)
+            continue
+        try:
+            value = kind(value)
+        except (TypeError, ValueError):
+            return api_error(400, "invalid_request", f"{field} must be {kind.__name__}")
+        if kind in (int, float) and value < 0:
+            return api_error(400, "invalid_request", f"{field} must not be negative")
+        setattr(model, field, value)
+    if data.get("default"):
+        LlmModel.query.filter(LlmModel.id != model.id).update({"is_default": False})
+        model.is_default = True
+    return None
+
+
+@bp.route("/admin/llm/models", methods=["GET"])
+@api_admin_required
+def admin_llm_models():
+    from . import llm_gateway
+
+    return api_ok([_llm_model_admin_view(m) for m in llm_gateway.all_models(include_disabled=True)])
+
+
+@bp.route("/admin/llm/models", methods=["POST"])
+@api_admin_required
+def admin_llm_model_create():
+    data = request.get_json(silent=True) or {}
+    alias = str(data.get("alias") or "").strip()
+    if not alias:
+        return api_error(400, "invalid_request", "alias is required")
+    if LlmModel.query.filter_by(alias=alias).first():
+        return api_error(409, "conflict", f"model '{alias}' exists")
+    model = LlmModel(alias=alias, upstream_model=str(data.get("upstream_model") or alias),
+                     is_default=not LlmModel.query.count())
+    error = _apply_llm_model(model, data)
+    if error:
+        return error
+    db.session.add(model)
+    db.session.commit()
+    audit.log_audit_event("config_change", "success", user=current_user, error_message=f"LLM model '{alias}' created")
+    return api_ok(_llm_model_admin_view(model), status=201)
+
+
+@bp.route("/admin/llm/models/<alias>", methods=["PUT", "PATCH"])
+@api_admin_required
+def admin_llm_model_update(alias):
+    model = LlmModel.query.filter_by(alias=alias).first()
+    if model is None:
+        return api_error(404, "not_found", "Model not found")
+    error = _apply_llm_model(model, request.get_json(silent=True) or {})
+    if error:
+        return error
+    db.session.commit()
+    audit.log_audit_event("config_change", "success", user=current_user, error_message=f"LLM model '{alias}' updated")
+    return api_ok(_llm_model_admin_view(model))
+
+
+@bp.route("/admin/llm/models/<alias>", methods=["DELETE"])
+@api_admin_required
+def admin_llm_model_delete(alias):
+    model = LlmModel.query.filter_by(alias=alias).first()
+    if model is None:
+        return api_error(404, "not_found", "Model not found")
+    db.session.delete(model)
+    db.session.commit()
+    audit.log_audit_event("config_change", "success", user=current_user, error_message=f"LLM model '{alias}' removed")
+    return api_ok({"deleted": alias})
 
 
 # --- admin: a user's client config -------------------------------------------
