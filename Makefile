@@ -1,3 +1,5 @@
+all:
+
 .PHONY: run
 
 run:
