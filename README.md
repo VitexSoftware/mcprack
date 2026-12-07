@@ -1442,6 +1442,7 @@ through a filesystem MCP server instead.
 | `MCP_PROXY_USER_REQUEST_TIMEOUT_MAX` | `900` s | Upper bound for the request timeout a user sets on a server page |
 | `CHAT_MAX_TOOLS` | `128` | Maximum tools sent to the model; set a positive value supported by the LLM provider |
 | `CHAT_TOOLS_LIST_TIMEOUT` | `30` s | Wait for one server's tool list (a cold stdio proxy needs 10-15 s to start) |
+| `CHAT_TOOLS_LIST_CONCURRENCY` | `3` | Servers whose tools the chat lists at the same time; more cold starts at once miss their startup handshake |
 | `CHAT_TOOLS_CONTEXT_SHARE` | `0.5` | Share of the input budget tool definitions may take before the model picks servers per message |
 | `CHAT_PRICE_INPUT_PER_MTOK` / `CHAT_PRICE_OUTPUT_PER_MTOK` | `0` / `0` | LLM price per million input / output tokens; with a price the chat shows the cost of a conversation |
 | `CHAT_CREDIT_UNIT` | `credits` | Unit the cost is shown in (e.g. `USD`, `Kč`, `credits`) |

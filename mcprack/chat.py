@@ -352,7 +352,11 @@ def _user_tools(user, servers, refresh=False):
             )
             for server in missing
         }
-        with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as pool:
+        # Few at a time: a dozen cold stdio proxies started at once (4 gunicorn
+        # workers, each with its own start slots) starve each other of CPU and
+        # miss their 15 s startup handshake.
+        parallel = max(1, int(current_app.config.get("CHAT_TOOLS_LIST_CONCURRENCY", 3)))
+        with ThreadPoolExecutor(max_workers=min(parallel, len(jobs))) as pool:
             futures = {
                 sid: pool.submit(_list_tools, url, timeout, limit)
                 for sid, (url, timeout) in jobs.items()

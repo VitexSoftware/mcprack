@@ -209,6 +209,8 @@ class Config:
     # tools/list wait per server in the chat; a cold stdio proxy needs 10-15 s
     # to start, longer than the default MCP request timeout.
     CHAT_TOOLS_LIST_TIMEOUT = float(os.environ.get("CHAT_TOOLS_LIST_TIMEOUT", "30"))
+    # Servers the chat lists at the same time (each may need a cold start).
+    CHAT_TOOLS_LIST_CONCURRENCY = int(os.environ.get("CHAT_TOOLS_LIST_CONCURRENCY", "3"))
     # Share of the model's input budget the tool definitions may take. When
     # the subscribed servers' tools need more, the chat lets the model pick the
     # servers a message needs and sends only theirs (small context windows).
