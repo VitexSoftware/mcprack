@@ -1,3 +1,13 @@
+mcprack (1.10.1-1) unstable; urgency=medium
+
+  * Aggregate presets: every chat preset is also an aggregate endpoint
+    of its own (/proxy/mcp/aggregate/p/<id>, Bearer or signed path
+    token) serving the preset's subscribed servers, with its own
+    composition process; 'mcprack user preset list|set|delete';
+    aggregate_url in the chat's preset list (vitex#270).
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Mon, 07 Dec 2026 22:18:27 +0100
+
 mcprack (1.10.0-1) unstable; urgency=medium
 
   [ Vítězslav Dvořák ]

@@ -29,7 +29,7 @@ from . import secret_store
 from . import vaultwarden
 from .env_detection import looks_sensitive_name
 from .extensions import db
-from .models import ConfigTemplate, ConfigTemplateServer, McpServer, User, UserServerSelection
+from .models import ChatPreset, ChatPresetServer, ConfigTemplate, ConfigTemplateServer, McpServer, User, UserServerSelection
 
 
 def _parse_key_value_pair(raw_value, option_name):
@@ -54,7 +54,12 @@ secret_cli = AppGroup("secret", help="Manage a server's credential (secret env v
 user_server_cli = AppGroup("server", help="Manage which MCP servers a user may use / has selected.")
 user_override_cli = AppGroup("override", help="Manage a user's individual (per-user) credential values.")
 user_config_cli = AppGroup("config", help="Show or export a user's generated MCP client config.")
+user_preset_cli = AppGroup(
+    "preset",
+    help="Manage a user's presets: named server subsets, each with its own aggregate MCP URL.",
+)
 user_cli.add_command(user_server_cli, name="server")
+user_cli.add_command(user_preset_cli, name="preset")
 user_cli.add_command(user_override_cli, name="override")
 user_cli.add_command(user_config_cli, name="config")
 
@@ -109,7 +114,7 @@ def _build_user_config_or_fail(user, client, mode="aggregate"):
 
 # The relay routes that carry no credential in the URL: the caller has to send
 # Authorization: Bearer (an OAuth token, or an API token with proxy:access).
-_TOKENLESS_RELAY_PATH = re.compile(r"/proxy/mcp/(?:aggregate|\d+)/?$")
+_TOKENLESS_RELAY_PATH = re.compile(r"/proxy/mcp/(?:aggregate(?:/p/\d+)?|\d+)/?$")
 
 
 @user_cli.command("list")
@@ -333,6 +338,94 @@ def user_server_select(username, server_names):
         s.name for s in McpServer.query.filter(McpServer.id.in_(final_ids)).all()
     )
     click.echo(f"Selection for '{username}': {', '.join(names)}")
+
+
+def _get_preset_or_fail(user, name):
+    preset = ChatPreset.query.filter_by(owner_id=user.id, name=name).first()
+    if not preset:
+        raise click.ClickException(f"User '{user.username}' has no preset '{name}'.")
+    return preset
+
+
+def _preset_line(user, preset):
+    names = sorted(entry.server.name for entry in preset.entries if entry.server)
+    selected = {row.server_id for row in UserServerSelection.query.filter_by(user_id=user.id).all()}
+    missing = sorted(entry.server.name for entry in preset.entries if entry.server and entry.server_id not in selected)
+    url = _with_public_request(lambda: catalog._aggregate_relay_url(user, bearer=True, preset_id=preset.id))
+    line = f"{preset.id}\t{preset.name}\t{preset.scope}\t{','.join(names)}\t{url}"
+    if missing:
+        line += f"\t(not selected, left out: {','.join(missing)})"
+    return line
+
+
+@user_preset_cli.command("list")
+@click.argument("username")
+def user_preset_list(username):
+    """List a user's own presets: id, name, scope, servers, aggregate URL (Bearer)."""
+    user = _get_user_or_fail(username)
+    presets = ChatPreset.query.filter_by(owner_id=user.id).order_by(ChatPreset.name).all()
+    if not presets:
+        click.echo(f"User '{username}' has no presets.")
+        return
+    for preset in presets:
+        click.echo(_preset_line(user, preset))
+
+
+@user_preset_cli.command("set")
+@click.argument("username")
+@click.argument("name")
+@click.option("--server", "server_names", multiple=True, required=True, metavar="NAME",
+              help="Server in the preset (repeatable); replaces the preset's servers.")
+def user_preset_set(username, name, server_names):
+    """Create or replace a private preset NAME of USERNAME.
+
+    Its aggregate (/proxy/mcp/aggregate/p/<id>) serves only those servers that
+    the user has also selected; the selection itself is not changed."""
+    from .chat import MAX_PRESET_SERVERS, MAX_PRESETS_PER_USER
+
+    user = _get_user_or_fail(username)
+    name = name.strip()
+    if not name or len(name) > 100:
+        raise click.ClickException("A preset needs a name of 1 to 100 characters.")
+    servers = {_get_server_or_fail(server_name) for server_name in server_names}
+    if len(servers) > MAX_PRESET_SERVERS:
+        raise click.ClickException(f"A preset holds at most {MAX_PRESET_SERVERS} servers.")
+    allowed = catalog._allowed_enabled_server_ids(user.id)
+    refused = sorted(server.name for server in servers if server.id not in allowed)
+    if refused:
+        raise click.ClickException(f"User '{username}' may not use: {', '.join(refused)}.")
+    preset = ChatPreset.query.filter_by(owner_id=user.id, name=name).first()
+    if preset is None:
+        if ChatPreset.query.filter_by(owner_id=user.id).count() >= MAX_PRESETS_PER_USER:
+            raise click.ClickException(f"A user keeps at most {MAX_PRESETS_PER_USER} presets.")
+        preset = ChatPreset(owner_id=user.id, name=name, scope="private")
+        db.session.add(preset)
+    wanted = {server.id for server in servers}
+    for entry in [e for e in preset.entries if e.server_id not in wanted]:
+        preset.entries.remove(entry)
+    for server_id in sorted(wanted - {e.server_id for e in preset.entries}):
+        preset.entries.append(ChatPresetServer(server_id=server_id))
+    db.session.commit()
+    click.echo(_preset_line(user, preset))
+
+
+@user_preset_cli.command("delete")
+@click.argument("username")
+@click.argument("name")
+def user_preset_delete(username, name):
+    """Delete one of USERNAME's presets (and stop its aggregate process)."""
+    from . import composition_proxy
+
+    user = _get_user_or_fail(username)
+    preset = _get_preset_or_fail(user, name)
+    preset_id = preset.id
+    db.session.delete(preset)
+    db.session.commit()
+    try:
+        composition_proxy.stop_preset_composition(user.id, preset_id)
+    except composition_proxy.CompositionProxyError:
+        pass
+    click.echo(f"Preset '{name}' of '{username}' deleted.")
 
 
 @user_override_cli.command("set")

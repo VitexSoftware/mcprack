@@ -51,6 +51,7 @@ from .extensions import csrf, db
 from .urls import external_url
 from .models import (
     ApiToken,
+    ChatPreset,
     McpServer,
     User,
     UserServerAccessRequest,
@@ -1052,10 +1053,11 @@ def _ensure_tool_prefixes(servers):
     db.session.commit()
 
 
-def _composition_fingerprint(user, servers):
+def _composition_fingerprint(user, servers, preset_id=None):
     max_age = current_app.config.get("PROXY_TOKEN_MAX_AGE")
     payload = {
         "user_id": user.id,
+        "preset_id": preset_id,
         "token_version": user.token_version or 0,
         "servers": [(server.id, server.name, server.tool_prefix) for server in servers],
         "request_timeouts": [(server.id, _composition_request_timeout(server)) for server in servers],
@@ -1087,7 +1089,26 @@ def _warn_if_single_threaded():
     )
 
 
-def _serve_user_composition(user):
+def _usable_preset(user, preset_id):
+    """The aggregate preset `preset_id` if `user` may use it: their own, one
+    shared with them, or one an administrator shared with everybody. None
+    otherwise (the caller answers 404 so a preset's existence does not leak)."""
+    preset = db.session.get(ChatPreset, preset_id)
+    if preset is None:
+        return None
+    if preset.owner_id == user.id or preset.scope == "all":
+        return preset
+    if preset.scope == "users" and any(share.user_id == user.id for share in preset.shares):
+        return preset
+    return None
+
+
+def _serve_user_composition(user, preset=None):
+    """Serve `user`'s aggregate: every server they selected or, with `preset`,
+    only the selected servers that the preset names. A preset is a named,
+    smaller view (e.g. for a small local model or one agent's task); it never
+    reaches a server the user has not selected - the selection stays what the
+    user is subscribed to (vitex#197) - and never changes the selection."""
     g.mcprack_relay_user_id = user.id
     _warn_if_single_threaded()
     try:
@@ -1096,8 +1117,14 @@ def _serve_user_composition(user):
         logger.exception("Idle composition cleanup failed; continuing with the request")
 
     servers = _selected_enabled_allowed_servers(user)
+    preset_id = None
+    if preset is not None:
+        preset_id = preset.id
+        wanted = set(preset.server_ids)
+        servers = [server for server in servers if server.id in wanted]
     if not servers:
         abort(403)
+    servers = sorted(servers, key=lambda server: server.id)
 
     _ensure_tool_prefixes(servers)
     legacy = _legacy_tool_names_enabled()
@@ -1119,7 +1146,8 @@ def _serve_user_composition(user):
         port = composition_proxy.ensure_user_composition_proxy(
             user.id,
             connectors,
-            _composition_fingerprint(user, servers),
+            _composition_fingerprint(user, servers, preset_id),
+            preset_id=preset_id,
         )
     except composition_proxy.CompositionProxyError as exc:
         logger.error("Composition proxy failed for user %s: %s", user.id, exc)
@@ -1131,7 +1159,7 @@ def _serve_user_composition(user):
     timeout = max(_composition_request_timeout(server) for server in servers) + 5
     if request.method == "GET":
         return _forward_to_user_proxy(port, server_name="aggregate", timeout=timeout)
-    with composition_proxy.relay_guard(user.id):
+    with composition_proxy.relay_guard(user.id, preset_id):
         return _forward_to_user_proxy(port, server_name="aggregate", timeout=timeout)
 
 
@@ -1140,20 +1168,57 @@ def user_proxy_mcp_aggregate(token):
     if request.method == "OPTIONS":
         return Response(status=204)
 
+    user = _composition_token_user(token)
+    return _serve_user_composition(user)
+
+
+def _composition_token_user(token):
     data = _parse_composition_token(token)
     if not data:
         abort(403)
     user = db.get_or_404(User, data.get("u"))
     if not user.is_active or data.get("v", 0) != (user.token_version or 0):
         abort(403)
-    return _serve_user_composition(user)
+    return user
+
+
+def _preset_or_404(user, preset_id):
+    preset = _usable_preset(user, preset_id)
+    if preset is None:
+        abort(404)
+    return preset
+
+
+@bp.route("/proxy/mcp/aggregate/<token>/p/<int:preset_id>", methods=["GET", "POST", "DELETE", "OPTIONS"])
+def user_proxy_mcp_aggregate_preset(token, preset_id):
+    if request.method == "OPTIONS":
+        return Response(status=204)
+    user = _composition_token_user(token)
+    return _serve_user_composition(user, _preset_or_404(user, preset_id))
+
+
+@bp.route("/proxy/mcp/aggregate/p/<int:preset_id>", methods=["GET", "POST", "DELETE", "OPTIONS"])
+def user_proxy_mcp_aggregate_preset_bearer(preset_id):
+    if request.method == "OPTIONS":
+        return Response(status=204)
+    user = _bearer_aggregate_user(f"/proxy/mcp/aggregate/p/{preset_id}")
+    if not isinstance(user, User):
+        return user
+    return _serve_user_composition(user, _preset_or_404(user, preset_id))
 
 
 @bp.route("/proxy/mcp/aggregate", methods=["GET", "POST", "DELETE", "OPTIONS"])
 def user_proxy_mcp_aggregate_bearer():
     if request.method == "OPTIONS":
         return Response(status=204)
+    user = _bearer_aggregate_user("/proxy/mcp/aggregate")
+    if not isinstance(user, User):
+        return user
+    return _serve_user_composition(user)
 
+
+def _bearer_aggregate_user(resource_path):
+    """The User behind the request's Bearer token, or the 401/404 response."""
     oauth_on = bool(current_app.config.get("OAUTH_ENABLED"))
     if not oauth_on and not current_app.config.get("PROXY_BEARER_ENABLED", True):
         abort(404)
@@ -1163,13 +1228,12 @@ def user_proxy_mcp_aggregate_bearer():
         if oauth_on:
             from . import oauth
 
-            return oauth.oauth_unauthorized_response(resource_path="/proxy/mcp/aggregate")
+            return oauth.oauth_unauthorized_response(resource_path=resource_path)
         response = jsonify({"error": "invalid_token", "error_description": "Bearer token required"})
         response.status_code = 401
         response.headers["WWW-Authenticate"] = 'Bearer realm="mcprack"'
         return response
-
-    return _serve_user_composition(user)
+    return user
 
 
 # Bearer-token authenticated (signed path token, or Authorization header
@@ -1182,6 +1246,8 @@ csrf.exempt(user_proxy_mcp_oauth)
 csrf.exempt(user_proxy_mcp_chat)
 csrf.exempt(user_proxy_mcp_aggregate)
 csrf.exempt(user_proxy_mcp_aggregate_bearer)
+csrf.exempt(user_proxy_mcp_aggregate_preset)
+csrf.exempt(user_proxy_mcp_aggregate_preset_bearer)
 
 
 def set_user_selection(user_id, submitted_ids):
@@ -1600,10 +1666,15 @@ def _bearer_relay_url(server):
     return _external_proxy_url("catalog.user_proxy_mcp_oauth", server_id=server.id)
 
 
-def _aggregate_relay_url(user, bearer=False):
+def _aggregate_relay_url(user, bearer=False, preset_id=None):
+    """The aggregate URL of `user`, or of one of their presets."""
     if bearer or current_app.config.get("OAUTH_ENABLED"):
+        if preset_id is not None:
+            return _external_proxy_url("catalog.user_proxy_mcp_aggregate_preset_bearer", preset_id=preset_id)
         return _external_proxy_url("catalog.user_proxy_mcp_aggregate_bearer")
     token = _make_composition_token(user)
+    if preset_id is not None:
+        return _external_proxy_url("catalog.user_proxy_mcp_aggregate_preset", token=token, preset_id=preset_id)
     return _external_proxy_url("catalog.user_proxy_mcp_aggregate", token=token)
 
 

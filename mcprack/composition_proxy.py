@@ -36,8 +36,18 @@ def _ensure_state_dir():
         pass
 
 
-def _paths(user_id):
-    base = STATE_DIR / f"u{user_id}-composition"
+# One composition per user (their selection) plus one per aggregate preset
+# they use ("u7" and "u7p3"): a preset is a named subset of servers with its
+# own URL, so a small model can be given only the tools its task needs.
+_STATE_NAME = re.compile(r"^u(\d+)(?:p(\d+))?-composition\.pid$")
+
+
+def _key(user_id, preset_id=None):
+    return f"u{int(user_id)}" if preset_id is None else f"u{int(user_id)}p{int(preset_id)}"
+
+
+def _paths(user_id, preset_id=None):
+    base = STATE_DIR / f"{_key(user_id, preset_id)}-composition"
     return {
         "config": base.with_suffix(".json"),
         "meta": base.with_suffix(".meta.json"),
@@ -50,9 +60,9 @@ def _paths(user_id):
 
 
 @contextlib.contextmanager
-def _serialized(user_id, wait_seconds=None):
+def _serialized(user_id, wait_seconds=None, preset_id=None):
     _ensure_state_dir()
-    lock_path = STATE_DIR / f"u{user_id}-composition.lock"
+    lock_path = STATE_DIR / f"{_key(user_id, preset_id)}-composition.lock"
     wait = user_proxy.LOCK_WAIT_TIMEOUT if wait_seconds is None else wait_seconds
     deadline = time.monotonic() + wait
     with open(lock_path, "a") as lock_file:
@@ -121,8 +131,14 @@ def _clear(paths):
             pass
 
 
-def _find_port(user_id):
-    base = user_proxy._port_for(user_id, 0)
+def _base_port(user_id, preset_id=None):
+    # Presets start their search elsewhere than the user's own aggregate so
+    # that the two rarely compete for the same port.
+    return user_proxy._port_for(user_id, 0 if preset_id is None else 50000 + int(preset_id))
+
+
+def _find_port(user_id, preset_id=None):
+    base = _base_port(user_id, preset_id)
     for offset in range(user_proxy._PORT_SEARCH_RANGE):
         port = base + offset
         if user_proxy._is_port_available(port):
@@ -130,12 +146,13 @@ def _find_port(user_id):
     raise CompositionProxyError("No free local port is available for this user's composition")
 
 
-def ensure_user_composition_proxy(user_id, connectors, fingerprint):
-    """Return the port of a healthy composition matching the user's selection."""
+def ensure_user_composition_proxy(user_id, connectors, fingerprint, preset_id=None):
+    """Return the port of a healthy composition of `connectors`: the user's
+    selection, or with `preset_id` one of their aggregate presets."""
     if not connectors:
         raise CompositionProxyError("No servers are selected for this composition")
 
-    paths = _paths(user_id)
+    paths = _paths(user_id, preset_id)
     # The child gets no MCPRACK_* variable (user_proxy._child_environment), so
     # its settings travel in its config file.
     config = json.dumps(
@@ -143,9 +160,9 @@ def ensure_user_composition_proxy(user_id, connectors, fingerprint):
         sort_keys=True,
     )
     fingerprint = str(fingerprint)
-    with _serialized(user_id):
+    with _serialized(user_id, preset_id=preset_id):
         pid = _read_pid(paths["pid"])
-        port = _read_port(paths["port"]) or user_proxy._port_for(user_id, 0)
+        port = _read_port(paths["port"]) or _base_port(user_id, preset_id)
         running = user_proxy._pid_running(pid)
 
         if running and _read_text(paths["meta"]) == fingerprint:
@@ -163,7 +180,7 @@ def ensure_user_composition_proxy(user_id, connectors, fingerprint):
             user_proxy._stop_pid(pid)
         _clear(paths)
 
-        port = _find_port(user_id)
+        port = _find_port(user_id, preset_id)
         _write_private(paths["config"], config)
         _write_private(paths["meta"], fingerprint)
         _write_private(paths["port"], str(port))
@@ -217,10 +234,10 @@ def ensure_user_composition_proxy(user_id, connectors, fingerprint):
 
 
 @contextlib.contextmanager
-def relay_guard(user_id):
+def relay_guard(user_id, preset_id=None):
     """Best-effort shared hold while a non-streaming relay uses the process."""
     _ensure_state_dir()
-    lock_file = open(STATE_DIR / f"u{user_id}-composition.lock", "a")
+    lock_file = open(STATE_DIR / f"{_key(user_id, preset_id)}-composition.lock", "a")
     deadline = time.monotonic() + user_proxy.RELAY_GUARD_WAIT
     try:
         os.fchmod(lock_file.fileno(), 0o600)
@@ -252,9 +269,22 @@ def _stop_locked(user_id, paths):
 
 
 def stop_user_composition(user_id, wait_seconds=5):
-    """Stop and forget a user's aggregate process, including its private URLs."""
+    """Stop and forget a user's aggregate processes (their selection and every
+    preset of theirs), including their private URLs."""
     with _serialized(user_id, wait_seconds=wait_seconds):
         _stop_locked(user_id, _paths(user_id))
+    if not STATE_DIR.exists():
+        return
+    for pid_path in STATE_DIR.glob(f"u{int(user_id)}p*-composition.pid"):
+        match = _STATE_NAME.match(pid_path.name)
+        if match and match.group(2) is not None:
+            stop_preset_composition(user_id, int(match.group(2)), wait_seconds=wait_seconds)
+
+
+def stop_preset_composition(user_id, preset_id, wait_seconds=5):
+    """Stop one aggregate preset's process (the preset was changed or deleted)."""
+    with _serialized(user_id, wait_seconds=wait_seconds, preset_id=preset_id):
+        _stop_locked(user_id, _paths(user_id, preset_id))
 
 
 def cleanup_idle_compositions(max_idle_seconds=IDLE_TIMEOUT):
@@ -262,11 +292,12 @@ def cleanup_idle_compositions(max_idle_seconds=IDLE_TIMEOUT):
         return
     now = time.time()
     for pid_path in STATE_DIR.glob("u*-composition.pid"):
-        try:
-            user_id = int(pid_path.name.split("-", 1)[0][1:])
-        except ValueError:
+        match = _STATE_NAME.match(pid_path.name)
+        if not match:
             continue
-        paths = _paths(user_id)
+        user_id = int(match.group(1))
+        preset_id = int(match.group(2)) if match.group(2) is not None else None
+        paths = _paths(user_id, preset_id)
         pid = _read_pid(pid_path)
         if not pid:
             continue
@@ -277,7 +308,7 @@ def cleanup_idle_compositions(max_idle_seconds=IDLE_TIMEOUT):
         if now - last_used <= max_idle_seconds:
             continue
         try:
-            with _serialized(user_id, wait_seconds=0):
+            with _serialized(user_id, wait_seconds=0, preset_id=preset_id):
                 try:
                     last_used = float((_read_text(paths["last_used"]) or "0").strip())
                 except ValueError:

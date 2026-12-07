@@ -1102,6 +1102,38 @@ theirs from their name during the upgrade (`add_server_tool_prefix`).
   `/etc/mcprack/env` once the clients have moved.
 - The per-server URLs (`?mode=servers`) and the web chat are unaffected.
 
+### Aggregate presets (several aggregate URLs per user)
+
+The aggregate exposes **every** server a user has subscribed to. A capable
+agent copes with hundreds of tools; a small local model, or an unattended
+agent with one job (e.g. a daily briefing), works better with a few servers.
+A **preset** - the same named server set the web chat offers - is therefore
+also an aggregate endpoint of its own:
+
+```
+/proxy/mcp/aggregate/p/<preset_id>          # Authorization: Bearer (OAuth token or ApiToken proxy:access)
+/proxy/mcp/aggregate/<token>/p/<preset_id>  # signed path token, as the full aggregate
+```
+
+- It serves the preset's servers **that the user has subscribed to**; the
+  others are left out (a preset never reaches an unsubscribed server and
+  never changes the subscription). No subscribed server in it → `403`.
+- A preset someone else owns is usable when it is shared with the user
+  (`users`) or with everybody (`all`); otherwise `404`.
+- Tool names are the same `<tool_prefix>__<tool>` as in the full aggregate,
+  so allowlists work with either URL.
+- Each preset in use gets its own composition process (state files
+  `u<user>p<preset>-composition.*`), stopped when idle like the full one and
+  together with it when the user's tokens are revoked.
+- The chat's preset list (`GET /chat/api/presets`) carries each preset's
+  `aggregate_url`. Administrators manage presets of any user with
+  `mcprack user preset list|set|delete`:
+
+```bash
+mcprack user preset set vitex "Ranni prehled" --server mcp-server-redmine --server mcp-server-zabbix
+mcprack user preset list vitex   # id, name, scope, servers, aggregate URL
+```
+
 ### Gunicorn workers and the aggregate
 
 The aggregate **needs threaded workers** (`--worker-class gthread`, as in the

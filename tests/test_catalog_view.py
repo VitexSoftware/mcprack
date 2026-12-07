@@ -345,7 +345,7 @@ def test_aggregate_proxy_uses_only_current_selected_allowed_servers(app, client)
 
     captured = {}
 
-    def ensure(user_id_arg, connectors, fingerprint):
+    def ensure(user_id_arg, connectors, fingerprint, preset_id=None):
         captured["user_id"] = user_id_arg
         captured["connectors"] = connectors
         captured["fingerprint"] = fingerprint

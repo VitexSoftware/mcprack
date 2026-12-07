@@ -1750,6 +1750,10 @@ def _preset_view(preset, user, available_ids):
         # servers of a shared preset the viewer may not use: only a count,
         # never their names
         "unavailable": len(ids) - len(usable),
+        # the preset as its own aggregate MCP endpoint (the selected servers
+        # among server_ids) for Claude, Cline or an agent; Bearer form, so no
+        # secret is put into the page
+        "aggregate_url": catalog._aggregate_relay_url(user, bearer=True, preset_id=preset.id),
     }
     if view["editable"]:
         view["shared_with"] = sorted(share.user.username for share in preset.shares if share.user)

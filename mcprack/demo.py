@@ -93,6 +93,8 @@ REVIEWED_SAFE = {
     "catalog.user_proxy_mcp_oauth": "MCP relay (bearer)",
     "catalog.user_proxy_mcp_aggregate": "MCP composition relay (path token)",
     "catalog.user_proxy_mcp_aggregate_bearer": "MCP composition relay (bearer)",
+    "catalog.user_proxy_mcp_aggregate_preset": "MCP preset composition relay (path token)",
+    "catalog.user_proxy_mcp_aggregate_preset_bearer": "MCP preset composition relay (bearer)",
     "api.me_selections_set": "chooses among already registered servers",
     "api.me_selection_change": "adds or removes the caller's own server selection",
     "api.me_override_set": "per-user env values, validated by env_policy",
