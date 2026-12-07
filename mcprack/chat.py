@@ -336,7 +336,7 @@ def _user_tools(user, servers, refresh=False):
         jobs = {
             server.id: (
                 catalog._chat_relay_url(user, server.id),
-                min(60.0, catalog._proxy_request_timeout(server)),
+                min(60.0, catalog._proxy_request_timeout(server, user)),
             )
             for server in missing
         }
@@ -1307,7 +1307,7 @@ def tool():
             catalog._chat_relay_url(current_user, server.id),
             "tools/call",
             {"name": entry["name"], "arguments": arguments},
-            timeout=catalog._proxy_request_timeout(server),
+            timeout=catalog._proxy_request_timeout(server, current_user),
             allow_insecure=True,
         )
         is_error = result.get("isError") is True

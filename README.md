@@ -1182,6 +1182,14 @@ under **Admin → Servers → edit → Request timeout (seconds)**. The value ap
 to direct, aggregate, stdio and network-backed relays; leave it empty to inherit
 the global setting. Web chat also uses the same effective value for tool calls.
 
+Users of a slow server (image generation on a weak GPU, long reports) can set
+their own **Your request timeout (seconds)** on the server's page. It wins over
+the administrator's and the deployment value for that user only, is capped by
+`MCP_PROXY_USER_REQUEST_TIMEOUT_MAX` (default `900` seconds) and can be reset
+to the inherited value. Keep the reverse proxy's timeout (Apache
+`ProxyTimeout`, nginx `proxy_read_timeout`) at least as high as the longest
+timeout you allow, otherwise the proxy ends the request first.
+
 The aggregate reaches each of its backends through that server's own relay
 URL on `PUBLIC_BASE_URL` (the request's own address when it is unset), so
 the mcprack host has to be able to connect to its own public address. It
@@ -1431,6 +1439,7 @@ through a filesystem MCP server instead.
 | `CHAT_ENABLED` | `true` | `false` hides the chat for everybody |
 | `CHAT_SYSTEM_PROMPT` | built in | System prompt sent with every request |
 | `CHAT_LLM_TIMEOUT` / `MCP_PROXY_REQUEST_TIMEOUT` | `100` / `10` s | LLM wait; default MCP request timeout (servers may override it) |
+| `MCP_PROXY_USER_REQUEST_TIMEOUT_MAX` | `900` s | Upper bound for the request timeout a user sets on a server page |
 | `CHAT_MAX_TOOLS` | `128` | Maximum tools sent to the model; set a positive value supported by the LLM provider |
 | `CHAT_RATE_LIMIT` / `CHAT_TOOL_RATE_LIMIT` | `60` / `120 per minute` | Per-client rate limits |
 | `CHAT_RENDER_RATE_LIMIT` | `60 per minute` | Re-rendering stored replies |
@@ -1696,6 +1705,7 @@ the catalog on `apt install`.
 - [Blender](https://github.com/Vitexus/mcp-server-blender) — drive Blender scenes and assets (`mcp-server-blender`)
 - [CC Token Saver](https://github.com/Vitexus/mcp-server-cc-token-saver) — offload small tasks to a local LLM to save tokens (`mcp-server-cc-token-saver` + companion)
 - [CNB Cache](https://github.com/Spoje-NET/mcp-server-cnb-cache) — Czech National Bank exchange rates, conversions and history from a [cnb-cache](https://github.com/Spoje-NET/CNB-Cache) instance (`mcp-server-cnb-cache` + companion; Python; read-only)
+- [Date and Time](https://github.com/VitexSoftware/mcp-server-datetime) — current date and time, working days, public holidays and time-zone conversion for agents (`mcp-server-datetime` + companion; Python; read-only, offline)
 - [Datovka (Czech ISDS Data Box)](https://github.com/VitexSoftware/mcp-server-datovka) — read and send Czech ISDS data box messages (+ companion)
 - [Email](https://github.com/Vitexus/mcp-server-email) — read, search and send email over IMAP/SMTP (`mcp-server-email` + companion)
 - [Filesystem](https://github.com/VitexSoftware/mcp-server-filesystem) — sandboxed local file access (+ companion)

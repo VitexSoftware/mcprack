@@ -56,6 +56,7 @@ from .models import (
     UserServerAccessRequest,
     UserServerOverride,
     UserServerPermission,
+    UserServerPreference,
     UserServerSelection,
 )
 
@@ -175,11 +176,40 @@ _PROXY_STREAM_IDLE_TIMEOUT = 60
 _PROXY_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 
 
-def _proxy_request_timeout(server=None):
+def _finite_positive(value):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) and value > 0 else None
+
+
+def user_request_timeout_max():
+    """Largest request timeout a user may set for himself (seconds)."""
+    return _finite_positive(current_app.config.get("MCP_PROXY_USER_REQUEST_TIMEOUT_MAX")) or 900.0
+
+
+def user_request_timeout(server, user):
+    """The user's own request timeout for `server`, capped, or None."""
+    user_id = getattr(user, "id", None)
+    if server is None or user_id is None or getattr(server, "id", None) is None:
+        return None
+    row = db.session.get(UserServerPreference, (user_id, server.id))
+    value = _finite_positive(row.request_timeout) if row is not None else None
+    if value is None:
+        return None
+    return min(value, user_request_timeout_max())
+
+
+def _proxy_request_timeout(server=None, user=None):
     """Effective MCP request timeout for one server.
 
-    A server-specific value wins; NULL preserves the deployment default.
+    The user's own value (server page) wins, then the server-specific value
+    an administrator set; NULL preserves the deployment default.
     """
+    personal = user_request_timeout(server, user)
+    if personal is not None:
+        return personal
     raw = getattr(server, "request_timeout", None)
     try:
         if raw is not None and math.isfinite(float(raw)) and float(raw) > 0:
@@ -424,7 +454,7 @@ def _forward_to_user_proxy(port, server_name=None, timeout=None):
     return _relay_request(conn, "/mcp", server_name=server_name, transport="stdio")
 
 
-def _forward_to_backend_url(url, env, server):
+def _forward_to_backend_url(url, env, server, user=None):
     """Relay to a server that already has a fixed network `url` of its own -
     either a genuinely network-native MCP server, or one of mcp_rack's
     shared fastmcp proxies (see spojeitisac/roles/mcp_rack), which is very
@@ -460,7 +490,7 @@ def _forward_to_backend_url(url, env, server):
         extra_headers[header_name] = env[auth_key]
 
     conn_cls = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
-    conn = conn_cls(host, port, timeout=_proxy_request_timeout(server))
+    conn = conn_cls(host, port, timeout=_proxy_request_timeout(server, user))
     return _relay_request(
         conn, path, extra_headers=extra_headers, server_name=server.name, transport=server.transport
     )
@@ -573,6 +603,40 @@ def server_subscription(server_uuid):
     return redirect(url_for("catalog.server_page", server_uuid=server.uuid))
 
 
+@bp.route("/server/<uuid:server_uuid>/timeout", methods=["POST"])
+@login_required
+def server_timeout(server_uuid):
+    """Save or clear the user's own request timeout for one server."""
+    server = McpServer.query.filter_by(uuid=str(server_uuid)).first_or_404()
+    if not _server_permission_allowed(current_user.id, server.id):
+        abort(403)
+    row = db.session.get(UserServerPreference, (current_user.id, server.id))
+    limit = user_request_timeout_max()
+    if request.form.get("action") == "reset":
+        if row is not None:
+            db.session.delete(row)
+        flash(_("The request timeout for %(server)s is inherited again.", server=server.label), "success")
+    else:
+        raw = (request.form.get("request_timeout") or "").strip()
+        value = _finite_positive(raw.replace(",", ".")) if raw else None
+        if value is None or value > limit:
+            flash(
+                _("Request timeout must be a number of seconds greater than 0 and at most %(max)s.", max=f"{limit:g}"),
+                "error",
+            )
+            return redirect(url_for("catalog.server_page", server_uuid=server.uuid))
+        if row is None:
+            row = UserServerPreference(user_id=current_user.id, server_id=server.id)
+            db.session.add(row)
+        row.request_timeout = value
+        flash(
+            _("Requests to %(server)s will wait up to %(seconds)s s.", server=server.label, seconds=f"{value:g}"),
+            "success",
+        )
+    db.session.commit()
+    return redirect(url_for("catalog.server_page", server_uuid=server.uuid))
+
+
 @bp.route("/server/<uuid:server_uuid>")
 @login_required
 def server_page(server_uuid):
@@ -659,6 +723,9 @@ def server_page(server_uuid):
         has_user_override=has_user_override,
         relay_url=relay_url,
         access_request_status=request_row.status if request_row else None,
+        user_timeout=user_request_timeout(server, current_user),
+        effective_timeout=_proxy_request_timeout(server, current_user),
+        user_timeout_max=user_request_timeout_max(),
         can_request_access=(not current_user.is_admin and server.enabled and not permission_allowed),
         subscribers=subscribers,
     )
@@ -861,8 +928,8 @@ def _serve_user_proxy_mcp(user, server_id, require_selection=True):
                 return _jsonrpc_error_response(request_id, public)
 
             forward_kwargs = {"server_name": server.name}
-            if server.request_timeout is not None:
-                forward_kwargs["timeout"] = _proxy_request_timeout(server)
+            if server.request_timeout is not None or user_request_timeout(server, user) is not None:
+                forward_kwargs["timeout"] = _proxy_request_timeout(server, user)
             if request.method == "GET":
                 # A GET relay carries a long-lived SSE stream — holding
                 # the pair lock for its whole lifetime would block reaping
@@ -898,7 +965,7 @@ def _serve_user_proxy_mcp(user, server_id, require_selection=True):
     # (a genuinely network-native MCP server, or one of mcp_rack's shared
     # fastmcp proxies, possibly on a different host entirely). Relay
     # straight to it instead of spawning anything.
-    return _forward_to_backend_url(server.url, env, server)
+    return _forward_to_backend_url(server.url, env, server, user)
 
 
 @bp.route("/proxy/mcp/<token>/<int:server_id>", methods=["GET", "POST", "DELETE", "OPTIONS"])

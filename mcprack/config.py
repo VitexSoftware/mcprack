@@ -185,6 +185,10 @@ class Config:
     CHAT_LLM_TIMEOUT = float(os.environ.get("CHAT_LLM_TIMEOUT", "100"))  # below gunicorn's --timeout 120
     CHAT_TOOL_TIMEOUT = float(os.environ.get("CHAT_TOOL_TIMEOUT", "90"))
     MCP_PROXY_REQUEST_TIMEOUT = float(os.environ.get("MCP_PROXY_REQUEST_TIMEOUT", "10"))
+    # Upper bound for the request timeout a user sets for himself on a server
+    # page (UserServerPreference). Keep the reverse proxy's timeout (Apache
+    # ProxyTimeout / nginx proxy_read_timeout) at least this high.
+    MCP_PROXY_USER_REQUEST_TIMEOUT_MAX = float(os.environ.get("MCP_PROXY_USER_REQUEST_TIMEOUT_MAX", "900"))
     CHAT_ARTIFACT_DIR = os.environ.get("CHAT_ARTIFACT_DIR", "")
     CHAT_ARTIFACT_MAX_BYTES = int(os.environ.get("CHAT_ARTIFACT_MAX_BYTES", str(16 * 1024 * 1024)))
     CHAT_ARTIFACT_TTL_SECONDS = int(os.environ.get("CHAT_ARTIFACT_TTL_SECONDS", str(24 * 60 * 60)))

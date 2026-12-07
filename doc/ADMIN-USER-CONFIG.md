@@ -100,6 +100,14 @@ long-running tools; leave it empty to inherit the deployment default. While a
 web-chat tool call is waiting, its MCP server icon and the matching icon in the
 server strip rotate slowly until the result or error arrives.
 
+Any user allowed to use a server can also set **Your request timeout
+(seconds)** on that server's page. The personal value applies only to that user
+(relays and web chat), wins over the administrator's value, is capped by
+`MCP_PROXY_USER_REQUEST_TIMEOUT_MAX` (default 900 s) and is removed with *Use
+default timeout*. The reverse proxy must allow requests at least that long.
+
+The server strip under the chat shows only the servers the user subscribed to.
+
 ### Chat files, quotas and saved chats
 
 Chat files are private MCprack storage, not links to intranet MCP backends.

@@ -2828,3 +2828,24 @@ msgstr "Vymazať filtre"
 
 msgid "No matching servers."
 msgstr "Žiadne zodpovedajúce servery."
+
+msgid "The request timeout for %(server)s is inherited again."
+msgstr "Časový limit požiadaviek pre %(server)s sa opäť dedí."
+
+msgid "Request timeout must be a number of seconds greater than 0 and at most %(max)s."
+msgstr "Časový limit musí byť počet sekúnd väčší ako 0 a najviac %(max)s."
+
+msgid "Requests to %(server)s will wait up to %(seconds)s s."
+msgstr "Požiadavky na %(server)s budú čakať až %(seconds)s s."
+
+msgid "Your request timeout (seconds)"
+msgstr "Váš časový limit požiadavky (sekundy)"
+
+msgid "How long mcprack and the web chat wait for this server, e.g. for slow image generation. Currently %(seconds)s s; at most %(max)s s."
+msgstr "Ako dlho mcprack a webový chat čakajú na tento server, napr. na pomalé generovanie obrázkov. Teraz %(seconds)s s; najviac %(max)s s."
+
+msgid "Save timeout"
+msgstr "Uložiť časový limit"
+
+msgid "Use default timeout"
+msgstr "Použiť predvolený časový limit"

@@ -1073,7 +1073,7 @@ def test_legacy_sse_get_relay_not_guarded(app, client, monkeypatch, tmp_path):
         server.url = "http://legacy-sse.example.test/sse"
         db.session.commit()
 
-    def fake_forward(url, env, server):
+    def fake_forward(url, env, server, user=None):
         try:
             with user_proxy._serialized(user_id, server_id, wait_seconds=0):
                 guard_state["held"] = False

@@ -984,3 +984,70 @@ def test_llama_cpp_overflow_errors_are_recognised(monkeypatch, detail, counts):
     with pytest.raises(chat.ContextOverflow) as info:
         chat._llm_request({"base_url": "http://llm.test/v1", "api_key": "none"}, {}, 1)
     assert (info.value.used, info.value.limit) == counts
+
+
+def test_tool_call_uses_user_request_timeout_capped(app, client, erin, monkeypatch):
+    from mcprack.models import UserServerPreference
+
+    app.config["MCP_PROXY_USER_REQUEST_TIMEOUT_MAX"] = 600
+    with app.app_context():
+        server = McpServer.query.filter_by(name="zabbix").one()
+        server.request_timeout = 30
+        server_uuid, server_id = server.uuid, server.id
+        db.session.commit()
+
+    seen = []
+    original = probe.rpc
+
+    def recording_rpc(url, method, params=None, **kwargs):
+        seen.append((method, kwargs.get("timeout")))
+        return original(url, method, params, **kwargs)
+
+    monkeypatch.setattr(probe, "rpc", recording_rpc)
+    _login(client)
+
+    # the user's own value wins over the administrator's
+    assert client.post(f"/server/{server_uuid}/timeout", data={"request_timeout": "480"}).status_code == 302
+    client.post("/chat/api/tool", json={"name": "zabbix_host_get", "arguments": {}})
+    assert ("tools/call", 480.0) in seen
+
+    # above the cap is refused and the stored value stays
+    client.post(f"/server/{server_uuid}/timeout", data={"request_timeout": "601"})
+    with app.app_context():
+        assert db.session.get(UserServerPreference, (erin["user"], server_id)).request_timeout == 480
+
+    # a stored value is capped when the limit is lowered later
+    app.config["MCP_PROXY_USER_REQUEST_TIMEOUT_MAX"] = 120
+    seen.clear()
+    client.post("/chat/api/tool", json={"name": "zabbix_host_get", "arguments": {}})
+    assert ("tools/call", 120.0) in seen
+
+    # reset falls back to the administrator's value
+    client.post(f"/server/{server_uuid}/timeout", data={"action": "reset"})
+    with app.app_context():
+        assert db.session.get(UserServerPreference, (erin["user"], server_id)) is None
+    seen.clear()
+    client.post("/chat/api/tool", json={"name": "zabbix_host_get", "arguments": {}})
+    assert ("tools/call", 30.0) in seen
+
+
+@pytest.mark.parametrize("raw", ["", "0", "-1", "abc", "nan", "inf"])
+def test_user_request_timeout_rejects_invalid_values(app, client, erin, raw):
+    from mcprack.models import UserServerPreference
+
+    with app.app_context():
+        server = McpServer.query.filter_by(name="zabbix").one()
+        server_uuid, server_id = server.uuid, server.id
+    _login(client)
+    client.post(f"/server/{server_uuid}/timeout", data={"request_timeout": raw})
+    with app.app_context():
+        assert db.session.get(UserServerPreference, (erin["user"], server_id)) is None
+
+
+def test_server_page_shows_user_timeout_form(app, client, erin):
+    with app.app_context():
+        server_uuid = McpServer.query.filter_by(name="zabbix").one().uuid
+    _login(client)
+    client.post(f"/server/{server_uuid}/timeout", data={"request_timeout": "300"})
+    html = client.get(f"/server/{server_uuid}").get_data(as_text=True)
+    assert 'id="user-request-timeout"' in html and 'value="300"' in html

@@ -662,7 +662,8 @@
     Array.prototype.forEach.call(strip.querySelectorAll('.chat-server-item'), function (node) {
       node.remove();
     });
-    (data.servers || []).forEach(function (server) {
+    // Only the user's subscribed servers: every available one made the strip unreadable.
+    (data.servers || []).filter(function (server) { return server.selected; }).forEach(function (server) {
       var link = el('a', 'chat-server-item is-' + server.state);
       link.href = server.page_url;
       link.title = server.label + ': ' + server.status_label;

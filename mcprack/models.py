@@ -506,6 +506,27 @@ class UserServerSelection(db.Model):
     server = db.relationship("McpServer", back_populates="selections")
 
 
+class UserServerPreference(db.Model):
+    """One user's own usage preferences for one server - not configuration
+    of the server process (that is UserServerOverride) and independent of
+    allow_user_override, so any user allowed to use a server can tune how
+    long mcprack waits for it.
+
+    `request_timeout` (seconds, NULL = inherit the server's / deployment
+    value) lets a user of a slow backend (image generation on a weak GPU)
+    wait longer. It is capped by MCP_PROXY_USER_REQUEST_TIMEOUT_MAX."""
+
+    __tablename__ = "user_server_preferences"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    server_id = db.Column(db.Integer, db.ForeignKey("mcp_servers.id", ondelete="CASCADE"), primary_key=True)
+    request_timeout = db.Column(db.Float, nullable=True)
+    updated_at = db.Column(db.DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+    user = db.relationship("User", backref=db.backref("server_preferences", cascade="all, delete-orphan"))
+    server = db.relationship("McpServer", backref=db.backref("user_preferences", cascade="all, delete-orphan"))
+
+
 class ChatToolApproval(db.Model):
     """Persistent consent for one real MCP tool on one server, never an alias."""
 

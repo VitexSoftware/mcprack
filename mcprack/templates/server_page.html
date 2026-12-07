@@ -40,6 +40,23 @@
       {% if server.enabled and permission_allowed and server.allow_user_override %}
       <a href="{{ url_for('catalog.override', server_id=server.id) }}" class="btn btn-secondary">{{ _('User configuration') }}</a>
       {% endif %}
+      {% if server.enabled and permission_allowed %}
+      <form method="post" action="{{ url_for('catalog.server_timeout', server_uuid=server.uuid) }}" class="mt-md" id="user-request-timeout">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+          <label for="request_timeout"><span class="label-text">{{ _('Your request timeout (seconds)') }}</span></label>
+          <input type="number" id="request_timeout" name="request_timeout" class="form-control"
+                 min="1" max="{{ '%g' % user_timeout_max }}" step="1"
+                 value="{{ '%g' % user_timeout if user_timeout is not none else '' }}"
+                 placeholder="{{ '%g' % effective_timeout }}">
+          <small class="form-hint">{{ _('How long mcprack and the web chat wait for this server, e.g. for slow image generation. Currently %(seconds)s s; at most %(max)s s.', seconds='%g' % effective_timeout, max='%g' % user_timeout_max) }}</small>
+        </div>
+        <button type="submit" name="action" value="save" class="btn btn-secondary">{{ _('Save timeout') }}</button>
+        {% if user_timeout is not none %}
+        <button type="submit" name="action" value="reset" class="btn btn-secondary">{{ _('Use default timeout') }}</button>
+        {% endif %}
+      </form>
+      {% endif %}
       {% if relay_url %}
       <div class="connector-field mt-md">
         <span class="connector-field-label">{{ _('Individual MCP URL') }}</span>
