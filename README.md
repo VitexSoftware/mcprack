@@ -1470,7 +1470,11 @@ lists the commands; both ways out are offered under a "does not fit" error.
 Under the message box the chat shows the tokens the conversation used (as the
 LLM reported them) and, when a price is configured, their cost. The icons of
 the subscribed servers appear at once in grey and turn green, orange or red
-once their tool list was checked.
+once their tool list was checked. A click on an icon leaves that server out of the chat
+in this browser tab (and a second click brings it back) to free room in a
+small context window; the icon's tooltip says roughly how many tokens its
+tools take. Ctrl+click opens the server's page. When the chat runs through
+the LLM gateway, the cost uses the price list of the user's model (USD).
 
 Thinking models (Qwen3.x on llama.cpp) sometimes leave the answer in
 `reasoning_content` when tools are offered; the chat shows it as the answer,

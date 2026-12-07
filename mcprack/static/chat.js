@@ -30,6 +30,10 @@
   var savedChats = {};
   var USAGE_KEY = STORE + '-usage';
   var toolServers = null;  // servers the model picked for the current turn
+  // Servers the user left out of this tab's chat (a click on the strip) to
+  // free room in a small context window; kept for the tab, not per chat.
+  var EXCLUDED_KEY = STORE + '-excluded';
+  var excluded = {};
   var chatId = load(CHAT_KEY);
   if (!chatId) {
     chatId = window.crypto && crypto.randomUUID ? crypto.randomUUID() :
@@ -49,6 +53,9 @@
   function load(key) { try { return window.sessionStorage.getItem(key); } catch (e) { return null; } }
   function save(key, value) { try { window.sessionStorage.setItem(key, value); } catch (e) { /* private mode */ } }
   try { messages = JSON.parse(load(STORE) || '[]'); if (!Array.isArray(messages)) messages = []; } catch (e) { messages = []; }
+  try {
+    (JSON.parse(load(EXCLUDED_KEY) || '[]') || []).forEach(function (id) { excluded[String(id)] = true; });
+  } catch (e) { excluded = {}; }
   autoRo.checked = load(STORE + '-auto') === '1';
   autoRo.addEventListener('change', function () { save(STORE + '-auto', autoRo.checked ? '1' : '0'); });
   function persist() { save(STORE, JSON.stringify(messages)); scheduleContext(); }
@@ -142,6 +149,22 @@
         return data;
       });
     });
+  }
+
+  // null = the user's whole selection (the server's default); else the ids
+  // of the strip's servers the user did not leave out.
+  function requestedServers() {
+    if (!Object.keys(excluded).length) return null;
+    var strip = document.getElementById('chat-server-strip');
+    if (!strip) return null;
+    return Array.prototype.map.call(strip.querySelectorAll('.chat-server-item'), function (node) {
+      return node.dataset.serverId;
+    }).filter(function (id) { return !excluded[id]; }).map(Number);
+  }
+  function withServers(body) {
+    var ids = requestedServers();
+    if (ids) body.servers = ids;
+    return body;
   }
 
   // Tokens this chat used, as the LLM reported them (or estimated), and their price.
@@ -416,10 +439,10 @@
       var pending = messages.slice();
       var draft = input.value.trim();
       if (draft) pending.push({ role: 'user', content: draft });
-      post(d.contextUrl, {
+      post(d.contextUrl, withServers({
         messages: pending, chat_id: chatId,
         artifact_ids: artifacts.map(function (item) { return item.id; })
-      }).then(function (res) {
+      })).then(function (res) {
         if (version !== contextVersion) return;
         var used = res.used.toLocaleString();
         var container = contextMeter.parentNode;
@@ -665,6 +688,7 @@
       artifact_ids: artifacts.map(function (item) { return item.id; })
     };
     if (toolServers) body.tool_servers = toolServers;
+    withServers(body);
     return post(d.completeUrl, body).then(function (res) {
       if (window.pixelCaterpillar) window.pixelCaterpillar.complete();
       if (res.tool_servers) toolServers = res.tool_servers;
@@ -798,13 +822,48 @@
       var running = link.classList.contains('is-running');
       link.className = 'chat-server-item is-' + server.state + (running ? ' is-running' : '');
       link.href = server.page_url;
-      link.title = server.label + ': ' + server.status_label;
-      link.setAttribute('aria-label', link.title);
+      link.dataset.label = server.label;
+      link.dataset.status = server.status_label;
+      link.dataset.tokens = server.tool_tokens ? String(server.tool_tokens) : '';
+      decorateServer(link);
     });
     Array.prototype.forEach.call(strip.querySelectorAll('.chat-server-item'), function (node) {
       if (!shown[node.dataset.serverId]) node.remove();
     });
   }
+
+  function decorateServer(link) {
+    var off = !!excluded[link.dataset.serverId];
+    link.classList.toggle('is-excluded', off);
+    link.setAttribute('aria-pressed', off ? 'false' : 'true');
+    var label = link.dataset.label || link.getAttribute('aria-label') || '';
+    var parts = [label + ': ' + (off ? d.tServerExcluded : (link.dataset.status || d.tChecking))];
+    if (link.dataset.tokens) parts.push(d.tServerTokens.replace('{tokens}', Number(link.dataset.tokens).toLocaleString()));
+    parts.push(off ? d.tServerInclude : d.tServerExclude);
+    link.title = parts.join(' · ');
+    link.setAttribute('aria-label', link.title);
+  }
+  (function initStrip() {
+    var strip = document.getElementById('chat-server-strip');
+    if (!strip) return;
+    Array.prototype.forEach.call(strip.querySelectorAll('.chat-server-item'), function (link) {
+      if (!link.dataset.label) link.dataset.label = (link.querySelector('.visually-hidden') || {}).textContent || '';
+      decorateServer(link);
+    });
+    // A plain click leaves the server out of (or brings it back into) this
+    // chat; Ctrl/Cmd/middle click still opens its page.
+    strip.addEventListener('click', function (ev) {
+      var link = ev.target.closest('.chat-server-item');
+      if (!link || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+      ev.preventDefault();
+      var id = link.dataset.serverId;
+      if (excluded[id]) delete excluded[id]; else excluded[id] = true;
+      save(EXCLUDED_KEY, JSON.stringify(Object.keys(excluded)));
+      toolServers = null;
+      decorateServer(link);
+      scheduleContext();
+    });
+  })();
 
   function hydrateToolCards() {
     Array.prototype.forEach.call(log.querySelectorAll('.chat-tool'), function (card) {

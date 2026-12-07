@@ -121,6 +121,10 @@
        data-t-commands="{{ _('Commands: /compact summarizes the conversation to free the context window, /clear starts a new chat, /help shows this list.') }}"
        data-t-overflow-actions="{{ _('Free the context window:') }}"
        data-t-checking="{{ _('Checking…') }}"
+       data-t-server-excluded="{{ _('left out of this chat') }}"
+       data-t-server-tokens="{{ _('tools take about {tokens} tokens') }}"
+       data-t-server-exclude="{{ _('click to leave it out of this chat and free context; Ctrl+click opens its page') }}"
+       data-t-server-include="{{ _('click to use it in this chat again') }}"
        data-t-tools-selected="{{ _('Tools are chosen per message because they do not all fit.') }}"
        data-t-empty="{{ _('Ask anything. The assistant can use the MCP servers you selected; you approve every tool call.') }}"
        data-t-limit="{{ _('Stopped after too many tool rounds - ask again to continue.') }}">
@@ -142,7 +146,7 @@
       <span class="pixel-caterpillar-label">{{ _('Thinking…') }}</span>
     </div>
     <nav id="chat-server-strip" class="chat-server-strip" aria-label="{{ _('MCP servers in this chat') }}">
-      <span class="chat-server-strip-label">{{ _('MCP') }}</span>
+      <span class="chat-server-strip-label" title="{{ _('Click a server to leave it out of this chat temporarily and free room in the context window.') }}">{{ _('MCP') }}</span>
       {% for server in strip_servers %}
       <a class="chat-server-item is-checking" href="{{ server.page_url }}" data-server-id="{{ server.id }}"
          title="{{ server.label }}: {{ _('Checking…') }}" aria-label="{{ server.label }}: {{ _('Checking…') }}">

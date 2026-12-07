@@ -3013,6 +3013,18 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
   .chat-server-item.is-checking .chat-server-icon { animation: none; }
 }
 
+/* a subscribed server the user left out of this chat (strip click) */
+.chat-server-item.is-excluded { position: relative; border-style: dashed; border-color: var(--color-border-secondary, var(--color-border)); }
+.chat-server-item.is-excluded .chat-server-icon { filter: grayscale(1); opacity: .3; animation: none; }
+.chat-server-item.is-excluded::after {
+  content: "";
+  position: absolute;
+  inset: 45% -2px auto;
+  border-top: 2px solid var(--color-error);
+  transform: rotate(-35deg);
+  pointer-events: none;
+}
+
 /* tokens used and their cost, under the message box */
 .chat-usage { grid-column: 1 / -1; }
 .chat-usage span { font-variant-numeric: tabular-nums; }

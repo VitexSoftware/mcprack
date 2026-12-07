@@ -162,3 +162,36 @@ def test_failed_tool_listing_is_not_retried_at_once(app, client, small, monkeypa
     first = len(attempts)
     client.get("/chat/api/servers")
     assert first == 2 and len(attempts) == first
+
+
+def test_excluded_servers_are_left_out_of_the_request(client, small):
+    _login(client)
+    resp = client.post("/chat/api/complete", json={
+        "messages": [{"role": "user", "content": "x"}],
+        "servers": [small["ids"]["invokeai"]],  # the page left AbraFlexi out
+    })
+    assert resp.status_code == 200
+    assert len(small["calls"]["llm"]) == 1  # both tools fit now: no routing request
+    names = {t["function"]["name"] for t in small["calls"]["llm"][0]["tools"]}
+    assert names and all(name.startswith("invokeai_") for name in names)
+    context = client.post("/chat/api/context", json={
+        "messages": [{"role": "user", "content": "x"}], "servers": [small["ids"]["invokeai"]],
+    }).get_json()
+    full = client.post("/chat/api/context", json={"messages": [{"role": "user", "content": "x"}]}).get_json()
+    assert context["used"] < full["used"] and not context["tools_selected"] and full["tools_selected"]
+
+
+def test_server_strip_reports_tool_tokens(client, small):
+    _login(client)
+    servers = {s["name"]: s for s in client.get("/chat/api/servers").get_json()["servers"]}
+    assert 0 < servers["invokeai"]["tool_tokens"] < servers["abraflexi"]["tool_tokens"]
+
+
+def test_prices_come_from_the_gateway_model_when_there_is_one(app):
+    from types import SimpleNamespace
+
+    with app.test_request_context("/chat/"):
+        app.config.update(CHAT_PRICE_INPUT_PER_MTOK=1.5, CHAT_PRICE_OUTPUT_PER_MTOK=3, CHAT_CREDIT_UNIT="Kč")
+        assert chat._chat_prices({"model": "x"}) == (1.5, 3.0, "Kč")
+        model = SimpleNamespace(price_input=0.2, price_output=0.8)
+        assert chat._chat_prices({"model": "x", "ledger_model": model}) == (0.2, 0.8, "USD")

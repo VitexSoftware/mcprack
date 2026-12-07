@@ -2903,3 +2903,18 @@ msgstr "Kontextové okno modelu je na nástroje všetkých vašich MCP serverov 
 
 msgid "The model's context window is too small for the tools of all your MCP servers and none of them seemed needed for this message."
 msgstr "Kontextové okno modelu je na nástroje všetkých vašich MCP serverov príliš malé a pre túto správu sa žiadny nezdal potrebný."
+
+msgid "left out of this chat"
+msgstr "vyradený z tohto chatu"
+
+msgid "tools take about {tokens} tokens"
+msgstr "nástroje zaberú asi {tokens} tokenov"
+
+msgid "click to leave it out of this chat and free context; Ctrl+click opens its page"
+msgstr "kliknutím ho vyradíte z chatu a uvoľníte kontext; Ctrl+klik otvorí jeho stránku"
+
+msgid "click to use it in this chat again"
+msgstr "kliknutím ho do chatu vrátite"
+
+msgid "Click a server to leave it out of this chat temporarily and free room in the context window."
+msgstr "Kliknutím na server ho dočasne vyradíte z chatu a uvoľníte miesto v kontextovom okne."

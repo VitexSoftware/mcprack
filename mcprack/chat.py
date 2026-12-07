@@ -479,8 +479,14 @@ def _chat_servers(user):
         server.id: _server_view(server, server.id in selected_ids, states[server.id])
         for server in available
     }
+    # what each server's tool definitions cost in the context window, so the
+    # user can see what leaving one out of the chat frees
     for alias, item in entries.items():
         view = views_by_id[item["server_id"]]
+        view["tool_tokens"] = view.get("tool_tokens", 0) + chat_context.estimate_tokens(
+            {"type": "function", "function": {"name": alias, "description": item["description"],
+                                              "parameters": item["schema"]}}
+        )
         tools.append({
             "name": alias,
             "title": item["title"],
@@ -740,15 +746,31 @@ def index():
         }
         for server in subscribed
     ]
-    cfg = current_app.config
+    context = _page_context()
+    price_input, price_output, credit_unit = _chat_prices(context.get("llm"))
     return render_template(
         "chat.html",
         has_servers=bool(subscribed),
         strip_servers=strip,
-        price_input=float(cfg.get("CHAT_PRICE_INPUT_PER_MTOK") or 0),
-        price_output=float(cfg.get("CHAT_PRICE_OUTPUT_PER_MTOK") or 0),
-        credit_unit=cfg.get("CHAT_CREDIT_UNIT") or "credits",
-        **_page_context(),
+        price_input=price_input,
+        price_output=price_output,
+        credit_unit=credit_unit,
+        **context,
+    )
+
+
+def _chat_prices(llm):
+    """(input, output price per million tokens, unit) for the usage line:
+    the LLM gateway's price list for the user's model (USD, llm_pricing)
+    when the chat runs through it, else CHAT_PRICE_* in CHAT_CREDIT_UNIT."""
+    model = (llm or {}).get("ledger_model")
+    if model is not None:
+        return float(model.price_input or 0), float(model.price_output or 0), "USD"
+    cfg = current_app.config
+    return (
+        float(cfg.get("CHAT_PRICE_INPUT_PER_MTOK") or 0),
+        float(cfg.get("CHAT_PRICE_OUTPUT_PER_MTOK") or 0),
+        cfg.get("CHAT_CREDIT_UNIT") or "credits",
     )
 
 
