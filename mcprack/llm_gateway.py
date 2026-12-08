@@ -19,9 +19,11 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from flask import Blueprint, Response, current_app, g, jsonify, request, stream_with_context
@@ -62,6 +64,37 @@ def upstream(cfg=None):
 
 def enabled(cfg=None):
     return upstream(cfg) is not None
+
+
+def llm_key_name(client, host=None):
+    """Name of the personal gateway key of one client installation:
+    `llm:<client>@<host>`. One name = one live key (a new one revokes the old)."""
+    client = re.sub(r"[^A-Za-z0-9_.@-]", "_", str(client or "client"))[:40]
+    host = re.sub(r"[^A-Za-z0-9_.-]", "_", str(host or ""))[:60]
+    return f"llm:{client}@{host}" if host else f"llm:{client}"
+
+
+def mint_llm_key(user, client, host=None, creator=None):
+    """Mint a personal key for the gateway (scope `llm:access` only) for one
+    client installation and revoke the previous key of the same name. The key
+    never outlives `creator` (the API token that asked for it, if any).
+    Returns (raw key, ApiToken); the raw key exists only here."""
+    name = llm_key_name(client, host)
+    now = datetime.now(timezone.utc)
+    default_days = int(current_app.config.get("API_TOKEN_DEFAULT_EXPIRY_DAYS", 90))
+    expires_at = now + timedelta(days=default_days) if default_days > 0 else None
+    creator_expires_at = getattr(creator, "expires_at_utc", None)
+    if creator_expires_at is not None and (expires_at is None or expires_at > creator_expires_at):
+        expires_at = creator_expires_at
+    for old in ApiToken.query.filter_by(user_id=user.id, name=name, revoked_at=None).all():
+        old.revoked_at = now
+    raw, token = ApiToken.generate(name, user.id, expires_at=expires_at, scopes=[LLM_SCOPE])
+    db.session.add(token)
+    db.session.commit()
+    from . import audit
+
+    audit.log_audit_event("credential_access", "success", user=user, error_message=f"LLM key '{name}' created")
+    return raw, token
 
 
 def public_base_url(cfg=None):

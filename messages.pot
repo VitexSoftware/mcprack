@@ -8,82 +8,118 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-13 00:30+0100\n"
+"POT-Creation-Date: 2026-12-08 14:41+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.17.0\n"
 
-#: mcprack/admin.py:218
-msgid "This access request has already been resolved."
+#: mcprack/account.py:32
+msgid "Client sync tool (mcprack-sync-*)"
 msgstr ""
 
-#: mcprack/admin.py:223
-msgid "Enable the account and server before granting access."
+#: mcprack/account.py:33
+msgid "Client sync tool on an OAuth instance"
+msgstr ""
+
+#: mcprack/account.py:34
+msgid "MCP relay only"
+msgstr ""
+
+#: mcprack/account.py:35
+msgid "LLM gateway only"
+msgstr ""
+
+#: mcprack/account.py:92
+msgid "Choose the agent the key is for."
+msgstr ""
+
+#: mcprack/account.py:109
+msgid "The key was revoked."
+msgstr ""
+
+#: mcprack/account.py:126
+msgid "Give the token a name and choose its purpose."
+msgstr ""
+
+#: mcprack/account.py:147
+msgid "The token was revoked."
 msgstr ""
 
 #: mcprack/admin.py:245
 msgid "Access request updated."
 msgstr ""
 
-#: mcprack/app.py:247
+#: mcprack/admin.py:253
+msgid "Unknown access request decision."
+msgstr ""
+
+#: mcprack/admin.py:255
+msgid "This access request has already been resolved."
+msgstr ""
+
+#: mcprack/admin.py:259
+msgid "Enable the account and server before granting access."
+msgstr ""
+
+#: mcprack/app.py:253
 msgid "Bad Request"
 msgstr ""
 
-#: mcprack/app.py:248
+#: mcprack/app.py:254
 msgid "The request could not be understood by the server."
 msgstr ""
 
-#: mcprack/app.py:260
+#: mcprack/app.py:266
 msgid "Access Denied"
 msgstr ""
 
-#: mcprack/app.py:261
+#: mcprack/app.py:267
 msgid "You do not have permission to access this resource."
 msgstr ""
 
-#: mcprack/app.py:273
+#: mcprack/app.py:279
 msgid "Page Not Found"
 msgstr ""
 
-#: mcprack/app.py:274
+#: mcprack/app.py:280
 msgid "The page or resource you requested could not be found."
 msgstr ""
 
-#: mcprack/app.py:286
+#: mcprack/app.py:292
 msgid "Request Too Large"
 msgstr ""
 
-#: mcprack/app.py:287
+#: mcprack/app.py:293
 msgid "The data you submitted is larger than this server accepts."
 msgstr ""
 
-#: mcprack/app.py:300
+#: mcprack/app.py:306
 msgid "Too Many Requests"
 msgstr ""
 
-#: mcprack/app.py:301
+#: mcprack/app.py:307
 msgid ""
 "Too many requests from your IP address. Please slow down and try again "
 "later."
 msgstr ""
 
-#: mcprack/app.py:315
+#: mcprack/app.py:321
 msgid "Internal Server Error"
 msgstr ""
 
-#: mcprack/app.py:316
+#: mcprack/app.py:322
 msgid "An unexpected server error occurred. Please contact the administrator."
 msgstr ""
 
-#: mcprack/app.py:328
+#: mcprack/app.py:334
 msgid "Bad Gateway"
 msgstr ""
 
-#: mcprack/app.py:329
+#: mcprack/app.py:335
 msgid "The upstream service did not respond properly."
 msgstr ""
 
@@ -212,73 +248,163 @@ msgstr ""
 msgid "Password reset. You can now log in."
 msgstr ""
 
-#: mcprack/catalog.py:419
+#: mcprack/catalog.py:623
 #, python-format
 msgid "Subscribed to %(server)s."
 msgstr ""
 
-#: mcprack/catalog.py:423
+#: mcprack/catalog.py:627
 #, python-format
 msgid "Unsubscribed from %(server)s."
 msgstr ""
 
-#: mcprack/catalog.py:511
+#: mcprack/catalog.py:647
+#, python-format
+msgid "The request timeout for %(server)s is inherited again."
+msgstr ""
+
+#: mcprack/catalog.py:653
+#, python-format
+msgid ""
+"Request timeout must be a number of seconds greater than 0 and at most "
+"%(max)s."
+msgstr ""
+
+#: mcprack/catalog.py:662
+#, python-format
+msgid "Requests to %(server)s will wait up to %(seconds)s s."
+msgstr ""
+
+#: mcprack/catalog.py:781
 msgid "Your access request was sent to the administrators."
 msgstr ""
 
-#: mcprack/reauth.py:164
+#: mcprack/chat.py:513
+msgid ""
+"Some MCP tools were omitted because the tool or pagination limit was "
+"reached. Ask an administrator to adjust the chat tool limit or select "
+"fewer servers."
+msgstr ""
+
+#: mcprack/chat.py:520
+msgid "Not subscribed"
+msgstr ""
+
+#: mcprack/chat.py:521
+msgid "Subscribed, outside the chat server limit"
+msgstr ""
+
+#: mcprack/chat.py:522
+msgid "Subscribed, needs configuration"
+msgstr ""
+
+#: mcprack/chat.py:523
+msgid "Subscribed, unavailable"
+msgstr ""
+
+#: mcprack/chat.py:524
+msgid "Subscribed, ready"
+msgstr ""
+
+#: mcprack/chat.py:1094 mcprack/templates/chat.html:124
+msgid "Saved chat"
+msgstr ""
+
+#: mcprack/chat.py:1341
+#, python-format
+msgid ""
+"The model's context window is too small for the tools of all your MCP "
+"servers, so this message only offers the tools of: %(servers)s."
+msgstr ""
+
+#: mcprack/chat.py:1344
+msgid ""
+"The model's context window is too small for the tools of all your MCP "
+"servers and none of them seemed needed for this message."
+msgstr ""
+
+#: mcprack/reauth.py:171
 msgid ""
 "Please confirm your password to continue. Your changes were not saved - "
 "submit them again afterwards."
 msgstr ""
 
 #: mcprack/templates/_config_paths.html:4
-#: mcprack/templates/_config_paths.html:27
-#: mcprack/templates/_config_paths.html:40
-#: mcprack/templates/_config_paths.html:55
+#: mcprack/templates/_config_paths.html:15
+#: mcprack/templates/_config_paths.html:29
+#: mcprack/templates/_config_paths.html:52
+#: mcprack/templates/_config_paths.html:65
+#: mcprack/templates/_config_paths.html:80
 msgid "Where to put this file"
 msgstr ""
 
 #: mcprack/templates/_config_paths.html:6
-msgid "Claude Desktop app — replace the whole file at:"
+msgid ""
+"Hermes Agent — merge the \"mcp_servers\" key into this file; secrets such"
+" as MCPRACK_TOKEN and MCPRACK_LLM_KEY go to ~/.hermes/.env:"
 msgstr ""
 
 #: mcprack/templates/_config_paths.html:9
-#: mcprack/templates/_config_paths.html:45
-#: mcprack/templates/_config_paths.html:60
+#: mcprack/templates/_config_paths.html:20
+#: mcprack/templates/_config_paths.html:43
+msgid "Linux / macOS"
+msgstr ""
+
+#: mcprack/templates/_config_paths.html:17
+msgid ""
+"Cline CLI — merge the \"mcpServers\" key into this file (it may already "
+"list local servers). The file contains your personal access URL: keep it "
+"private."
+msgstr ""
+
+#: mcprack/templates/_config_paths.html:21
+msgid "With CLINE_DIR"
+msgstr ""
+
+#: mcprack/templates/_config_paths.html:25
+msgid ""
+"Easiest: <code>apt install cline-client mcprack-sync-cline</code>, then "
+"<code>mcprack-sync-cline configure --url …</code> and <code>mcprack-sync-"
+"cline sync --set-default</code>. It keeps the servers up to date and "
+"preconfigures the recommended LLM."
+msgstr ""
+
+#: mcprack/templates/_config_paths.html:31
+msgid "Claude Desktop app — replace the whole file at:"
+msgstr ""
+
+#: mcprack/templates/_config_paths.html:34
+#: mcprack/templates/_config_paths.html:70
+#: mcprack/templates/_config_paths.html:85
 msgid "Linux"
 msgstr ""
 
-#: mcprack/templates/_config_paths.html:10
-#: mcprack/templates/_config_paths.html:46
-#: mcprack/templates/_config_paths.html:61
+#: mcprack/templates/_config_paths.html:35
+#: mcprack/templates/_config_paths.html:71
+#: mcprack/templates/_config_paths.html:86
 msgid "macOS"
 msgstr ""
 
-#: mcprack/templates/_config_paths.html:11
-#: mcprack/templates/_config_paths.html:19
-#: mcprack/templates/_config_paths.html:47
-#: mcprack/templates/_config_paths.html:62
+#: mcprack/templates/_config_paths.html:36
+#: mcprack/templates/_config_paths.html:44
+#: mcprack/templates/_config_paths.html:72
+#: mcprack/templates/_config_paths.html:87
 msgid "Windows"
 msgstr ""
 
-#: mcprack/templates/_config_paths.html:15
+#: mcprack/templates/_config_paths.html:40
 msgid ""
 "Claude Code (the CLI) — this file also holds other settings, so merge the"
 " \"mcpServers\" key into it instead of overwriting it:"
 msgstr ""
 
-#: mcprack/templates/_config_paths.html:18
-msgid "Linux / macOS"
-msgstr ""
-
-#: mcprack/templates/_config_paths.html:23
+#: mcprack/templates/_config_paths.html:48
 msgid ""
 "Or install <code>mcprack-sync-claude</code> and run <code>mcprack-sync-"
 "claude sync</code> to keep this file up to date automatically."
 msgstr ""
 
-#: mcprack/templates/_config_paths.html:29
+#: mcprack/templates/_config_paths.html:54
 msgid ""
 "Claude Code, project scope — save it as .mcp.json in the root of the "
 "project. The file contains no secret, so it can be committed; Claude Code"
@@ -286,39 +412,39 @@ msgid ""
 " approval before using a project-scoped server."
 msgstr ""
 
-#: mcprack/templates/_config_paths.html:32
+#: mcprack/templates/_config_paths.html:57
 msgid "Any OS"
 msgstr ""
 
-#: mcprack/templates/_config_paths.html:36
+#: mcprack/templates/_config_paths.html:61
 msgid ""
 "For all your projects use the claude mcp add commands on the View & Copy "
 "page instead (user scope)."
 msgstr ""
 
-#: mcprack/templates/_config_paths.html:42
+#: mcprack/templates/_config_paths.html:67
 msgid ""
 "VS Code (user profile — applies to every workspace). If the file already "
 "exists, merge the \"servers\" key into it instead of overwriting it:"
 msgstr ""
 
-#: mcprack/templates/_config_paths.html:51
+#: mcprack/templates/_config_paths.html:76
 msgid ""
 "Or install <code>mcprack-sync-vscode</code> and run <code>mcprack-sync-"
 "vscode sync</code> to keep this file up to date automatically."
 msgstr ""
 
-#: mcprack/templates/_config_paths.html:57
+#: mcprack/templates/_config_paths.html:82
 msgid ""
 "Cursor (user profile). If the file already exists, merge the "
 "\"mcpServers\" key into it instead of overwriting it:"
 msgstr ""
 
-#: mcprack/templates/_config_paths.html:63
+#: mcprack/templates/_config_paths.html:88
 msgid "Also checked"
 msgstr ""
 
-#: mcprack/templates/_config_paths.html:67
+#: mcprack/templates/_config_paths.html:92
 msgid ""
 "Or install <code>mcprack-sync-cursor</code> and run <code>mcprack-sync-"
 "cursor sync</code> to keep this file up to date automatically."
@@ -341,78 +467,98 @@ msgstr ""
 msgid "MCP servers"
 msgstr ""
 
-#: mcprack/templates/_nav.html:19
+#: mcprack/templates/_nav.html:16 mcprack/templates/groups.html:2
+#: mcprack/templates/groups.html:5 mcprack/templates/servers.html:27
+msgid "Server groups"
+msgstr ""
+
+#: mcprack/templates/_nav.html:18 mcprack/templates/chat.html:2
+#: mcprack/templates/chat.html:7 mcprack/templates/groups.html:32
+msgid "Chat"
+msgstr ""
+
+#: mcprack/templates/_nav.html:23
 msgid "Registry"
 msgstr ""
 
-#: mcprack/templates/_nav.html:20
+#: mcprack/templates/_nav.html:24
 msgid "All Servers"
 msgstr ""
 
-#: mcprack/templates/_nav.html:21
+#: mcprack/templates/_nav.html:25
 msgid "Install New Server"
 msgstr ""
 
-#: mcprack/templates/_nav.html:22
+#: mcprack/templates/_nav.html:26
 msgid "Config Templates"
 msgstr ""
 
-#: mcprack/templates/_nav.html:25 mcprack/templates/admin/user_form.html:78
-#: mcprack/templates/servers.html:22
+#: mcprack/templates/_nav.html:29 mcprack/templates/admin/user_form.html:108
+#: mcprack/templates/servers.html:93
 msgid "Access"
 msgstr ""
 
-#: mcprack/templates/_nav.html:26
+#: mcprack/templates/_nav.html:30
 msgid "All Users"
 msgstr ""
 
-#: mcprack/templates/_nav.html:27
+#: mcprack/templates/_nav.html:31
 msgid "Access Requests"
 msgstr ""
 
-#: mcprack/templates/_nav.html:28
+#: mcprack/templates/_nav.html:32
 msgid "Proxy Instances"
 msgstr ""
 
-#: mcprack/templates/_nav.html:31
+#: mcprack/templates/_nav.html:35
 msgid "Observability"
 msgstr ""
 
-#: mcprack/templates/_nav.html:32 mcprack/templates/admin/audit_log.html:2
+#: mcprack/templates/_nav.html:36 mcprack/templates/admin/audit_log.html:2
 #: mcprack/templates/admin/audit_log.html:6
 #: mcprack/templates/admin/audit_log_detail.html:2
 msgid "Audit Log"
 msgstr ""
 
-#: mcprack/templates/_nav.html:35
+#: mcprack/templates/_nav.html:39
 msgid "System"
 msgstr ""
 
-#: mcprack/templates/_nav.html:36
+#: mcprack/templates/_nav.html:40
 msgid "Vaultwarden Setup"
 msgstr ""
 
-#: mcprack/templates/_nav.html:37
+#: mcprack/templates/_nav.html:41
 msgid "OAuth Diagnostics"
 msgstr ""
 
-#: mcprack/templates/_nav.html:38
+#: mcprack/templates/_nav.html:42
 msgid "LDAP Diagnostics"
 msgstr ""
 
-#: mcprack/templates/_nav.html:39
+#: mcprack/templates/_nav.html:43
 msgid "OTEL Diagnostics"
 msgstr ""
 
-#: mcprack/templates/_nav.html:43 mcprack/templates/admin/user_form.html:34
+#: mcprack/templates/_nav.html:47 mcprack/templates/admin/user_form.html:34
 msgid "Account"
 msgstr ""
 
-#: mcprack/templates/_nav.html:45 mcprack/templates/base.html:59
+#: mcprack/templates/_nav.html:49 mcprack/templates/base.html:59
 msgid "Change Password"
 msgstr ""
 
-#: mcprack/templates/_nav.html:47 mcprack/templates/account_mfa.html:2
+#: mcprack/templates/_nav.html:52 mcprack/templates/account_llm.html:2
+#: mcprack/templates/account_llm.html:6
+msgid "LLM gateway"
+msgstr ""
+
+#: mcprack/templates/_nav.html:54 mcprack/templates/account_tokens.html:2
+#: mcprack/templates/account_tokens.html:6
+msgid "API tokens"
+msgstr ""
+
+#: mcprack/templates/_nav.html:55 mcprack/templates/account_mfa.html:2
 #: mcprack/templates/account_mfa.html:7 mcprack/templates/base.html:63
 #: mcprack/templates/login_mfa.html:2 mcprack/templates/login_mfa.html:7
 msgid "Two-factor authentication"
@@ -435,7 +581,7 @@ msgstr ""
 #: mcprack/templates/admin/install_wizard.html:103
 #: mcprack/templates/admin/install_wizard.html:137
 #: mcprack/templates/admin/server_form.html:50
-#: mcprack/templates/server_page.html:124
+#: mcprack/templates/server_page.html:149
 msgid "required"
 msgstr ""
 
@@ -561,6 +707,119 @@ msgid ""
 "copied config like a password."
 msgstr ""
 
+#: mcprack/templates/account_llm.html:7
+msgid ""
+"Agents such as Cline, OpenCode or Hermes Agent can use the language "
+"models of this mcprack. Every user gets a personal key; without it the "
+"gateway answers “invalid or missing API key”. Usage is recorded per key."
+msgstr ""
+
+#: mcprack/templates/account_llm.html:11
+msgid "Address and models"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:12
+msgid "Address:"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:15 mcprack/templates/chat.html:21
+msgid "Model"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:15
+msgid "Context"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:18
+msgid "default"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:23
+msgid "Model:"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:30
+msgid "Your new key"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:31
+#: mcprack/templates/account_tokens.html:12
+msgid "It is shown only now. Copy it before you leave this page."
+msgstr ""
+
+#: mcprack/templates/account_llm.html:37
+msgid ""
+"Configuration files refer to the key through the MCPRACK_LLM_KEY "
+"variable, so the key itself stays out of them."
+msgstr ""
+
+#: mcprack/templates/account_llm.html:42
+msgid "Create a key"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:46
+msgid "Agent"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:54
+msgid "Computer (optional)"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:56
+msgid "A new key for the same agent and computer replaces the previous one."
+msgstr ""
+
+#: mcprack/templates/account_llm.html:58
+msgid "Create key"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:63
+msgid "Your keys"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:66
+#: mcprack/templates/account_tokens.html:23
+#: mcprack/templates/account_tokens.html:42
+#: mcprack/templates/admin/servers_list.html:29
+#: mcprack/templates/admin/templates_list.html:14
+#: mcprack/templates/admin/users_list.html:8
+#: mcprack/templates/server_page.html:143 mcprack/templates/servers.html:167
+msgid "Name"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:66
+msgid "Created"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:66
+#: mcprack/templates/account_tokens.html:42
+msgid "Expires"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:66
+#: mcprack/templates/account_tokens.html:42
+msgid "Last used"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:72 mcprack/templates/account_llm.html:73
+#: mcprack/templates/account_tokens.html:48
+#: mcprack/templates/account_tokens.html:49
+msgid "never"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:75
+msgid "Revoke this key? The agent using it stops working."
+msgstr ""
+
+#: mcprack/templates/account_llm.html:77
+#: mcprack/templates/account_tokens.html:53 mcprack/templates/chat.html:99
+msgid "Revoke"
+msgstr ""
+
+#: mcprack/templates/account_llm.html:85
+msgid "You have no key yet."
+msgstr ""
+
 #: mcprack/templates/account_mfa.html:12
 msgid "Two-factor authentication is now on."
 msgstr ""
@@ -635,7 +894,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: mcprack/templates/account_mfa.html:57 mcprack/templates/error.html:10
-#: mcprack/templates/override.html:31 mcprack/templates/view_config.html:43
+#: mcprack/templates/override.html:31 mcprack/templates/view_config.html:87
 msgid "Back to Catalog"
 msgstr ""
 
@@ -649,7 +908,7 @@ msgstr ""
 
 #: mcprack/templates/account_mfa.html:65 mcprack/templates/account_mfa.html:84
 #: mcprack/templates/account_mfa.html:106
-#: mcprack/templates/account_password.html:14
+#: mcprack/templates/account_password.html:18
 #: mcprack/templates/account_reauth.html:17
 msgid "Current password"
 msgstr ""
@@ -690,7 +949,7 @@ msgid "Set up"
 msgstr ""
 
 #: mcprack/templates/account_password.html:2
-#: mcprack/templates/account_password.html:26
+#: mcprack/templates/account_password.html:30
 msgid "Change password"
 msgstr ""
 
@@ -698,13 +957,20 @@ msgstr ""
 msgid "Change your password"
 msgstr ""
 
-#: mcprack/templates/account_password.html:18
+#: mcprack/templates/account_password.html:14
+#: mcprack/templates/admin/user_form.html:38
+#: mcprack/templates/admin/users_list.html:8 mcprack/templates/login.html:18
 #: mcprack/templates/reset_password.html:14
-msgid "New password"
+msgid "Username"
 msgstr ""
 
 #: mcprack/templates/account_password.html:22
 #: mcprack/templates/reset_password.html:18
+msgid "New password"
+msgstr ""
+
+#: mcprack/templates/account_password.html:26
+#: mcprack/templates/reset_password.html:22
 msgid "Confirm new password"
 msgstr ""
 
@@ -733,6 +999,52 @@ msgstr ""
 
 #: mcprack/templates/account_reauth.html:26
 msgid "Confirm"
+msgstr ""
+
+#: mcprack/templates/account_tokens.html:7
+msgid ""
+"A personal token lets a tool act as you without your password — for "
+"example mcprack-sync-cline, which keeps your agent’s MCP servers and LLM "
+"up to date. Give each tool its own token and revoke it when you stop "
+"using it."
+msgstr ""
+
+#: mcprack/templates/account_tokens.html:11
+msgid "Your new token"
+msgstr ""
+
+#: mcprack/templates/account_tokens.html:14
+msgid ""
+"Then run: mcprack-sync-cline configure --url …  and paste the token when "
+"asked."
+msgstr ""
+
+#: mcprack/templates/account_tokens.html:19
+msgid "Create a token"
+msgstr ""
+
+#: mcprack/templates/account_tokens.html:27
+msgid "Purpose"
+msgstr ""
+
+#: mcprack/templates/account_tokens.html:34
+msgid "Create token"
+msgstr ""
+
+#: mcprack/templates/account_tokens.html:39
+msgid "Your tokens"
+msgstr ""
+
+#: mcprack/templates/account_tokens.html:42
+msgid "Scopes"
+msgstr ""
+
+#: mcprack/templates/account_tokens.html:51
+msgid "Revoke this token? Tools using it stop working."
+msgstr ""
+
+#: mcprack/templates/account_tokens.html:61
+msgid "You have no tokens yet."
 msgstr ""
 
 #: mcprack/templates/base.html:24
@@ -799,7 +1111,8 @@ msgstr ""
 msgid "Aggregated MCP URL"
 msgstr ""
 
-#: mcprack/templates/catalog.html:16 mcprack/templates/server_page.html:39
+#: mcprack/templates/catalog.html:16 mcprack/templates/server_page.html:64
+#: mcprack/templates/servers.html:41
 msgid "Copy URL"
 msgstr ""
 
@@ -819,7 +1132,7 @@ msgstr ""
 msgid "Choose servers to make them available through your aggregate endpoint."
 msgstr ""
 
-#: mcprack/templates/catalog.html:40
+#: mcprack/templates/catalog.html:40 mcprack/templates/chat.html:69
 msgid "Browse MCP servers"
 msgstr ""
 
@@ -831,42 +1144,555 @@ msgstr ""
 msgid "Download or copy the config for your AI client:"
 msgstr ""
 
-#: mcprack/templates/catalog.html:50
-msgid "Works with Claude for Desktop application."
+#: mcprack/templates/catalog.html:49
+msgid "Recommended"
 msgstr ""
 
-#: mcprack/templates/catalog.html:53 mcprack/templates/catalog.html:72
-#: mcprack/templates/catalog.html:91 mcprack/templates/catalog.html:110
+#: mcprack/templates/catalog.html:50
+msgid ""
+"Autonomous coding agent for the terminal (package cline-client). mcprack-"
+"sync-cline sets it up in one step: your MCP servers and the recommended "
+"LLM."
+msgstr ""
+
+#: mcprack/templates/catalog.html:52
+msgid "Recommended LLM:"
+msgstr ""
+
+#: mcprack/templates/catalog.html:56 mcprack/templates/catalog.html:71
+#: mcprack/templates/catalog.html:86 mcprack/templates/catalog.html:109
+#: mcprack/templates/catalog.html:132 mcprack/templates/catalog.html:155
 msgid "Download Config"
 msgstr ""
 
-#: mcprack/templates/catalog.html:56 mcprack/templates/catalog.html:75
-#: mcprack/templates/catalog.html:94 mcprack/templates/catalog.html:113
+#: mcprack/templates/catalog.html:59 mcprack/templates/catalog.html:74
+#: mcprack/templates/catalog.html:89 mcprack/templates/catalog.html:97
+#: mcprack/templates/catalog.html:112 mcprack/templates/catalog.html:120
+#: mcprack/templates/catalog.html:135 mcprack/templates/catalog.html:143
+#: mcprack/templates/catalog.html:158 mcprack/templates/catalog.html:166
 msgid "View & Copy"
 msgstr ""
 
-#: mcprack/templates/catalog.html:60 mcprack/templates/catalog.html:79
-#: mcprack/templates/catalog.html:98 mcprack/templates/catalog.html:117
+#: mcprack/templates/catalog.html:68
+msgid ""
+"Self-improving agent from Nous Research. Uses mcprack both for MCP "
+"servers and, through the LLM gateway, for models with pricing and usage "
+"tracking."
+msgstr ""
+
+#: mcprack/templates/catalog.html:83
+msgid "Works with Claude for Desktop application."
+msgstr ""
+
+#: mcprack/templates/catalog.html:94 mcprack/templates/catalog.html:117
+#: mcprack/templates/catalog.html:140 mcprack/templates/catalog.html:163
 msgid "Config with one URL per server"
 msgstr ""
 
-#: mcprack/templates/catalog.html:61 mcprack/templates/catalog.html:80
-#: mcprack/templates/catalog.html:99 mcprack/templates/catalog.html:118
-msgid "view"
-msgstr ""
-
-#: mcprack/templates/catalog.html:69
+#: mcprack/templates/catalog.html:106
 msgid ""
 "A .mcp.json without secrets, plus claude mcp add commands. Needs an API "
 "token in MCPRACK_TOKEN."
 msgstr ""
 
-#: mcprack/templates/catalog.html:88
+#: mcprack/templates/catalog.html:129
 msgid "Works with VS Code Copilot and other GitHub Copilot clients."
 msgstr ""
 
-#: mcprack/templates/catalog.html:107
+#: mcprack/templates/catalog.html:152
 msgid "Works with the Cursor IDE MCP settings."
+msgstr ""
+
+#: mcprack/templates/chat.html:9
+msgid "Chat settings"
+msgstr ""
+
+#: mcprack/templates/chat.html:11 mcprack/templates/view_config.html:19
+msgid "Server group"
+msgstr ""
+
+#: mcprack/templates/chat.html:13
+msgid ""
+"Which MCP servers the assistant can use. A smaller group leaves more room"
+" in the context window. Switching the group in a running chat first "
+"summarizes the conversation."
+msgstr ""
+
+#: mcprack/templates/chat.html:14 mcprack/templates/chat.html:159
+msgid "All my servers"
+msgstr ""
+
+#: mcprack/templates/chat.html:33
+msgid ""
+"Let the model think before it answers: slower and dearer, but better on "
+"hard tasks."
+msgstr ""
+
+#: mcprack/templates/chat.html:34 mcprack/templates/chat.html:131
+msgid "Reasoning"
+msgstr ""
+
+#: mcprack/templates/chat.html:38
+msgid "Effort"
+msgstr ""
+
+#: mcprack/templates/chat.html:40
+msgid "How much the model thinks. Less is faster and cheaper."
+msgstr ""
+
+#: mcprack/templates/chat.html:42
+msgid "Start a new chat (/clear)"
+msgstr ""
+
+#: mcprack/templates/chat.html:42
+msgid "New chat"
+msgstr ""
+
+#: mcprack/templates/chat.html:44
+msgid "More"
+msgstr ""
+
+#: mcprack/templates/chat.html:46
+msgid "Auto-approve read-only tools"
+msgstr ""
+
+#: mcprack/templates/chat.html:47
+msgid ""
+"Replace the conversation with its summary to free the context window "
+"(/compact)"
+msgstr ""
+
+#: mcprack/templates/chat.html:47
+msgid "Compact"
+msgstr ""
+
+#: mcprack/templates/chat.html:48
+msgid "Save chat"
+msgstr ""
+
+#: mcprack/templates/chat.html:49
+msgid "Download Markdown"
+msgstr ""
+
+#: mcprack/templates/chat.html:50
+msgid ""
+"One self-contained file: images, styles and an expandable JSON view "
+"included; works offline."
+msgstr ""
+
+#: mcprack/templates/chat.html:50
+msgid "Download HTML"
+msgstr ""
+
+#: mcprack/templates/chat.html:51
+msgid "Download JSON"
+msgstr ""
+
+#: mcprack/templates/chat.html:55
+msgid "Loading available tools…"
+msgstr ""
+
+#: mcprack/templates/chat.html:61
+msgid "The chat is not enabled for your account. Ask an administrator."
+msgstr ""
+
+#: mcprack/templates/chat.html:65
+msgid ""
+"No LLM is configured for this mcprack. An administrator sets "
+"RECOMMENDED_LLM_BASE_URL and RECOMMENDED_LLM_MODEL."
+msgstr ""
+
+#: mcprack/templates/chat.html:69
+msgid "You have no MCP servers selected, so the assistant has no tools."
+msgstr ""
+
+#: mcprack/templates/chat.html:74
+msgid "Always-run tools"
+msgstr ""
+
+#: mcprack/templates/chat.html:75
+#, python-format
+msgid ""
+"These tools run without asking. An approval lapses when the tool or its "
+"server changes, when you lose access to the server, or after %(days)s "
+"days."
+msgstr ""
+
+#: mcprack/templates/chat.html:75
+msgid ""
+"These tools run without asking. An approval lapses when the tool or its "
+"server changes, or when you lose access to the server."
+msgstr ""
+
+#: mcprack/templates/chat.html:77
+msgid "Revoke all"
+msgstr ""
+
+#: mcprack/templates/admin/user_form.html:81 mcprack/templates/chat.html:81
+msgid "Saved chats"
+msgstr ""
+
+#: mcprack/templates/chat.html:83
+msgid "Keep saved chats for"
+msgstr ""
+
+#: mcprack/templates/chat.html:85
+msgid "Until I delete them"
+msgstr ""
+
+#: mcprack/templates/chat.html:86
+msgid "30 days"
+msgstr ""
+
+#: mcprack/templates/chat.html:87
+msgid "90 days"
+msgstr ""
+
+#: mcprack/templates/chat.html:88
+msgid "180 days"
+msgstr ""
+
+#: mcprack/templates/chat.html:89
+msgid "1 year"
+msgstr ""
+
+#: mcprack/templates/chat.html:100
+msgid "No tool is approved permanently."
+msgstr ""
+
+#: mcprack/templates/chat.html:101
+msgid "expired"
+msgstr ""
+
+#: mcprack/templates/chat.html:102
+msgid "destructive"
+msgstr ""
+
+#: mcprack/templates/chat.html:113
+msgid "Run"
+msgstr ""
+
+#: mcprack/templates/chat.html:114
+msgid "Always run"
+msgstr ""
+
+#: mcprack/templates/chat.html:115
+msgid ""
+"Permanently approve this tool for your account, with any arguments, "
+"including in new chats."
+msgstr ""
+
+#: mcprack/templates/admin/access_requests.html:27
+#: mcprack/templates/admin/user_form.html:131 mcprack/templates/chat.html:116
+#: mcprack/templates/oauth_consent.html:59
+msgid "Deny"
+msgstr ""
+
+#: mcprack/templates/chat.html:117
+msgid "Denied by the user."
+msgstr ""
+
+#: mcprack/templates/chat.html:118
+msgid "Running…"
+msgstr ""
+
+#: mcprack/templates/chat.html:119 mcprack/templates/chat.html:221
+msgid "Attach files"
+msgstr ""
+
+#: mcprack/templates/chat.html:120 mcprack/templates/chat.html:219
+msgid "Chat files"
+msgstr ""
+
+#: mcprack/templates/chat.html:121
+msgid "Remove"
+msgstr ""
+
+#: mcprack/templates/chat.html:122
+msgid "Download"
+msgstr ""
+
+#: mcprack/templates/admin/template_form.html:42
+#: mcprack/templates/admin/user_form.html:171
+#: mcprack/templates/admin/user_override_form.html:27
+#: mcprack/templates/chat.html:123
+msgid "Save"
+msgstr ""
+
+#: mcprack/templates/chat.html:125
+msgid "Open"
+msgstr ""
+
+#: mcprack/templates/admin/servers_list.html:97
+#: mcprack/templates/admin/templates_list.html:33
+#: mcprack/templates/admin/user_form.html:91 mcprack/templates/chat.html:126
+msgid "Delete"
+msgstr ""
+
+#: mcprack/templates/chat.html:127 mcprack/templates/chat.html:205
+msgid "Thinking…"
+msgstr ""
+
+#: mcprack/templates/chat.html:128
+msgid "read-only"
+msgstr ""
+
+#: mcprack/templates/chat.html:129
+msgid "Tool call"
+msgstr ""
+
+#: mcprack/templates/admin/audit_log.html:59
+#: mcprack/templates/admin/audit_log_detail.html:25
+#: mcprack/templates/chat.html:130
+msgid "Result"
+msgstr ""
+
+#: mcprack/templates/chat.html:132
+msgid "Error"
+msgstr ""
+
+#: mcprack/templates/chat.html:133 mcprack/templates/chat.html:207
+msgid "MCP servers in this chat"
+msgstr ""
+
+#: mcprack/templates/chat.html:134
+#, python-brace-format
+msgid ""
+"Tools available to the model: {tools} from {servers} servers (selected: "
+"{selected})"
+msgstr ""
+
+#: mcprack/templates/chat.html:135
+msgid "Could not load available tools."
+msgstr ""
+
+#: mcprack/templates/chat.html:136
+msgid "mcprack chat"
+msgstr ""
+
+#: mcprack/templates/chat.html:139
+msgid "The HTML export failed:"
+msgstr ""
+
+#: mcprack/templates/chat.html:140
+#, python-brace-format
+msgid "Exported {date}"
+msgstr ""
+
+#: mcprack/templates/chat.html:141
+msgid "Expand all"
+msgstr ""
+
+#: mcprack/templates/chat.html:142
+msgid "Collapse all"
+msgstr ""
+
+#: mcprack/templates/chat.html:143
+msgid "Raw"
+msgstr ""
+
+#: mcprack/templates/chat.html:144
+msgid "Tree"
+msgstr ""
+
+#: mcprack/templates/chat.html:145
+#, python-brace-format
+msgid "Estimated context: {used} / {limit} tokens ({percent})"
+msgstr ""
+
+#: mcprack/templates/chat.html:146
+#, python-brace-format
+msgid "Estimated context: {used} tokens; limit not configured"
+msgstr ""
+
+#: mcprack/templates/chat.html:147
+msgid "Context estimate unavailable"
+msgstr ""
+
+#: mcprack/templates/chat.html:148
+msgid ""
+"Older messages or tool results may be shortened; if the request still "
+"does not fit, it will fail."
+msgstr ""
+
+#: mcprack/templates/chat.html:149
+msgid "Some tools could not be included in this estimate."
+msgstr ""
+
+#: mcprack/templates/chat.html:150
+#, python-brace-format
+msgid "Storage: {used} / {limit} ({percent})"
+msgstr ""
+
+#: mcprack/templates/chat.html:151
+msgid "Storage: quota unavailable"
+msgstr ""
+
+#: mcprack/templates/chat.html:155
+msgid "Model default"
+msgstr ""
+
+#: mcprack/templates/chat.html:156
+#, python-brace-format
+msgid ""
+"The conversation will be summarized (compact) and the assistant will then"
+" use the group “{name}”. Continue?"
+msgstr ""
+
+#: mcprack/templates/chat.html:157
+#, python-brace-format
+msgid ""
+"Server group changed to “{name}”. The conversation was summarized so the "
+"new tools start with a free context."
+msgstr ""
+
+#: mcprack/templates/chat.html:158
+#, python-brace-format
+msgid "Server group changed to “{name}”."
+msgstr ""
+
+#: mcprack/templates/chat.html:160
+msgid "Off"
+msgstr ""
+
+#: mcprack/templates/chat.html:161
+msgid "None"
+msgstr ""
+
+#: mcprack/templates/chat.html:162
+msgid "Minimal"
+msgstr ""
+
+#: mcprack/templates/chat.html:163
+msgid "Low"
+msgstr ""
+
+#: mcprack/templates/chat.html:164
+msgid "Medium"
+msgstr ""
+
+#: mcprack/templates/chat.html:165
+msgid "High"
+msgstr ""
+
+#: mcprack/templates/chat.html:166
+msgid "Extra high"
+msgstr ""
+
+#: mcprack/templates/chat.html:172
+#, python-brace-format
+msgid "Used: {total} tokens (input {input}, output {output})"
+msgstr ""
+
+#: mcprack/templates/chat.html:173
+#, python-brace-format
+msgid "cost {cost} {unit}"
+msgstr ""
+
+#: mcprack/templates/chat.html:174 mcprack/templates/chat.html:247
+msgid "Used: 0 tokens"
+msgstr ""
+
+#: mcprack/templates/chat.html:175
+msgid "(estimated)"
+msgstr ""
+
+#: mcprack/templates/chat.html:176
+msgid "Summarizing the conversation…"
+msgstr ""
+
+#: mcprack/templates/chat.html:177
+#, python-brace-format
+msgid "The conversation ({count} messages) was replaced by its summary."
+msgstr ""
+
+#: mcprack/templates/chat.html:178
+msgid "Summarize our conversation so far."
+msgstr ""
+
+#: mcprack/templates/chat.html:179
+msgid "There is nothing to compact yet."
+msgstr ""
+
+#: mcprack/templates/chat.html:180
+msgid ""
+"Commands: /compact summarizes the conversation to free the context "
+"window, /clear starts a new chat, /help shows this list."
+msgstr ""
+
+#: mcprack/templates/chat.html:181
+msgid "Free the context window:"
+msgstr ""
+
+#: mcprack/templates/chat.html:182 mcprack/templates/chat.html:211
+msgid "Checking…"
+msgstr ""
+
+#: mcprack/templates/chat.html:183
+msgid "left out of this chat"
+msgstr ""
+
+#: mcprack/templates/chat.html:184
+#, python-brace-format
+msgid "tools take about {tokens} tokens"
+msgstr ""
+
+#: mcprack/templates/chat.html:185
+msgid ""
+"click to leave it out of this chat and free context; Ctrl+click opens its"
+" page"
+msgstr ""
+
+#: mcprack/templates/chat.html:186
+msgid "click to use it in this chat again"
+msgstr ""
+
+#: mcprack/templates/chat.html:187
+msgid "Tools are chosen per message because they do not all fit."
+msgstr ""
+
+#: mcprack/templates/chat.html:188
+msgid ""
+"Ask anything. The assistant can use the MCP servers you selected; you "
+"approve every tool call."
+msgstr ""
+
+#: mcprack/templates/chat.html:189
+msgid "Stopped after too many tool rounds - ask again to continue."
+msgstr ""
+
+#: mcprack/templates/chat.html:192
+msgid "Waiting for a response"
+msgstr ""
+
+#: mcprack/templates/chat.html:208
+msgid ""
+"Click a server to leave it out of this chat temporarily and free room in "
+"the context window."
+msgstr ""
+
+#: mcprack/templates/chat.html:208
+msgid "MCP"
+msgstr ""
+
+#: mcprack/templates/chat.html:228
+msgid "Message… (Enter to send, Shift+Enter for a new line, /help for commands)"
+msgstr ""
+
+#: mcprack/templates/chat.html:228
+msgid "Message"
+msgstr ""
+
+#: mcprack/templates/chat.html:230
+msgid "Send"
+msgstr ""
+
+#: mcprack/templates/chat.html:236
+msgid "Estimating context…"
+msgstr ""
+
+#: mcprack/templates/chat.html:251
+msgid "Storage: checking…"
 msgstr ""
 
 #: mcprack/templates/forgot_password.html:2
@@ -901,6 +1727,37 @@ msgstr ""
 msgid "Back to log in"
 msgstr ""
 
+#: mcprack/templates/groups.html:13 mcprack/templates/servers.html:17
+msgid "Predefined by an administrator"
+msgstr ""
+
+#: mcprack/templates/groups.html:13
+msgid "Shared"
+msgstr ""
+
+#: mcprack/templates/groups.html:13
+msgid "Private"
+msgstr ""
+
+#: mcprack/templates/groups.html:25
+#, python-format
+msgid "%(count)s not available to you"
+msgstr ""
+
+#: mcprack/templates/admin/servers_list.html:82
+#: mcprack/templates/admin/templates_list.html:29
+#: mcprack/templates/admin/users_list.html:18 mcprack/templates/groups.html:29
+msgid "Edit"
+msgstr ""
+
+#: mcprack/templates/groups.html:39
+msgid "No server groups yet."
+msgstr ""
+
+#: mcprack/templates/groups.html:39
+msgid "Create one on the MCP servers page."
+msgstr ""
+
 #: mcprack/templates/login.html:2
 msgid "Log in"
 msgstr ""
@@ -911,11 +1768,6 @@ msgstr ""
 
 #: mcprack/templates/login.html:8
 msgid "MCP Self-Service Catalog & Config Generator"
-msgstr ""
-
-#: mcprack/templates/admin/user_form.html:38
-#: mcprack/templates/admin/users_list.html:8 mcprack/templates/login.html:18
-msgid "Username"
 msgstr ""
 
 #: mcprack/templates/admin/user_form.html:46 mcprack/templates/login.html:23
@@ -953,58 +1805,71 @@ msgstr ""
 msgid "Authorize application"
 msgstr ""
 
-#: mcprack/templates/oauth_consent.html:9
+#: mcprack/templates/oauth_consent.html:10
+msgid ""
+"An MCP client wants to manage your mcprack account or, if you are an "
+"administrator, requested administrative functions. Only allow clients you"
+" trust."
+msgstr ""
+
+#: mcprack/templates/oauth_consent.html:13
 msgid ""
 "An MCP client wants to use your selected servers through mcprack. Only "
 "allow clients you trust."
 msgstr ""
 
-#: mcprack/templates/oauth_consent.html:15
+#: mcprack/templates/oauth_consent.html:19
 msgid "Unknown client"
 msgstr ""
 
-#: mcprack/templates/oauth_consent.html:16
+#: mcprack/templates/oauth_consent.html:20
 msgid "will connect as"
 msgstr ""
 
-#: mcprack/templates/oauth_consent.html:21
+#: mcprack/templates/oauth_consent.html:25
 msgid "After you allow this, the authorization code is sent to:"
 msgstr ""
 
-#: mcprack/templates/oauth_consent.html:27
+#: mcprack/templates/oauth_consent.html:31
 msgid ""
 "This address is on this computer. Only allow it if you just started this "
 "connection from an application running on this computer."
 msgstr ""
 
-#: mcprack/templates/oauth_consent.html:32
+#: mcprack/templates/oauth_consent.html:37
+msgid ""
+"Administrative scopes never grant administrator privileges to a normal "
+"account."
+msgstr ""
+
+#: mcprack/templates/oauth_consent.html:38
+msgid ""
+"Mutating tools can change subscriptions, configuration, and "
+"administrator-managed records."
+msgstr ""
+
+#: mcprack/templates/oauth_consent.html:40
 msgid "Access is limited to MCP servers you have selected in the catalog."
 msgstr ""
 
-#: mcprack/templates/oauth_consent.html:33
+#: mcprack/templates/oauth_consent.html:42
 msgid ""
 "Backend credentials stay on the server — they are never sent to the "
 "client."
 msgstr ""
 
-#: mcprack/templates/oauth_consent.html:35
+#: mcprack/templates/oauth_consent.html:44
 msgid "Requested scopes:"
 msgstr ""
 
-#: mcprack/templates/oauth_consent.html:40
+#: mcprack/templates/oauth_consent.html:49
 msgid "Client id:"
 msgstr ""
 
 #: mcprack/templates/admin/access_requests.html:23
-#: mcprack/templates/admin/user_form.html:97
-#: mcprack/templates/oauth_consent.html:47
+#: mcprack/templates/admin/user_form.html:127
+#: mcprack/templates/oauth_consent.html:56
 msgid "Allow"
-msgstr ""
-
-#: mcprack/templates/admin/access_requests.html:27
-#: mcprack/templates/admin/user_form.html:101
-#: mcprack/templates/oauth_consent.html:50
-msgid "Deny"
 msgstr ""
 
 #: mcprack/templates/override.html:3
@@ -1033,7 +1898,7 @@ msgid "Reset All to Admin Defaults"
 msgstr ""
 
 #: mcprack/templates/reset_password.html:2
-#: mcprack/templates/reset_password.html:22
+#: mcprack/templates/reset_password.html:26
 msgid "Reset password"
 msgstr ""
 
@@ -1042,7 +1907,7 @@ msgid "Choose a new password"
 msgstr ""
 
 #: mcprack/templates/admin/user_form.html:15
-#: mcprack/templates/server_page.html:17 mcprack/templates/servers.html:56
+#: mcprack/templates/server_page.html:17 mcprack/templates/servers.html:132
 msgid "Disabled"
 msgstr ""
 
@@ -1055,170 +1920,208 @@ msgid "Administrator allows access"
 msgstr ""
 
 #: mcprack/templates/server_page.html:29 mcprack/templates/server_page.html:31
-#: mcprack/templates/server_page.html:33
+#: mcprack/templates/server_page.html:33 mcprack/templates/server_page.html:35
+#: mcprack/templates/server_page.html:37
 msgid "Yes"
 msgstr ""
 
 #: mcprack/templates/server_page.html:29 mcprack/templates/server_page.html:31
-#: mcprack/templates/server_page.html:33
+#: mcprack/templates/server_page.html:33 mcprack/templates/server_page.html:35
+#: mcprack/templates/server_page.html:37
 msgid "No"
 msgstr ""
 
 #: mcprack/templates/server_page.html:30
-msgid "Configured"
+msgid "Preconfigured by administrator"
+msgstr ""
+
+#: mcprack/templates/server_page.html:31 mcprack/templates/server_page.html:33
+#: mcprack/templates/server_page.html:35
+msgid "Unknown"
 msgstr ""
 
 #: mcprack/templates/server_page.html:32
+msgid "Overridden by your settings"
+msgstr ""
+
+#: mcprack/templates/server_page.html:33 mcprack/templates/servers.html:137
+msgid "Access not allowed"
+msgstr ""
+
+#: mcprack/templates/server_page.html:34
+msgid "Ready with your effective configuration"
+msgstr ""
+
+#: mcprack/templates/server_page.html:36
 msgid "In your subscriptions"
 msgstr ""
 
-#: mcprack/templates/server_page.html:37
-msgid "Individual MCP URL"
+#: mcprack/templates/server_page.html:39
+msgid ""
+"Administrator defaults are inherited. Your settings replace or add "
+"individual values; configuration values and secrets are not displayed "
+"here."
 msgstr ""
 
-#: mcprack/templates/server_page.html:46
-msgid "Unsubscribe"
+#: mcprack/templates/server_page.html:41 mcprack/templates/server_page.html:199
+msgid "User configuration"
+msgstr ""
+
+#: mcprack/templates/server_page.html:47
+msgid "Your request timeout (seconds)"
 msgstr ""
 
 #: mcprack/templates/server_page.html:52
+#, python-format
+msgid ""
+"How long mcprack and the web chat wait for this server, e.g. for slow "
+"image generation. Currently %(seconds)s s; at most %(max)s s."
+msgstr ""
+
+#: mcprack/templates/server_page.html:54
+msgid "Save timeout"
+msgstr ""
+
+#: mcprack/templates/server_page.html:56
+msgid "Use default timeout"
+msgstr ""
+
+#: mcprack/templates/server_page.html:62
+msgid "Individual MCP URL"
+msgstr ""
+
+#: mcprack/templates/server_page.html:71
+msgid "Unsubscribe"
+msgstr ""
+
+#: mcprack/templates/server_page.html:77
 msgid "Subscribe"
 msgstr ""
 
-#: mcprack/templates/server_page.html:55
+#: mcprack/templates/server_page.html:80
 msgid "This server is disabled by an administrator."
 msgstr ""
 
-#: mcprack/templates/server_page.html:59
+#: mcprack/templates/server_page.html:84
 msgid "Your access request is waiting for administrator review."
 msgstr ""
 
-#: mcprack/templates/server_page.html:61
+#: mcprack/templates/server_page.html:86
 msgid "Your previous access request was declined."
 msgstr ""
 
-#: mcprack/templates/server_page.html:64
+#: mcprack/templates/server_page.html:89
 msgid "Request access"
 msgstr ""
 
-#: mcprack/templates/server_page.html:68
+#: mcprack/templates/server_page.html:93
 msgid "An administrator has not allowed access to this server."
 msgstr ""
 
-#: mcprack/templates/server_page.html:74
+#: mcprack/templates/server_page.html:99
 msgid "What it does"
 msgstr ""
 
-#: mcprack/templates/server_page.html:84
+#: mcprack/templates/server_page.html:109
 msgid "This server has not published a description yet."
 msgstr ""
 
-#: mcprack/templates/server_page.html:89
+#: mcprack/templates/server_page.html:114
 msgid "Project"
 msgstr ""
 
-#: mcprack/templates/server_page.html:91
+#: mcprack/templates/server_page.html:116
 msgid "Author"
 msgstr ""
 
-#: mcprack/templates/server_page.html:100
+#: mcprack/templates/server_page.html:125
 msgid "Homepage"
 msgstr ""
 
-#: mcprack/templates/server_page.html:104
+#: mcprack/templates/server_page.html:129
 msgid "Bug tracker"
 msgstr ""
 
-#: mcprack/templates/server_page.html:108
+#: mcprack/templates/server_page.html:133
 msgid "assigned by this mcprack — the project has not declared one"
 msgstr ""
 
-#: mcprack/templates/server_page.html:113
+#: mcprack/templates/server_page.html:138
 msgid "Parameters"
 msgstr ""
 
-#: mcprack/templates/server_page.html:115
+#: mcprack/templates/server_page.html:140
 msgid ""
 "Environment variables the server reads. Values are set by an "
 "administrator or in your own configuration; they are never shown here."
 msgstr ""
 
-#: mcprack/templates/admin/servers_list.html:29
-#: mcprack/templates/admin/templates_list.html:14
-#: mcprack/templates/admin/users_list.html:8
-#: mcprack/templates/server_page.html:118
-msgid "Name"
-msgstr ""
-
 #: mcprack/templates/admin/template_form.html:17
 #: mcprack/templates/admin/templates_list.html:16
-#: mcprack/templates/server_page.html:118
+#: mcprack/templates/server_page.html:143
 msgid "Description"
 msgstr ""
 
-#: mcprack/templates/server_page.html:118
+#: mcprack/templates/server_page.html:143
 msgid "Required"
 msgstr ""
 
-#: mcprack/templates/server_page.html:118
+#: mcprack/templates/server_page.html:143
 msgid "Secret"
 msgstr ""
 
-#: mcprack/templates/server_page.html:123
+#: mcprack/templates/server_page.html:148
 msgid "one of"
 msgstr ""
 
-#: mcprack/templates/server_page.html:132
+#: mcprack/templates/server_page.html:157
 msgid "No parameters are declared for this server."
 msgstr ""
 
 #: mcprack/templates/admin/servers_list.html:92
-#: mcprack/templates/server_page.html:138
-#: mcprack/templates/server_page.html:139
-#: mcprack/templates/server_page.html:176
+#: mcprack/templates/server_page.html:163
+#: mcprack/templates/server_page.html:164
+#: mcprack/templates/server_page.html:201
 msgid "Tools"
 msgstr ""
 
-#: mcprack/templates/server_page.html:139
+#: mcprack/templates/server_page.html:164
 msgid "Prompts"
 msgstr ""
 
-#: mcprack/templates/server_page.html:139
+#: mcprack/templates/server_page.html:164
 msgid "Resources"
 msgstr ""
 
-#: mcprack/templates/server_page.html:150
+#: mcprack/templates/server_page.html:175
 msgid "Administration"
 msgstr ""
 
-#: mcprack/templates/server_page.html:152
+#: mcprack/templates/server_page.html:177
 msgid "Command"
 msgstr ""
 
-#: mcprack/templates/server_page.html:154
+#: mcprack/templates/server_page.html:179
 msgid "Subscribed users"
 msgstr ""
 
-#: mcprack/templates/server_page.html:163
+#: mcprack/templates/server_page.html:188
 msgid "No users have subscribed to this server."
 msgstr ""
 
-#: mcprack/templates/server_page.html:166
+#: mcprack/templates/server_page.html:191
 msgid "Metadata sources"
 msgstr ""
 
-#: mcprack/templates/server_page.html:168
+#: mcprack/templates/server_page.html:193
 msgid "only lhm.plugin.json found — add server.json"
 msgstr ""
 
-#: mcprack/templates/server_page.html:170
+#: mcprack/templates/server_page.html:195
 msgid "Missing information"
 msgstr ""
 
-#: mcprack/templates/server_page.html:174
-msgid "User configuration"
-msgstr ""
-
-#: mcprack/templates/server_page.html:175
+#: mcprack/templates/server_page.html:200
 msgid "Global server configuration"
 msgstr ""
 
@@ -1228,7 +2131,122 @@ msgid ""
 "endpoint. Ask an administrator for access to other servers."
 msgstr ""
 
+#: mcprack/templates/servers.html:16
+msgid "Mine"
+msgstr ""
+
+#: mcprack/templates/servers.html:16
+msgid "Shared with me"
+msgstr ""
+
 #: mcprack/templates/servers.html:18
+#, python-format
+msgid "%(count)s servers"
+msgstr ""
+
+#: mcprack/templates/servers.html:19
+#, python-format
+msgid "%(count)s more that you cannot use"
+msgstr ""
+
+#: mcprack/templates/servers.html:20
+#, python-format
+msgid "%(count)s selected"
+msgstr ""
+
+#: mcprack/templates/servers.html:21
+#, python-format
+msgid "Delete the group “%(name)s”?"
+msgstr ""
+
+#: mcprack/templates/servers.html:22
+msgid "Give the group a name."
+msgstr ""
+
+#: mcprack/templates/servers.html:23
+msgid "Tick at least one server for the group."
+msgstr ""
+
+#: mcprack/templates/servers.html:24
+msgid "Group saved."
+msgstr ""
+
+#: mcprack/templates/servers.html:24
+msgid "Group deleted."
+msgstr ""
+
+#: mcprack/templates/servers.html:25
+msgid "The group could not be saved:"
+msgstr ""
+
+#: mcprack/templates/servers.html:26
+msgid "Selected users (unchanged)"
+msgstr ""
+
+#: mcprack/templates/servers.html:28
+msgid ""
+"A group is a named set of servers with its own aggregate URL. Use a small"
+" group for one kind of task, so the AI client starts with plenty of free "
+"context. Groups do not change your subscriptions below."
+msgstr ""
+
+#: mcprack/templates/servers.html:31
+msgid "Group"
+msgstr ""
+
+#: mcprack/templates/servers.html:33
+msgid "New group"
+msgstr ""
+
+#: mcprack/templates/servers.html:40
+msgid "Aggregate URL of the group"
+msgstr ""
+
+#: mcprack/templates/servers.html:43
+msgid "The URL carries your personal access token - do not share it."
+msgstr ""
+
+#: mcprack/templates/servers.html:45
+msgid "Edit in the table below"
+msgstr ""
+
+#: mcprack/templates/servers.html:46
+msgid "Delete group"
+msgstr ""
+
+#: mcprack/templates/servers.html:59
+msgid "Server name"
+msgstr ""
+
+#: mcprack/templates/servers.html:61
+msgid "Search by server name"
+msgstr ""
+
+#: mcprack/templates/servers.html:70 mcprack/templates/servers.html:91
+msgid "Topics"
+msgstr ""
+
+#: mcprack/templates/servers.html:73
+msgid "Remove topic"
+msgstr ""
+
+#: mcprack/templates/servers.html:75
+msgid "Add a topic"
+msgstr ""
+
+#: mcprack/templates/servers.html:79
+msgid "Servers must match all selected topics."
+msgstr ""
+
+#: mcprack/templates/servers.html:81
+msgid "Clear filters"
+msgstr ""
+
+#: mcprack/templates/servers.html:82
+msgid "No matching servers."
+msgstr ""
+
+#: mcprack/templates/servers.html:88
 msgid "Select"
 msgstr ""
 
@@ -1239,62 +2257,96 @@ msgstr ""
 #: mcprack/templates/admin/proxy_instances.html:56
 #: mcprack/templates/admin/proxy_instances.html:113
 #: mcprack/templates/admin/template_form.html:25
-#: mcprack/templates/admin/user_form.html:77 mcprack/templates/servers.html:19
+#: mcprack/templates/admin/user_form.html:107 mcprack/templates/servers.html:89
 msgid "Server"
 msgstr ""
 
 #: mcprack/templates/admin/servers_list.html:32
-#: mcprack/templates/servers.html:20
+#: mcprack/templates/servers.html:90
 msgid "Category"
 msgstr ""
 
 #: mcprack/templates/admin/servers_list.html:31
-#: mcprack/templates/servers.html:21
+#: mcprack/templates/servers.html:92
 msgid "Transport"
 msgstr ""
 
 #: mcprack/templates/admin/access_requests.html:11
 #: mcprack/templates/admin/proxy_instances.html:62
 #: mcprack/templates/admin/servers_list.html:35
-#: mcprack/templates/servers.html:23
+#: mcprack/templates/servers.html:94
 msgid "Actions"
 msgstr ""
 
-#: mcprack/templates/servers.html:34
+#: mcprack/templates/servers.html:107
 #, python-format
 msgid "Select %(label)s"
 msgstr ""
 
-#: mcprack/templates/servers.html:38
+#: mcprack/templates/servers.html:111
 msgid "Server details"
 msgstr ""
 
-#: mcprack/templates/servers.html:58
+#: mcprack/templates/servers.html:133 mcprack/templates/servers.html:138
+msgid "Subscribed, but inactive — untick to remove."
+msgstr ""
+
+#: mcprack/templates/servers.html:135
 msgid "Access allowed"
 msgstr ""
 
-#: mcprack/templates/servers.html:60
-msgid "Access not allowed"
-msgstr ""
-
-#: mcprack/templates/servers.html:66
+#: mcprack/templates/servers.html:144
 msgid "Custom credentials"
 msgstr ""
 
-#: mcprack/templates/servers.html:66
+#: mcprack/templates/servers.html:144
 msgid "Set my credentials"
 msgstr ""
 
-#: mcprack/templates/servers.html:69
+#: mcprack/templates/servers.html:147
 msgid "Details"
 msgstr ""
 
-#: mcprack/templates/servers.html:77
+#: mcprack/templates/servers.html:155
 msgid "Save subscriptions"
 msgstr ""
 
-#: mcprack/templates/servers.html:80
+#: mcprack/templates/servers.html:156
+msgid "Finish or cancel the group editor first."
+msgstr ""
+
+#: mcprack/templates/servers.html:159
 msgid "No MCP servers are registered yet."
+msgstr ""
+
+#: mcprack/templates/servers.html:163
+msgid "Group editor"
+msgstr ""
+
+#: mcprack/templates/servers.html:164
+msgid "Editing a group:"
+msgstr ""
+
+#: mcprack/templates/servers.html:165
+msgid "the checkboxes below now belong to the group, not to your subscriptions."
+msgstr ""
+
+#: mcprack/templates/servers.html:170
+msgid "Visible to"
+msgstr ""
+
+#: mcprack/templates/servers.html:176
+msgid "Save group"
+msgstr ""
+
+#: mcprack/templates/servers.html:177
+msgid "Save as new group"
+msgstr ""
+
+#: mcprack/templates/admin/template_form.html:43
+#: mcprack/templates/admin/user_form.html:172
+#: mcprack/templates/servers.html:178
+msgid "Cancel"
 msgstr ""
 
 #: mcprack/templates/view_config.html:7
@@ -1319,16 +2371,89 @@ msgstr ""
 msgid "Show one URL per server instead"
 msgstr ""
 
-#: mcprack/templates/admin/user_config_view.html:13
+#: mcprack/templates/view_config.html:20
+msgid "Server group switched on in Cline"
+msgstr ""
+
 #: mcprack/templates/view_config.html:22
+msgid "All my servers (mcprack)"
+msgstr ""
+
+#: mcprack/templates/view_config.html:26
+msgid ""
+"Every group is its own mcprack-* entry; only the chosen one is on. To "
+"change the group in Cline, switch the entries in its MCP servers and run "
+"/compact (or start a new task), so the new tools load into an empty "
+"context."
+msgstr ""
+
+#: mcprack/templates/admin/user_config_view.html:13
+#: mcprack/templates/view_config.html:33
 msgid "Copy failed — select the text manually."
 msgstr ""
 
-#: mcprack/templates/view_config.html:27
+#: mcprack/templates/view_config.html:38
+msgid "Or set up Cline with its own commands"
+msgstr ""
+
+#: mcprack/templates/view_config.html:40
+msgid ""
+"The mcp add commands carry your personal access URL - do not share them. "
+"The last command makes the recommended LLM Cline's default provider."
+msgstr ""
+
+#: mcprack/templates/view_config.html:43
+msgid "The LLM gateway needs your personal key:"
+msgstr ""
+
+#: mcprack/templates/view_config.html:43
+msgid "create it here"
+msgstr ""
+
+#: mcprack/templates/view_config.html:43
+msgid "then export it as MCPRACK_LLM_KEY."
+msgstr ""
+
+#: mcprack/templates/view_config.html:49
+msgid "Prices and context budget for Cline"
+msgstr ""
+
+#: mcprack/templates/view_config.html:50
+msgid ""
+"Save as ~/.cline/data/settings/models.json (merge with an existing file)."
+" Cline then shows the real cost of a task instead of $0.00 and compacts "
+"in time."
+msgstr ""
+
+#: mcprack/templates/view_config.html:56
+msgid "Or add the servers with the Hermes CLI"
+msgstr ""
+
+#: mcprack/templates/view_config.html:58
+msgid ""
+"Save the JSON above as the mcp_servers block of ~/.hermes/config.yaml "
+"(JSON is valid YAML), or use these commands. With a token, put it in "
+"~/.hermes/.env as MCPRACK_TOKEN (an API token with the scope "
+"proxy:access); with OAuth run hermes mcp login."
+msgstr ""
+
+#: mcprack/templates/view_config.html:64
+msgid "LLM gateway for Hermes"
+msgstr ""
+
+#: mcprack/templates/view_config.html:65
+msgid ""
+"Merge into ~/.hermes/config.yaml. Create your key on the LLM gateway page"
+" (account menu) and put it in ~/.hermes/.env as MCPRACK_LLM_KEY. Hermes "
+"then lists only the models you may use, and usage and cost are recorded "
+"by mcprack."
+msgstr ""
+
+#: mcprack/templates/view_config.html:71
 msgid "Or add the servers with the Claude Code CLI"
 msgstr ""
 
-#: mcprack/templates/view_config.html:29
+#: mcprack/templates/view_config.html:73
 msgid ""
 "Create an API token with the scope proxy:access and export it as "
 "MCPRACK_TOKEN first. The commands use user scope (all your projects); the"
@@ -1336,17 +2461,17 @@ msgid ""
 msgstr ""
 
 #: mcprack/templates/admin/user_config_view.html:18
-#: mcprack/templates/view_config.html:37
+#: mcprack/templates/view_config.html:81
 msgid "Copy to clipboard"
 msgstr ""
 
 #: mcprack/templates/admin/user_config_view.html:21
-#: mcprack/templates/view_config.html:40
+#: mcprack/templates/view_config.html:84
 msgid "Download File"
 msgstr ""
 
 #: mcprack/templates/admin/user_config_view.html:29
-#: mcprack/templates/view_config.html:48
+#: mcprack/templates/view_config.html:92
 msgid "Copied to clipboard!"
 msgstr ""
 
@@ -1440,11 +2565,6 @@ msgstr ""
 #: mcprack/templates/admin/audit_log.html:58
 #: mcprack/templates/admin/audit_log_detail.html:24
 msgid "Action"
-msgstr ""
-
-#: mcprack/templates/admin/audit_log.html:59
-#: mcprack/templates/admin/audit_log_detail.html:25
-msgid "Result"
 msgstr ""
 
 #: mcprack/templates/admin/audit_log.html:60
@@ -1919,7 +3039,7 @@ msgid "Users"
 msgstr ""
 
 #: mcprack/templates/admin/servers_list.html:44
-#: mcprack/templates/admin/user_form.html:89
+#: mcprack/templates/admin/user_form.html:119
 msgid "About this server"
 msgstr ""
 
@@ -1969,12 +3089,6 @@ msgstr ""
 msgid "ok"
 msgstr ""
 
-#: mcprack/templates/admin/servers_list.html:82
-#: mcprack/templates/admin/templates_list.html:29
-#: mcprack/templates/admin/users_list.html:18
-msgid "Edit"
-msgstr ""
-
 #: mcprack/templates/admin/servers_list.html:86
 msgid ""
 "Actually start the command briefly to catch runtime-broken registrations "
@@ -1989,11 +3103,6 @@ msgstr ""
 #: mcprack/templates/admin/servers_list.html:95
 #, python-format
 msgid "Delete \"%(name)s\"?"
-msgstr ""
-
-#: mcprack/templates/admin/servers_list.html:97
-#: mcprack/templates/admin/templates_list.html:33
-msgid "Delete"
 msgstr ""
 
 #: mcprack/templates/admin/servers_list.html:104
@@ -2038,19 +3147,8 @@ msgid "Pre-selected"
 msgstr ""
 
 #: mcprack/templates/admin/template_form.html:39
-#: mcprack/templates/admin/user_form.html:125
+#: mcprack/templates/admin/user_form.html:155
 msgid "No enabled servers available."
-msgstr ""
-
-#: mcprack/templates/admin/template_form.html:42
-#: mcprack/templates/admin/user_form.html:141
-#: mcprack/templates/admin/user_override_form.html:27
-msgid "Save"
-msgstr ""
-
-#: mcprack/templates/admin/template_form.html:43
-#: mcprack/templates/admin/user_form.html:142
-msgid "Cancel"
 msgstr ""
 
 #: mcprack/templates/admin/templates_list.html:2
@@ -2135,103 +3233,122 @@ msgstr ""
 msgid "New password (leave blank to keep current)"
 msgstr ""
 
+#: mcprack/templates/admin/user_form.html:66
+msgid "May use the chat"
+msgstr ""
+
 #: mcprack/templates/admin/user_form.html:70
+msgid "Chat artifact quota (MB)"
+msgstr ""
+
+#: mcprack/templates/admin/user_form.html:74
+msgid "Use deployment default"
+msgstr ""
+
+#: mcprack/templates/admin/user_form.html:75
+msgid ""
+"Maximum total private file storage across all of this user’s chats. Leave"
+" empty to inherit the deployment default; 0 disables artifact uploads and"
+" outputs."
+msgstr ""
+
+#: mcprack/templates/admin/user_form.html:100
 msgid "Server access &amp; config selection"
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:71
+#: mcprack/templates/admin/user_form.html:101
 msgid ""
 "Allow or deny each server for this user, and tick which allowed servers "
 "should actually be included in their generated config — the admin decides"
 " this on their behalf, no login required."
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:79
+#: mcprack/templates/admin/user_form.html:109
 msgid "Included in config"
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:80
+#: mcprack/templates/admin/user_form.html:110
 msgid "Individual credentials"
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:108
+#: mcprack/templates/admin/user_form.html:138
 msgid "Included"
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:113
+#: mcprack/templates/admin/user_form.html:143
 msgid "Edit values"
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:113
+#: mcprack/templates/admin/user_form.html:143
 msgid "set"
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:116
+#: mcprack/templates/admin/user_form.html:146
 msgid "self-service override disabled — admin only"
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:130
+#: mcprack/templates/admin/user_form.html:160
 msgid "Client configs"
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:131
+#: mcprack/templates/admin/user_form.html:161
 msgid ""
 "View or download this user's MCP client config directly — useful for "
 "users who never log in themselves."
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:149
+#: mcprack/templates/admin/user_form.html:179
 msgid "Apply a configuration template"
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:150
+#: mcprack/templates/admin/user_form.html:180
 msgid ""
 "Replaces this user's access and selection with the template's. Individual"
 " credentials already set for this user are kept."
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:154
+#: mcprack/templates/admin/user_form.html:184
 msgid "Choose a template…"
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:159
+#: mcprack/templates/admin/user_form.html:189
 msgid "Apply template"
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:160
+#: mcprack/templates/admin/user_form.html:190
 msgid "Manage templates"
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:167
+#: mcprack/templates/admin/user_form.html:197
 msgid "Security"
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:169
+#: mcprack/templates/admin/user_form.html:199
 msgid "Two-factor authentication is on for this user."
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:169
+#: mcprack/templates/admin/user_form.html:199
 msgid "Two-factor authentication is off for this user."
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:172
+#: mcprack/templates/admin/user_form.html:202
 msgid ""
 "Revoke all tokens of this user? They will have to download a new "
 "configuration."
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:174
+#: mcprack/templates/admin/user_form.html:204
 msgid "Revoke all tokens"
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:177
+#: mcprack/templates/admin/user_form.html:207
 msgid ""
 "Turn off two-factor authentication for this user? Use this when they have"
 " lost their device and recovery codes. They sign in with the password "
 "only until they set it up again."
 msgstr ""
 
-#: mcprack/templates/admin/user_form.html:179
+#: mcprack/templates/admin/user_form.html:209
 msgid "Reset two-factor authentication"
 msgstr ""
 

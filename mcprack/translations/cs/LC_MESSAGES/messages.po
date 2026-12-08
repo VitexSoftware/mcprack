@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-13 00:30+0100\n"
+"POT-Creation-Date: 2026-12-08 14:41+0100\n"
 "PO-Revision-Date: 2026-08-01 11:21+0000\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: cs\n"
@@ -16,121 +16,132 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.17.0\n"
 
-#: mcprack/templates/server_page.html
-msgid "Unknown"
-msgstr "Neznámé"
+#: mcprack/account.py:32
+msgid "Client sync tool (mcprack-sync-*)"
+msgstr "Synchronizační nástroj klienta (mcprack-sync-*)"
 
-#: mcprack/templates/server_page.html
-msgid "Preconfigured by administrator"
-msgstr "Předkonfigurováno administrátorem"
+#: mcprack/account.py:33
+msgid "Client sync tool on an OAuth instance"
+msgstr "Synchronizační nástroj klienta na instanci s OAuth"
 
-#: mcprack/templates/server_page.html
-msgid "Overridden by your settings"
-msgstr "Přepsáno vaším nastavením"
+#: mcprack/account.py:34
+#, fuzzy
+msgid "MCP relay only"
+msgstr "jen pro čtení"
 
-#: mcprack/templates/server_page.html
-msgid "Ready with your effective configuration"
-msgstr "Připraveno s vaším výsledným nastavením"
+#: mcprack/account.py:35
+#, fuzzy
+msgid "LLM gateway only"
+msgstr "Chybná brána"
 
-#: mcprack/templates/server_page.html
-msgid "Administrator defaults are inherited. Your settings replace or add individual values; configuration values and secrets are not displayed here."
-msgstr "Výchozí nastavení administrátora se dědí. Vaše nastavení přepisuje nebo doplňuje jednotlivé hodnoty; hodnoty konfigurace ani tajné údaje se zde nezobrazují."
+#: mcprack/account.py:92
+msgid "Choose the agent the key is for."
+msgstr "Vyberte agenta, pro kterého je klíč určen."
 
-#: mcprack/admin.py:218
-msgid "This access request has already been resolved."
-msgstr "Tato žádost o přístup již byla vyřízena."
+#: mcprack/account.py:109
+msgid "The key was revoked."
+msgstr "Klíč byl zrušen."
 
-#: mcprack/admin.py:223
-msgid "Enable the account and server before granting access."
-msgstr "Před udělením přístupu aktivujte účet a server."
+#: mcprack/account.py:126
+msgid "Give the token a name and choose its purpose."
+msgstr "Zadejte název tokenu a vyberte jeho účel."
+
+#: mcprack/account.py:147
+msgid "The token was revoked."
+msgstr "Token byl zrušen."
 
 #: mcprack/admin.py:245
 msgid "Access request updated."
 msgstr "Žádost o přístup byla aktualizována."
 
-#: mcprack/app.py:247
+#: mcprack/admin.py:253
+#, fuzzy
+msgid "Unknown access request decision."
+msgstr "Žádost o přístup byla aktualizována."
+
+#: mcprack/admin.py:255
+msgid "This access request has already been resolved."
+msgstr "Tato žádost o přístup již byla vyřízena."
+
+#: mcprack/admin.py:259
+msgid "Enable the account and server before granting access."
+msgstr "Před udělením přístupu aktivujte účet a server."
+
+#: mcprack/app.py:253
 msgid "Bad Request"
 msgstr "Neplatný požadavek"
 
-#: mcprack/app.py:248
+#: mcprack/app.py:254
 msgid "The request could not be understood by the server."
 msgstr "Serveru se nepodařilo požadavku porozumět."
 
-#: mcprack/app.py:260
+#: mcprack/app.py:266
 msgid "Access Denied"
 msgstr "Přístup odepřen"
 
-#: mcprack/app.py:261
+#: mcprack/app.py:267
 msgid "You do not have permission to access this resource."
 msgstr "K tomuto zdroji nemáte oprávnění."
 
-#: mcprack/app.py:273
+#: mcprack/app.py:279
 msgid "Page Not Found"
 msgstr "Stránka nenalezena"
 
-#: mcprack/app.py:274
+#: mcprack/app.py:280
 msgid "The page or resource you requested could not be found."
 msgstr "Požadovaná stránka ani zdroj nebyly nalezeny."
 
-#: mcprack/app.py:286
+#: mcprack/app.py:292
 msgid "Request Too Large"
 msgstr "Požadavek je příliš velký"
 
-#: mcprack/app.py:287
+#: mcprack/app.py:293
 msgid "The data you submitted is larger than this server accepts."
 msgstr "Odeslaná data jsou větší, než tento server přijímá."
 
-#: mcprack/app.py:300
+#: mcprack/app.py:306
 msgid "Too Many Requests"
 msgstr "Příliš mnoho požadavků"
 
-#: mcprack/app.py:301
+#: mcprack/app.py:307
 msgid "Too many requests from your IP address. Please slow down and try again later."
-msgstr ""
-"Z vaší IP adresy přišlo příliš mnoho požadavků. Zpomalte a zkuste to znovu "
-"později."
+msgstr "Z vaší IP adresy přišlo příliš mnoho požadavků. Zpomalte a zkuste to znovu později."
 
-#: mcprack/app.py:315
+#: mcprack/app.py:321
 msgid "Internal Server Error"
 msgstr "Vnitřní chyba serveru"
 
-#: mcprack/app.py:316
+#: mcprack/app.py:322
 msgid "An unexpected server error occurred. Please contact the administrator."
 msgstr "Došlo k neočekávané chybě serveru. Obraťte se na administrátora."
 
-#: mcprack/app.py:328
+#: mcprack/app.py:334
 msgid "Bad Gateway"
 msgstr "Chybná brána"
 
-#: mcprack/app.py:329
+#: mcprack/app.py:335
 msgid "The upstream service did not respond properly."
 msgstr "Nadřazená služba neodpověděla správně."
 
 #: mcprack/auth.py:148
-msgid ""
-"Administrators must set up two-factor authentication before using the admin "
-"area."
+msgid "Administrators must set up two-factor authentication before using the admin area."
 msgstr "Správci musí před použitím administrace nastavit dvoufázové ověření."
 
 #: mcprack/auth.py:287
 msgid "Your sign-in expired. Please enter your password again."
 msgstr "Platnost přihlášení vypršela. Zadejte prosím znovu své heslo."
 
-#: mcprack/auth.py:295 mcprack/auth.py:338 mcprack/auth.py:515 mcprack/auth.py:548
-#: mcprack/auth.py:584
+#: mcprack/auth.py:295 mcprack/auth.py:338 mcprack/auth.py:515
+#: mcprack/auth.py:548 mcprack/auth.py:584
 msgid "Too many failed attempts. Try again in a few minutes."
 msgstr "Příliš mnoho neúspěšných pokusů. Zkuste to znovu za několik minut."
 
 #: mcprack/auth.py:308
 #, python-format
-msgid ""
-"You signed in with a recovery code. %(count)d left - consider generating new"
-" ones."
-msgstr ""
-"Přihlásili jste se záložním kódem. Zbývá jich %(count)d – zvažte vytvoření "
-"nových."
+msgid "You signed in with a recovery code. %(count)d left - consider generating new ones."
+msgstr "Přihlásili jste se záložním kódem. Zbývá jich %(count)d – zvažte vytvoření nových."
 
 #: mcprack/auth.py:314
 msgid "That code is not valid."
@@ -145,9 +156,7 @@ msgid "This account has been deactivated."
 msgstr "Tento účet byl deaktivován."
 
 #: mcprack/auth.py:437
-msgid ""
-"Your account is managed externally (LDAP) — its password can't be changed "
-"here."
+msgid "Your account is managed externally (LDAP) — its password can't be changed here."
 msgstr "Váš účet je spravován externě (LDAP) — jeho heslo zde nelze změnit."
 
 #: mcprack/auth.py:446
@@ -171,12 +180,8 @@ msgid "Scan it with an authenticator app to add this account."
 msgstr "Naskenujte jej autentizační aplikací a přidejte tento účet."
 
 #: mcprack/auth.py:506
-msgid ""
-"Two-factor authentication is already on. Turn it off first to set it up "
-"again."
-msgstr ""
-"Dvoufázové ověření je už zapnuté. Chcete-li je nastavit znovu, nejprve je "
-"vypněte."
+msgid "Two-factor authentication is already on. Turn it off first to set it up again."
+msgstr "Dvoufázové ověření je už zapnuté. Chcete-li je nastavit znovu, nejprve je vypněte."
 
 #: mcprack/auth.py:519
 msgid "Your password is not correct."
@@ -213,17 +218,14 @@ msgstr "Obnovení hesla pro mcprack"
 #: mcprack/auth.py:628
 #, python-format
 msgid ""
-"Someone (hopefully you) requested a password reset for the mcprack account "
-"'%(username)s'.\n"
+"Someone (hopefully you) requested a password reset for the mcprack account '%(username)s'.\n"
 "\n"
 "Reset it here (valid for %(minutes)d minutes):\n"
 "%(url)s\n"
 "\n"
-"If you didn't request this, ignore this email — your password hasn't been "
-"changed."
+"If you didn't request this, ignore this email — your password hasn't been changed."
 msgstr ""
-"Někdo (doufejme, že vy) požádal o obnovení hesla pro účet mcprack "
-"„%(username)s“.\n"
+"Někdo (doufejme, že vy) požádal o obnovení hesla pro účet mcprack „%(username)s“.\n"
 "\n"
 "Obnovte ho zde (platí %(minutes)d minut):\n"
 "%(url)s\n"
@@ -232,9 +234,7 @@ msgstr ""
 
 #: mcprack/auth.py:640
 msgid "If that account exists and has an email on file, a reset link has been sent."
-msgstr ""
-"Pokud tento účet existuje a má nastavený e-mail, byl odeslán odkaz pro "
-"obnovení hesla."
+msgstr "Pokud tento účet existuje a má nastavený e-mail, byl odeslán odkaz pro obnovení hesla."
 
 #: mcprack/auth.py:653
 msgid "This password reset link is invalid or has expired."
@@ -244,131 +244,174 @@ msgstr "Tento odkaz pro obnovení hesla je neplatný nebo vypršel."
 msgid "Password reset. You can now log in."
 msgstr "Heslo bylo obnoveno. Nyní se můžete přihlásit."
 
-#: mcprack/catalog.py:419
+#: mcprack/catalog.py:623
 #, python-format
 msgid "Subscribed to %(server)s."
 msgstr "Odebíráte server %(server)s."
 
-#: mcprack/catalog.py:423
+#: mcprack/catalog.py:627
 #, python-format
 msgid "Unsubscribed from %(server)s."
 msgstr "Odběr serveru %(server)s byl zrušen."
 
-#: mcprack/catalog.py:511
+#: mcprack/catalog.py:647
+#, python-format
+msgid "The request timeout for %(server)s is inherited again."
+msgstr "Časový limit požadavků pro %(server)s se opět dědí."
+
+#: mcprack/catalog.py:653
+#, python-format
+msgid "Request timeout must be a number of seconds greater than 0 and at most %(max)s."
+msgstr "Časový limit musí být počet sekund větší než 0 a nejvýše %(max)s."
+
+#: mcprack/catalog.py:662
+#, python-format
+msgid "Requests to %(server)s will wait up to %(seconds)s s."
+msgstr "Požadavky na %(server)s budou čekat až %(seconds)s s."
+
+#: mcprack/catalog.py:781
 msgid "Your access request was sent to the administrators."
 msgstr "Vaše žádost o přístup byla odeslána administrátorům."
 
-#: mcprack/reauth.py:164
-msgid ""
-"Please confirm your password to continue. Your changes were not saved - "
-"submit them again afterwards."
-msgstr ""
-"Pro pokračování potvrďte prosím své heslo. Vaše změny nebyly uloženy – "
-"odešlete je poté znovu."
+#: mcprack/chat.py:513
+msgid "Some MCP tools were omitted because the tool or pagination limit was reached. Ask an administrator to adjust the chat tool limit or select fewer servers."
+msgstr "Některé MCP nástroje byly vynechány kvůli limitu nástrojů nebo stránkování. Požádejte administrátora o úpravu limitu chatu nebo vyberte méně serverů."
 
-#: mcprack/templates/_config_paths.html:4 mcprack/templates/_config_paths.html:27
-#: mcprack/templates/_config_paths.html:40 mcprack/templates/_config_paths.html:55
+#: mcprack/chat.py:520
+#, fuzzy
+msgid "Not subscribed"
+msgstr "Zrušit odběr"
+
+#: mcprack/chat.py:521
+msgid "Subscribed, outside the chat server limit"
+msgstr ""
+
+#: mcprack/chat.py:522
+#, fuzzy
+msgid "Subscribed, needs configuration"
+msgstr "Konfigurace uživatele"
+
+#: mcprack/chat.py:523
+#, fuzzy
+msgid "Subscribed, unavailable"
+msgstr "Odebírající uživatelé"
+
+#: mcprack/chat.py:524
+#, fuzzy
+msgid "Subscribed, ready"
+msgstr "Odebírající uživatelé"
+
+#: mcprack/chat.py:1094 mcprack/templates/chat.html:124
+#, fuzzy
+msgid "Saved chat"
+msgstr "Nový chat"
+
+#: mcprack/chat.py:1341
+#, python-format
+msgid "The model's context window is too small for the tools of all your MCP servers, so this message only offers the tools of: %(servers)s."
+msgstr "Kontextové okno modelu je na nástroje všech vašich MCP serverů příliš malé, proto tato zpráva nabízí jen nástroje: %(servers)s."
+
+#: mcprack/chat.py:1344
+msgid "The model's context window is too small for the tools of all your MCP servers and none of them seemed needed for this message."
+msgstr "Kontextové okno modelu je na nástroje všech vašich MCP serverů příliš malé a pro tuto zprávu se žádný nezdál potřebný."
+
+#: mcprack/reauth.py:171
+msgid "Please confirm your password to continue. Your changes were not saved - submit them again afterwards."
+msgstr "Pro pokračování potvrďte prosím své heslo. Vaše změny nebyly uloženy – odešlete je poté znovu."
+
+#: mcprack/templates/_config_paths.html:4
+#: mcprack/templates/_config_paths.html:15
+#: mcprack/templates/_config_paths.html:29
+#: mcprack/templates/_config_paths.html:52
+#: mcprack/templates/_config_paths.html:65
+#: mcprack/templates/_config_paths.html:80
 msgid "Where to put this file"
 msgstr "Kam tento soubor uložit"
 
 #: mcprack/templates/_config_paths.html:6
-msgid "Claude Desktop app — replace the whole file at:"
-msgstr "Aplikace Claude Desktop — nahraďte celý soubor na:"
-
-#: mcprack/templates/_config_paths.html:9 mcprack/templates/_config_paths.html:45
-#: mcprack/templates/_config_paths.html:60
-msgid "Linux"
-msgstr "Linux"
-
-#: mcprack/templates/_config_paths.html:10 mcprack/templates/_config_paths.html:46
-#: mcprack/templates/_config_paths.html:61
-msgid "macOS"
-msgstr "macOS"
-
-#: mcprack/templates/_config_paths.html:11 mcprack/templates/_config_paths.html:19
-#: mcprack/templates/_config_paths.html:47 mcprack/templates/_config_paths.html:62
-msgid "Windows"
-msgstr "Windows"
-
-#: mcprack/templates/_config_paths.html:15
-msgid ""
-"Claude Code (the CLI) — this file also holds other settings, so merge the "
-"\"mcpServers\" key into it instead of overwriting it:"
+msgid "Hermes Agent — merge the \"mcp_servers\" key into this file; secrets such as MCPRACK_TOKEN and MCPRACK_LLM_KEY go to ~/.hermes/.env:"
 msgstr ""
-"Claude Code (CLI) — tento soubor obsahuje i další nastavení, proto do něj "
-"klíč „mcpServers“ sloučte, místo abyste ho přepsali:"
 
-#: mcprack/templates/_config_paths.html:18
+#: mcprack/templates/_config_paths.html:9
+#: mcprack/templates/_config_paths.html:20
+#: mcprack/templates/_config_paths.html:43
 msgid "Linux / macOS"
 msgstr "Linux / macOS"
 
-#: mcprack/templates/_config_paths.html:23
-msgid ""
-"Or install <code>mcprack-sync-claude</code> and run <code>mcprack-sync-"
-"claude sync</code> to keep this file up to date automatically."
-msgstr ""
-"Nebo nainstalujte <code>mcprack-sync-claude</code> a spusťte <code>mcprack-"
-"sync-claude sync</code>, aby se soubor udržoval aktuální automaticky."
+#: mcprack/templates/_config_paths.html:17
+msgid "Cline CLI — merge the \"mcpServers\" key into this file (it may already list local servers). The file contains your personal access URL: keep it private."
+msgstr "Cline CLI — sloučte klíč „mcpServers“ do tohoto souboru (už může obsahovat lokální servery). Soubor obsahuje vaši osobní přístupovou URL: nesdílejte ho."
 
-#: mcprack/templates/_config_paths.html:29
-msgid ""
-"Claude Code, project scope — save it as .mcp.json in the root of the "
-"project. The file contains no secret, so it can be committed; Claude Code "
-"reads the token from the MCPRACK_TOKEN environment variable and asks for "
-"approval before using a project-scoped server."
-msgstr ""
-"Claude Code, rozsah projektu — uložte jej jako .mcp.json do kořene projektu."
-" Soubor neobsahuje žádné tajemství, takže jej lze commitovat; Claude Code "
-"načte token z proměnné prostředí MCPRACK_TOKEN a před použitím serveru na "
-"úrovni projektu požádá o schválení."
+#: mcprack/templates/_config_paths.html:21
+msgid "With CLINE_DIR"
+msgstr "S proměnnou CLINE_DIR"
 
-#: mcprack/templates/_config_paths.html:32
+#: mcprack/templates/_config_paths.html:25
+msgid "Easiest: <code>apt install cline-client mcprack-sync-cline</code>, then <code>mcprack-sync-cline configure --url …</code> and <code>mcprack-sync-cline sync --set-default</code>. It keeps the servers up to date and preconfigures the recommended LLM."
+msgstr "Nejjednodušší: <code>apt install cline-client mcprack-sync-cline</code>, potom <code>mcprack-sync-cline configure --url …</code> a <code>mcprack-sync-cline sync --set-default</code>. Udržuje servery aktuální a předkonfiguruje doporučené LLM."
+
+#: mcprack/templates/_config_paths.html:31
+msgid "Claude Desktop app — replace the whole file at:"
+msgstr "Aplikace Claude Desktop — nahraďte celý soubor na:"
+
+#: mcprack/templates/_config_paths.html:34
+#: mcprack/templates/_config_paths.html:70
+#: mcprack/templates/_config_paths.html:85
+msgid "Linux"
+msgstr "Linux"
+
+#: mcprack/templates/_config_paths.html:35
+#: mcprack/templates/_config_paths.html:71
+#: mcprack/templates/_config_paths.html:86
+msgid "macOS"
+msgstr "macOS"
+
+#: mcprack/templates/_config_paths.html:36
+#: mcprack/templates/_config_paths.html:44
+#: mcprack/templates/_config_paths.html:72
+#: mcprack/templates/_config_paths.html:87
+msgid "Windows"
+msgstr "Windows"
+
+#: mcprack/templates/_config_paths.html:40
+msgid "Claude Code (the CLI) — this file also holds other settings, so merge the \"mcpServers\" key into it instead of overwriting it:"
+msgstr "Claude Code (CLI) — tento soubor obsahuje i další nastavení, proto do něj klíč „mcpServers“ sloučte, místo abyste ho přepsali:"
+
+#: mcprack/templates/_config_paths.html:48
+msgid "Or install <code>mcprack-sync-claude</code> and run <code>mcprack-sync-claude sync</code> to keep this file up to date automatically."
+msgstr "Nebo nainstalujte <code>mcprack-sync-claude</code> a spusťte <code>mcprack-sync-claude sync</code>, aby se soubor udržoval aktuální automaticky."
+
+#: mcprack/templates/_config_paths.html:54
+msgid "Claude Code, project scope — save it as .mcp.json in the root of the project. The file contains no secret, so it can be committed; Claude Code reads the token from the MCPRACK_TOKEN environment variable and asks for approval before using a project-scoped server."
+msgstr "Claude Code, rozsah projektu — uložte jej jako .mcp.json do kořene projektu. Soubor neobsahuje žádné tajemství, takže jej lze commitovat; Claude Code načte token z proměnné prostředí MCPRACK_TOKEN a před použitím serveru na úrovni projektu požádá o schválení."
+
+#: mcprack/templates/_config_paths.html:57
 msgid "Any OS"
 msgstr "Libovolný OS"
 
-#: mcprack/templates/_config_paths.html:36
-msgid ""
-"For all your projects use the claude mcp add commands on the View & Copy "
-"page instead (user scope)."
-msgstr ""
-"Pro všechny své projekty použijte místo toho příkazy claude mcp add na "
-"stránce Zobrazit a kopírovat (rozsah uživatele)."
+#: mcprack/templates/_config_paths.html:61
+msgid "For all your projects use the claude mcp add commands on the View & Copy page instead (user scope)."
+msgstr "Pro všechny své projekty použijte místo toho příkazy claude mcp add na stránce Zobrazit a kopírovat (rozsah uživatele)."
 
-#: mcprack/templates/_config_paths.html:42
-msgid ""
-"VS Code (user profile — applies to every workspace). If the file already "
-"exists, merge the \"servers\" key into it instead of overwriting it:"
-msgstr ""
-"VS Code (uživatelský profil — platí pro všechny workspace). Pokud soubor už "
-"existuje, sloučte do něj klíč „servers“, místo abyste ho přepsali:"
+#: mcprack/templates/_config_paths.html:67
+msgid "VS Code (user profile — applies to every workspace). If the file already exists, merge the \"servers\" key into it instead of overwriting it:"
+msgstr "VS Code (uživatelský profil — platí pro všechny workspace). Pokud soubor už existuje, sloučte do něj klíč „servers“, místo abyste ho přepsali:"
 
-#: mcprack/templates/_config_paths.html:51
-msgid ""
-"Or install <code>mcprack-sync-vscode</code> and run <code>mcprack-sync-"
-"vscode sync</code> to keep this file up to date automatically."
-msgstr ""
-"Nebo nainstalujte <code>mcprack-sync-vscode</code> a spusťte <code>mcprack-"
-"sync-vscode sync</code>, aby se soubor udržoval aktuální automaticky."
+#: mcprack/templates/_config_paths.html:76
+msgid "Or install <code>mcprack-sync-vscode</code> and run <code>mcprack-sync-vscode sync</code> to keep this file up to date automatically."
+msgstr "Nebo nainstalujte <code>mcprack-sync-vscode</code> a spusťte <code>mcprack-sync-vscode sync</code>, aby se soubor udržoval aktuální automaticky."
 
-#: mcprack/templates/_config_paths.html:57
-msgid ""
-"Cursor (user profile). If the file already exists, merge the \"mcpServers\" "
-"key into it instead of overwriting it:"
-msgstr ""
-"Cursor (uživatelský profil). Pokud soubor už existuje, sloučte do něj klíč "
-"„mcpServers“, místo abyste ho přepsali:"
+#: mcprack/templates/_config_paths.html:82
+msgid "Cursor (user profile). If the file already exists, merge the \"mcpServers\" key into it instead of overwriting it:"
+msgstr "Cursor (uživatelský profil). Pokud soubor už existuje, sloučte do něj klíč „mcpServers“, místo abyste ho přepsali:"
 
-#: mcprack/templates/_config_paths.html:63
+#: mcprack/templates/_config_paths.html:88
 msgid "Also checked"
 msgstr "Kontroluje se také"
 
-#: mcprack/templates/_config_paths.html:67
-msgid ""
-"Or install <code>mcprack-sync-cursor</code> and run <code>mcprack-sync-"
-"cursor sync</code> to keep this file up to date automatically."
-msgstr ""
-"Nebo nainstalujte <code>mcprack-sync-cursor</code> a spusťte <code>mcprack-"
-"sync-cursor sync</code>, aby se soubor udržoval aktuální automaticky."
+#: mcprack/templates/_config_paths.html:92
+msgid "Or install <code>mcprack-sync-cursor</code> and run <code>mcprack-sync-cursor sync</code> to keep this file up to date automatically."
+msgstr "Nebo nainstalujte <code>mcprack-sync-cursor</code> a spusťte <code>mcprack-sync-cursor sync</code>, aby se soubor udržoval aktuální automaticky."
 
 #: mcprack/templates/_nav.html:11
 msgid "Main navigation"
@@ -387,78 +430,99 @@ msgstr "Přehled"
 msgid "MCP servers"
 msgstr "MCP servery"
 
-#: mcprack/templates/_nav.html:19
+#: mcprack/templates/_nav.html:16 mcprack/templates/groups.html:2
+#: mcprack/templates/groups.html:5 mcprack/templates/servers.html:27
+msgid "Server groups"
+msgstr "Skupiny serverů"
+
+#: mcprack/templates/_nav.html:18 mcprack/templates/chat.html:2
+#: mcprack/templates/chat.html:7 mcprack/templates/groups.html:32
+msgid "Chat"
+msgstr "Chat"
+
+#: mcprack/templates/_nav.html:23
 msgid "Registry"
 msgstr "Registr"
 
-#: mcprack/templates/_nav.html:20
+#: mcprack/templates/_nav.html:24
 msgid "All Servers"
 msgstr "Všechny servery"
 
-#: mcprack/templates/_nav.html:21
+#: mcprack/templates/_nav.html:25
 msgid "Install New Server"
 msgstr "Instalovat nový server"
 
-#: mcprack/templates/_nav.html:22
+#: mcprack/templates/_nav.html:26
 msgid "Config Templates"
 msgstr "Konfigurační šablony"
 
-#: mcprack/templates/_nav.html:25 mcprack/templates/admin/user_form.html:78
-#: mcprack/templates/servers.html:22
+#: mcprack/templates/_nav.html:29 mcprack/templates/admin/user_form.html:108
+#: mcprack/templates/servers.html:93
 msgid "Access"
 msgstr "Přístup"
 
-#: mcprack/templates/_nav.html:26
+#: mcprack/templates/_nav.html:30
 msgid "All Users"
 msgstr "Všichni uživatelé"
 
-#: mcprack/templates/_nav.html:27
+#: mcprack/templates/_nav.html:31
 msgid "Access Requests"
 msgstr "Žádosti o přístup"
 
-#: mcprack/templates/_nav.html:28
+#: mcprack/templates/_nav.html:32
 msgid "Proxy Instances"
 msgstr "Instance proxy"
 
-#: mcprack/templates/_nav.html:31
+#: mcprack/templates/_nav.html:35
 msgid "Observability"
 msgstr "Sledování"
 
-#: mcprack/templates/_nav.html:32 mcprack/templates/admin/audit_log.html:2
+#: mcprack/templates/_nav.html:36 mcprack/templates/admin/audit_log.html:2
 #: mcprack/templates/admin/audit_log.html:6
 #: mcprack/templates/admin/audit_log_detail.html:2
 msgid "Audit Log"
 msgstr "Auditní log"
 
-#: mcprack/templates/_nav.html:35
+#: mcprack/templates/_nav.html:39
 msgid "System"
 msgstr "Systém"
 
-#: mcprack/templates/_nav.html:36
+#: mcprack/templates/_nav.html:40
 msgid "Vaultwarden Setup"
 msgstr "Nastavení Vaultwardenu"
 
-#: mcprack/templates/_nav.html:37
+#: mcprack/templates/_nav.html:41
 msgid "OAuth Diagnostics"
 msgstr "Diagnostika OAuth"
 
-#: mcprack/templates/_nav.html:38
+#: mcprack/templates/_nav.html:42
 msgid "LDAP Diagnostics"
 msgstr "Diagnostika LDAP"
 
-#: mcprack/templates/_nav.html:39
+#: mcprack/templates/_nav.html:43
 msgid "OTEL Diagnostics"
 msgstr "OTEL diagnostika"
 
-#: mcprack/templates/_nav.html:43 mcprack/templates/admin/user_form.html:34
+#: mcprack/templates/_nav.html:47 mcprack/templates/admin/user_form.html:34
 msgid "Account"
 msgstr "Účet"
 
-#: mcprack/templates/_nav.html:45 mcprack/templates/base.html:59
+#: mcprack/templates/_nav.html:49 mcprack/templates/base.html:59
 msgid "Change Password"
 msgstr "Změnit heslo"
 
-#: mcprack/templates/_nav.html:47 mcprack/templates/account_mfa.html:2
+#: mcprack/templates/_nav.html:52 mcprack/templates/account_llm.html:2
+#: mcprack/templates/account_llm.html:6
+#, fuzzy
+msgid "LLM gateway"
+msgstr "Chybná brána"
+
+#: mcprack/templates/_nav.html:54 mcprack/templates/account_tokens.html:2
+#: mcprack/templates/account_tokens.html:6
+msgid "API tokens"
+msgstr "API tokeny"
+
+#: mcprack/templates/_nav.html:55 mcprack/templates/account_mfa.html:2
 #: mcprack/templates/account_mfa.html:7 mcprack/templates/base.html:63
 #: mcprack/templates/login_mfa.html:2 mcprack/templates/login_mfa.html:7
 msgid "Two-factor authentication"
@@ -481,7 +545,7 @@ msgstr "Povinná proměnná"
 #: mcprack/templates/admin/install_wizard.html:103
 #: mcprack/templates/admin/install_wizard.html:137
 #: mcprack/templates/admin/server_form.html:50
-#: mcprack/templates/server_page.html:124
+#: mcprack/templates/server_page.html:149
 msgid "required"
 msgstr "povinné"
 
@@ -531,12 +595,8 @@ msgid "sensitive"
 msgstr "citlivé"
 
 #: mcprack/templates/_override_editor.html:81
-msgid ""
-"Always stored as a secret — the administrator declared this key, or its name"
-" looks like a credential."
-msgstr ""
-"Vždy se ukládá jako tajná hodnota — tento klíč deklaroval administrátor, "
-"nebo jeho název vypadá jako přihlašovací údaj."
+msgid "Always stored as a secret — the administrator declared this key, or its name looks like a credential."
+msgstr "Vždy se ukládá jako tajná hodnota — tento klíč deklaroval administrátor, nebo jeho název vypadá jako přihlašovací údaj."
 
 #: mcprack/templates/_override_editor.html:82
 msgid "Inherited from admin"
@@ -574,9 +634,7 @@ msgstr "Chybí povinná hodnota — bez jejího vyplnění server nenastartuje."
 #: mcprack/templates/_override_editor.html:89
 #: mcprack/templates/admin/server_form.html:50
 #, python-format
-msgid ""
-"%(n)s required value(s) missing — the MCP server will not start until they "
-"are filled in."
+msgid "%(n)s required value(s) missing — the MCP server will not start until they are filled in."
 msgstr "Chybí povinné hodnoty (%(n)s) — dokud je nevyplníte, MCP server nenastartuje."
 
 #: mcprack/templates/_override_editor.html:94
@@ -585,38 +643,135 @@ msgid "Advanced: Raw KEY=value text editor"
 msgstr "Pokročilé: textový editor ve formátu KLÍČ=hodnota"
 
 #: mcprack/templates/_override_editor.html:97
-msgid ""
-"If this textarea is populated and no row inputs are submitted, these "
-"KEY=value pairs will be saved."
-msgstr ""
-"Pokud je toto pole vyplněné a neodešlou se žádné řádky editoru, uloží se "
-"tyto páry KLÍČ=hodnota."
+msgid "If this textarea is populated and no row inputs are submitted, these KEY=value pairs will be saved."
+msgstr "Pokud je toto pole vyplněné a neodešlou se žádné řádky editoru, uloží se tyto páry KLÍČ=hodnota."
 
 #: mcprack/templates/_proxy_auth_note.html:6
-msgid ""
-"MCP OAuth is enabled: the aggregate URL is <code>/proxy/mcp/aggregate</code>"
-" with no secret in the path. Your client will open a browser login the first"
-" time it connects."
-msgstr ""
-"MCP OAuth je zapnuté: agregované URL je <code>/proxy/mcp/aggregate</code> "
-"bez tajemství v cestě. Klient při prvním připojení otevře přihlášení v "
-"prohlížeči."
+msgid "MCP OAuth is enabled: the aggregate URL is <code>/proxy/mcp/aggregate</code> with no secret in the path. Your client will open a browser login the first time it connects."
+msgstr "MCP OAuth je zapnuté: agregované URL je <code>/proxy/mcp/aggregate</code> bez tajemství v cestě. Klient při prvním připojení otevře přihlášení v prohlížeči."
 
 #: mcprack/templates/_proxy_auth_note.html:9
-msgid ""
-"Signed path-token URLs still work if you need them (e.g. for <code>mcprack-"
-"mcp-probe</code>)."
-msgstr ""
-"Podepsané URL s tokenem v cestě fungují dál (např. pro <code>mcprack-mcp-"
-"probe</code>)."
+msgid "Signed path-token URLs still work if you need them (e.g. for <code>mcprack-mcp-probe</code>)."
+msgstr "Podepsané URL s tokenem v cestě fungují dál (např. pro <code>mcprack-mcp-probe</code>)."
 
 #: mcprack/templates/_proxy_auth_note.html:15
-msgid ""
-"Each relay URL embeds a personal access token — treat a downloaded or copied"
-" config like a password."
-msgstr ""
-"Každá relay URL obsahuje osobní přístupový token — stažený nebo zkopírovaný "
-"config berte jako heslo."
+msgid "Each relay URL embeds a personal access token — treat a downloaded or copied config like a password."
+msgstr "Každá relay URL obsahuje osobní přístupový token — stažený nebo zkopírovaný config berte jako heslo."
+
+#: mcprack/templates/account_llm.html:7
+msgid "Agents such as Cline, OpenCode or Hermes Agent can use the language models of this mcprack. Every user gets a personal key; without it the gateway answers “invalid or missing API key”. Usage is recorded per key."
+msgstr "Agenti jako Cline, OpenCode nebo Hermes Agent mohou používat jazykové modely tohoto mcpracku. Každý uživatel má osobní klíč; bez něj brána odpovídá „invalid or missing API key“. Spotřeba se eviduje podle klíče."
+
+#: mcprack/templates/account_llm.html:11
+msgid "Address and models"
+msgstr "Adresa a modely"
+
+#: mcprack/templates/account_llm.html:12
+msgid "Address:"
+msgstr "Adresa:"
+
+#: mcprack/templates/account_llm.html:15 mcprack/templates/chat.html:21
+msgid "Model"
+msgstr "Model"
+
+#: mcprack/templates/account_llm.html:15
+#, fuzzy
+msgid "Context"
+msgstr "Další"
+
+#: mcprack/templates/account_llm.html:18
+#, fuzzy
+msgid "default"
+msgstr "Výchozí:"
+
+#: mcprack/templates/account_llm.html:23
+#, fuzzy
+msgid "Model:"
+msgstr "Model"
+
+#: mcprack/templates/account_llm.html:30
+msgid "Your new key"
+msgstr "Váš nový klíč"
+
+#: mcprack/templates/account_llm.html:31
+#: mcprack/templates/account_tokens.html:12
+msgid "It is shown only now. Copy it before you leave this page."
+msgstr "Zobrazí se jen nyní. Zkopírujte si ho dříve, než stránku opustíte."
+
+#: mcprack/templates/account_llm.html:37
+msgid "Configuration files refer to the key through the MCPRACK_LLM_KEY variable, so the key itself stays out of them."
+msgstr "Konfigurační soubory se na klíč odvolávají přes proměnnou MCPRACK_LLM_KEY, takže samotný klíč v nich není."
+
+#: mcprack/templates/account_llm.html:42
+#, fuzzy
+msgid "Create a key"
+msgstr "Vytvořit místního uživatele"
+
+#: mcprack/templates/account_llm.html:46
+msgid "Agent"
+msgstr "Agent"
+
+#: mcprack/templates/account_llm.html:54
+msgid "Computer (optional)"
+msgstr "Počítač (volitelné)"
+
+#: mcprack/templates/account_llm.html:56
+msgid "A new key for the same agent and computer replaces the previous one."
+msgstr "Nový klíč pro stejného agenta a počítač nahradí předchozí."
+
+#: mcprack/templates/account_llm.html:58
+msgid "Create key"
+msgstr "Vytvořit klíč"
+
+#: mcprack/templates/account_llm.html:63
+msgid "Your keys"
+msgstr "Vaše klíče"
+
+#: mcprack/templates/account_llm.html:66
+#: mcprack/templates/account_tokens.html:23
+#: mcprack/templates/account_tokens.html:42
+#: mcprack/templates/admin/servers_list.html:29
+#: mcprack/templates/admin/templates_list.html:14
+#: mcprack/templates/admin/users_list.html:8
+#: mcprack/templates/server_page.html:143 mcprack/templates/servers.html:167
+msgid "Name"
+msgstr "Název"
+
+#: mcprack/templates/account_llm.html:66
+#, fuzzy
+msgid "Created"
+msgstr "Požádáno"
+
+#: mcprack/templates/account_llm.html:66
+#: mcprack/templates/account_tokens.html:42
+#, fuzzy
+msgid "Expires"
+msgstr "vypršelo"
+
+#: mcprack/templates/account_llm.html:66
+#: mcprack/templates/account_tokens.html:42
+msgid "Last used"
+msgstr "Naposledy použito"
+
+#: mcprack/templates/account_llm.html:72 mcprack/templates/account_llm.html:73
+#: mcprack/templates/account_tokens.html:48
+#: mcprack/templates/account_tokens.html:49
+#, fuzzy
+msgid "never"
+msgstr "Server"
+
+#: mcprack/templates/account_llm.html:75
+msgid "Revoke this key? The agent using it stops working."
+msgstr "Zrušit tento klíč? Agent, který ho používá, přestane fungovat."
+
+#: mcprack/templates/account_llm.html:77
+#: mcprack/templates/account_tokens.html:53 mcprack/templates/chat.html:99
+msgid "Revoke"
+msgstr "Odvolat"
+
+#: mcprack/templates/account_llm.html:85
+msgid "You have no key yet."
+msgstr "Zatím nemáte žádný klíč."
 
 #: mcprack/templates/account_mfa.html:12
 msgid "Two-factor authentication is now on."
@@ -627,12 +782,8 @@ msgid "Your recovery codes"
 msgstr "Vaše záložní kódy"
 
 #: mcprack/templates/account_mfa.html:14
-msgid ""
-"Each code works once, if you lose your phone. They are shown only now — "
-"store them somewhere safe (a password manager, a printout)."
-msgstr ""
-"Každý kód funguje jen jednou, pro případ ztráty telefonu. Zobrazují se pouze"
-" nyní — uložte je na bezpečné místo (správce hesel, výtisk)."
+msgid "Each code works once, if you lose your phone. They are shown only now — store them somewhere safe (a password manager, a printout)."
+msgstr "Každý kód funguje jen jednou, pro případ ztráty telefonu. Zobrazují se pouze nyní — uložte je na bezpečné místo (správce hesel, výtisk)."
 
 #: mcprack/templates/account_mfa.html:17
 msgid "I have saved them"
@@ -643,12 +794,8 @@ msgid "Set up your authenticator app"
 msgstr "Nastavte svou autentizační aplikaci"
 
 #: mcprack/templates/account_mfa.html:25
-msgid ""
-"In your authenticator app (FreeOTP, Aegis, Google Authenticator, …) choose "
-"to add an account and scan this QR code."
-msgstr ""
-"V autentizační aplikaci (FreeOTP, Aegis, Google Authenticator, …) zvolte "
-"přidání účtu a naskenujte tento QR kód."
+msgid "In your authenticator app (FreeOTP, Aegis, Google Authenticator, …) choose to add an account and scan this QR code."
+msgstr "V autentizační aplikaci (FreeOTP, Aegis, Google Authenticator, …) zvolte přidání účtu a naskenujte tento QR kód."
 
 #: mcprack/templates/account_mfa.html:26 mcprack/templates/account_mfa.html:38
 msgid "Enter the code the app shows to confirm."
@@ -671,12 +818,8 @@ msgid "Or import this address into an app that accepts it:"
 msgstr "Nebo importujte tuto adresu do aplikace, která ji přijímá:"
 
 #: mcprack/templates/account_mfa.html:36
-msgid ""
-"In your authenticator app (FreeOTP, Aegis, Google Authenticator, …) add an "
-"account by entering a key manually."
-msgstr ""
-"V autentizační aplikaci (FreeOTP, Aegis, Google Authenticator, …) přidejte "
-"účet ručním zadáním klíče."
+msgid "In your authenticator app (FreeOTP, Aegis, Google Authenticator, …) add an account by entering a key manually."
+msgstr "V autentizační aplikaci (FreeOTP, Aegis, Google Authenticator, …) přidejte účet ručním zadáním klíče."
 
 #: mcprack/templates/account_mfa.html:46
 msgid "Code from the app"
@@ -699,7 +842,7 @@ msgstr[1] "Zbývají %(num)d záložní kódy."
 msgstr[2] "Zbývá %(num)d záložních kódů."
 
 #: mcprack/templates/account_mfa.html:57 mcprack/templates/error.html:10
-#: mcprack/templates/override.html:31 mcprack/templates/view_config.html:43
+#: mcprack/templates/override.html:31 mcprack/templates/view_config.html:87
 msgid "Back to Catalog"
 msgstr "Zpět do katalogu"
 
@@ -713,7 +856,7 @@ msgstr "Ty staré přestanou fungovat."
 
 #: mcprack/templates/account_mfa.html:65 mcprack/templates/account_mfa.html:84
 #: mcprack/templates/account_mfa.html:106
-#: mcprack/templates/account_password.html:14
+#: mcprack/templates/account_password.html:18
 #: mcprack/templates/account_reauth.html:17
 msgid "Current password"
 msgstr "Aktuální heslo"
@@ -740,12 +883,8 @@ msgid "Administrators cannot turn it off."
 msgstr "Správci jej nemohou vypnout."
 
 #: mcprack/templates/account_mfa.html:100
-msgid ""
-"Two-factor authentication is off. With it on, signing in needs a code from "
-"an authenticator app in addition to your password."
-msgstr ""
-"Dvoufázové ověření je vypnuté. Po zapnutí bude přihlášení vedle hesla "
-"vyžadovat kód z autentizační aplikace."
+msgid "Two-factor authentication is off. With it on, signing in needs a code from an authenticator app in addition to your password."
+msgstr "Dvoufázové ověření je vypnuté. Po zapnutí bude přihlášení vedle hesla vyžadovat kód z autentizační aplikace."
 
 #: mcprack/templates/account_mfa.html:101
 msgid "As an administrator you must set it up before you can use the admin area."
@@ -756,7 +895,7 @@ msgid "Set up"
 msgstr "Nastavit"
 
 #: mcprack/templates/account_password.html:2
-#: mcprack/templates/account_password.html:26
+#: mcprack/templates/account_password.html:30
 msgid "Change password"
 msgstr "Změna hesla"
 
@@ -764,27 +903,31 @@ msgstr "Změna hesla"
 msgid "Change your password"
 msgstr "Změňte si heslo"
 
-#: mcprack/templates/account_password.html:18
+#: mcprack/templates/account_password.html:14
+#: mcprack/templates/admin/user_form.html:38
+#: mcprack/templates/admin/users_list.html:8 mcprack/templates/login.html:18
 #: mcprack/templates/reset_password.html:14
-msgid "New password"
-msgstr "Nové heslo"
+msgid "Username"
+msgstr "Uživatelské jméno"
 
 #: mcprack/templates/account_password.html:22
 #: mcprack/templates/reset_password.html:18
+msgid "New password"
+msgstr "Nové heslo"
+
+#: mcprack/templates/account_password.html:26
+#: mcprack/templates/reset_password.html:22
 msgid "Confirm new password"
 msgstr "Potvrďte nové heslo"
 
-#: mcprack/templates/account_reauth.html:2 mcprack/templates/account_reauth.html:7
+#: mcprack/templates/account_reauth.html:2
+#: mcprack/templates/account_reauth.html:7
 msgid "Confirm your identity"
 msgstr "Potvrďte svou totožnost"
 
 #: mcprack/templates/account_reauth.html:8
-msgid ""
-"This action changes what the server runs or who can access it. Confirm your "
-"identity to continue."
-msgstr ""
-"Tato akce mění, co server spouští nebo kdo k němu má přístup. Pro "
-"pokračování potvrďte svou totožnost."
+msgid "This action changes what the server runs or who can access it. Confirm your identity to continue."
+msgstr "Tato akce mění, co server spouští nebo kdo k němu má přístup. Pro pokračování potvrďte svou totožnost."
 
 #: mcprack/templates/account_reauth.html:9
 msgid "Your password and a code are needed."
@@ -801,6 +944,51 @@ msgstr "Kód z vaší autentizační aplikace (nebo záložní kód)"
 #: mcprack/templates/account_reauth.html:26
 msgid "Confirm"
 msgstr "Potvrdit"
+
+#: mcprack/templates/account_tokens.html:7
+msgid "A personal token lets a tool act as you without your password — for example mcprack-sync-cline, which keeps your agent’s MCP servers and LLM up to date. Give each tool its own token and revoke it when you stop using it."
+msgstr "Osobní token umožní nástroji jednat vaším jménem bez hesla — například mcprack-sync-cline, který udržuje MCP servery a LLM vašeho agenta aktuální. Každému nástroji dejte vlastní token a po ukončení používání ho zrušte."
+
+#: mcprack/templates/account_tokens.html:11
+msgid "Your new token"
+msgstr "Váš nový token"
+
+#: mcprack/templates/account_tokens.html:14
+msgid "Then run: mcprack-sync-cline configure --url …  and paste the token when asked."
+msgstr "Poté spusťte: mcprack-sync-cline configure --url …  a na dotaz vložte token."
+
+#: mcprack/templates/account_tokens.html:19
+#, fuzzy
+msgid "Create a token"
+msgstr "Zrušit všechny tokeny"
+
+#: mcprack/templates/account_tokens.html:27
+msgid "Purpose"
+msgstr "Účel"
+
+#: mcprack/templates/account_tokens.html:34
+#, fuzzy
+msgid "Create token"
+msgstr "Zrušit všechny tokeny"
+
+#: mcprack/templates/account_tokens.html:39
+#, fuzzy
+msgid "Your tokens"
+msgstr "Spotřeba: 0 tokenů"
+
+#: mcprack/templates/account_tokens.html:42
+#, fuzzy
+msgid "Scopes"
+msgstr "úspěch"
+
+#: mcprack/templates/account_tokens.html:51
+#, fuzzy
+msgid "Revoke this token? Tools using it stop working."
+msgstr "Ty staré přestanou fungovat."
+
+#: mcprack/templates/account_tokens.html:61
+msgid "You have no tokens yet."
+msgstr "Zatím nemáte žádné tokeny."
 
 #: mcprack/templates/base.html:24
 msgid "Toggle menu"
@@ -866,7 +1054,8 @@ msgstr "Připojené služby MCP a agregovaný endpoint."
 msgid "Aggregated MCP URL"
 msgstr "Agregované MCP URL"
 
-#: mcprack/templates/catalog.html:16 mcprack/templates/server_page.html:39
+#: mcprack/templates/catalog.html:16 mcprack/templates/server_page.html:64
+#: mcprack/templates/servers.html:41
 msgid "Copy URL"
 msgstr "Kopírovat URL"
 
@@ -886,7 +1075,7 @@ msgstr "Nejsou vybrané žádné MCP servery"
 msgid "Choose servers to make them available through your aggregate endpoint."
 msgstr "Vyberte servery, které chcete zpřístupnit přes agregovaný endpoint."
 
-#: mcprack/templates/catalog.html:40
+#: mcprack/templates/catalog.html:40 mcprack/templates/chat.html:69
 msgid "Browse MCP servers"
 msgstr "Procházet MCP servery"
 
@@ -898,45 +1087,525 @@ msgstr "Stáhnout vaši konfiguraci"
 msgid "Download or copy the config for your AI client:"
 msgstr "Stáhněte nebo zkopírujte config pro svého AI klienta:"
 
-#: mcprack/templates/catalog.html:50
-msgid "Works with Claude for Desktop application."
-msgstr "Funguje s aplikací Claude pro počítač."
+#: mcprack/templates/catalog.html:49
+msgid "Recommended"
+msgstr "Doporučeno"
 
-#: mcprack/templates/catalog.html:53 mcprack/templates/catalog.html:72
-#: mcprack/templates/catalog.html:91 mcprack/templates/catalog.html:110
+#: mcprack/templates/catalog.html:50
+msgid "Autonomous coding agent for the terminal (package cline-client). mcprack-sync-cline sets it up in one step: your MCP servers and the recommended LLM."
+msgstr "Autonomní programovací agent pro terminál (balíček cline-client). mcprack-sync-cline ho nastaví jedním krokem: vaše MCP servery i doporučené LLM."
+
+#: mcprack/templates/catalog.html:52
+msgid "Recommended LLM:"
+msgstr "Doporučené LLM:"
+
+#: mcprack/templates/catalog.html:56 mcprack/templates/catalog.html:71
+#: mcprack/templates/catalog.html:86 mcprack/templates/catalog.html:109
+#: mcprack/templates/catalog.html:132 mcprack/templates/catalog.html:155
 msgid "Download Config"
 msgstr "Stáhnout konfiguraci"
 
-#: mcprack/templates/catalog.html:56 mcprack/templates/catalog.html:75
-#: mcprack/templates/catalog.html:94 mcprack/templates/catalog.html:113
+#: mcprack/templates/catalog.html:59 mcprack/templates/catalog.html:74
+#: mcprack/templates/catalog.html:89 mcprack/templates/catalog.html:97
+#: mcprack/templates/catalog.html:112 mcprack/templates/catalog.html:120
+#: mcprack/templates/catalog.html:135 mcprack/templates/catalog.html:143
+#: mcprack/templates/catalog.html:158 mcprack/templates/catalog.html:166
 msgid "View & Copy"
 msgstr "Zobrazit a kopírovat"
 
-#: mcprack/templates/catalog.html:60 mcprack/templates/catalog.html:79
-#: mcprack/templates/catalog.html:98 mcprack/templates/catalog.html:117
+#: mcprack/templates/catalog.html:68
+msgid "Self-improving agent from Nous Research. Uses mcprack both for MCP servers and, through the LLM gateway, for models with pricing and usage tracking."
+msgstr ""
+
+#: mcprack/templates/catalog.html:83
+msgid "Works with Claude for Desktop application."
+msgstr "Funguje s aplikací Claude pro počítač."
+
+#: mcprack/templates/catalog.html:94 mcprack/templates/catalog.html:117
+#: mcprack/templates/catalog.html:140 mcprack/templates/catalog.html:163
 msgid "Config with one URL per server"
 msgstr "Konfigurace s jednou URL pro každý server"
 
-#: mcprack/templates/catalog.html:61 mcprack/templates/catalog.html:80
-#: mcprack/templates/catalog.html:99 mcprack/templates/catalog.html:118
-msgid "view"
-msgstr "zobrazit"
+#: mcprack/templates/catalog.html:106
+msgid "A .mcp.json without secrets, plus claude mcp add commands. Needs an API token in MCPRACK_TOKEN."
+msgstr "Soubor .mcp.json bez tajemství plus příkazy claude mcp add. Vyžaduje API token v MCPRACK_TOKEN."
 
-#: mcprack/templates/catalog.html:69
-msgid ""
-"A .mcp.json without secrets, plus claude mcp add commands. Needs an API "
-"token in MCPRACK_TOKEN."
-msgstr ""
-"Soubor .mcp.json bez tajemství plus příkazy claude mcp add. Vyžaduje API "
-"token v MCPRACK_TOKEN."
-
-#: mcprack/templates/catalog.html:88
+#: mcprack/templates/catalog.html:129
 msgid "Works with VS Code Copilot and other GitHub Copilot clients."
 msgstr "Funguje s VS Code Copilot a dalšími klienty GitHub Copilot."
 
-#: mcprack/templates/catalog.html:107
+#: mcprack/templates/catalog.html:152
 msgid "Works with the Cursor IDE MCP settings."
 msgstr "Funguje s nastavením MCP v IDE Cursor."
+
+#: mcprack/templates/chat.html:9
+msgid "Chat settings"
+msgstr "Nastavení chatu"
+
+#: mcprack/templates/chat.html:11 mcprack/templates/view_config.html:19
+msgid "Server group"
+msgstr "Skupina serverů"
+
+#: mcprack/templates/chat.html:13
+msgid "Which MCP servers the assistant can use. A smaller group leaves more room in the context window. Switching the group in a running chat first summarizes the conversation."
+msgstr "Které MCP servery může asistent používat. Menší skupina nechá více místa v kontextovém okně. Přepnutí skupiny v rozběhnutém chatu nejdřív shrne konverzaci."
+
+#: mcprack/templates/chat.html:14 mcprack/templates/chat.html:159
+msgid "All my servers"
+msgstr "Všechny moje servery"
+
+#: mcprack/templates/chat.html:33
+msgid "Let the model think before it answers: slower and dearer, but better on hard tasks."
+msgstr "Nechat model před odpovědí přemýšlet: pomalejší a dražší, ale lepší u těžkých úloh."
+
+#: mcprack/templates/chat.html:34 mcprack/templates/chat.html:131
+msgid "Reasoning"
+msgstr "Úvaha"
+
+#: mcprack/templates/chat.html:38
+msgid "Effort"
+msgstr "Úsilí"
+
+#: mcprack/templates/chat.html:40
+msgid "How much the model thinks. Less is faster and cheaper."
+msgstr "Kolik model přemýšlí. Méně je rychlejší a levnější."
+
+#: mcprack/templates/chat.html:42
+msgid "Start a new chat (/clear)"
+msgstr "Začít nový chat (/clear)"
+
+#: mcprack/templates/chat.html:42
+msgid "New chat"
+msgstr "Nový chat"
+
+#: mcprack/templates/chat.html:44
+msgid "More"
+msgstr "Další"
+
+#: mcprack/templates/chat.html:46
+msgid "Auto-approve read-only tools"
+msgstr "Automaticky schvalovat nástroje jen pro čtení"
+
+#: mcprack/templates/chat.html:47
+msgid "Replace the conversation with its summary to free the context window (/compact)"
+msgstr "Nahradit konverzaci jejím shrnutím a uvolnit kontextové okno (/compact)"
+
+#: mcprack/templates/chat.html:47
+msgid "Compact"
+msgstr "Zhustit"
+
+#: mcprack/templates/chat.html:48
+#, fuzzy
+msgid "Save chat"
+msgstr "Nový chat"
+
+#: mcprack/templates/chat.html:49
+#, fuzzy
+msgid "Download Markdown"
+msgstr "Stáhnout konfiguraci"
+
+#: mcprack/templates/chat.html:50
+msgid "One self-contained file: images, styles and an expandable JSON view included; works offline."
+msgstr ""
+
+#: mcprack/templates/chat.html:50
+#, fuzzy
+msgid "Download HTML"
+msgstr "Stáhnout soubor"
+
+#: mcprack/templates/chat.html:51
+#, fuzzy
+msgid "Download JSON"
+msgstr "Stáhnout konfiguraci"
+
+#: mcprack/templates/chat.html:55
+msgid "Loading available tools…"
+msgstr "Načítání dostupných nástrojů…"
+
+#: mcprack/templates/chat.html:61
+msgid "The chat is not enabled for your account. Ask an administrator."
+msgstr "Chat není pro váš účet povolen. Obraťte se na administrátora."
+
+#: mcprack/templates/chat.html:65
+msgid "No LLM is configured for this mcprack. An administrator sets RECOMMENDED_LLM_BASE_URL and RECOMMENDED_LLM_MODEL."
+msgstr "Pro tento mcprack není nastavené žádné LLM. Administrátor nastaví RECOMMENDED_LLM_BASE_URL a RECOMMENDED_LLM_MODEL."
+
+#: mcprack/templates/chat.html:69
+msgid "You have no MCP servers selected, so the assistant has no tools."
+msgstr "Nemáte vybrané žádné MCP servery, asistent proto nemá nástroje."
+
+#: mcprack/templates/chat.html:74
+msgid "Always-run tools"
+msgstr "Vždy spouštěné nástroje"
+
+#: mcprack/templates/chat.html:75
+#, python-format
+msgid "These tools run without asking. An approval lapses when the tool or its server changes, when you lose access to the server, or after %(days)s days."
+msgstr "Tyto nástroje se spouštějí bez ptaní. Schválení zanikne, když se nástroj nebo jeho server změní, když ztratíte přístup k serveru, nebo po %(days)s dnech."
+
+#: mcprack/templates/chat.html:75
+msgid "These tools run without asking. An approval lapses when the tool or its server changes, or when you lose access to the server."
+msgstr "Tyto nástroje se spouštějí bez ptaní. Schválení zanikne, když se nástroj nebo jeho server změní, nebo když ztratíte přístup k serveru."
+
+#: mcprack/templates/chat.html:77
+msgid "Revoke all"
+msgstr "Odvolat vše"
+
+#: mcprack/templates/admin/user_form.html:81 mcprack/templates/chat.html:81
+#, fuzzy
+msgid "Saved chats"
+msgstr "Nový chat"
+
+#: mcprack/templates/chat.html:83
+msgid "Keep saved chats for"
+msgstr ""
+
+#: mcprack/templates/chat.html:85
+msgid "Until I delete them"
+msgstr ""
+
+#: mcprack/templates/chat.html:86
+msgid "30 days"
+msgstr ""
+
+#: mcprack/templates/chat.html:87
+msgid "90 days"
+msgstr ""
+
+#: mcprack/templates/chat.html:88
+msgid "180 days"
+msgstr ""
+
+#: mcprack/templates/chat.html:89
+msgid "1 year"
+msgstr ""
+
+#: mcprack/templates/chat.html:100
+msgid "No tool is approved permanently."
+msgstr "Žádný nástroj není schválený natrvalo."
+
+#: mcprack/templates/chat.html:101
+msgid "expired"
+msgstr "vypršelo"
+
+#: mcprack/templates/chat.html:102
+msgid "destructive"
+msgstr "destruktivní"
+
+#: mcprack/templates/chat.html:113
+msgid "Run"
+msgstr "Spustit"
+
+#: mcprack/templates/chat.html:114
+msgid "Always run"
+msgstr "Spustit vždy"
+
+#: mcprack/templates/chat.html:115
+msgid "Permanently approve this tool for your account, with any arguments, including in new chats."
+msgstr "Trvale schválit tento nástroj pro váš účet s libovolnými argumenty, a to i v nových chatech."
+
+#: mcprack/templates/admin/access_requests.html:27
+#: mcprack/templates/admin/user_form.html:131 mcprack/templates/chat.html:116
+#: mcprack/templates/oauth_consent.html:59
+msgid "Deny"
+msgstr "Zakázat"
+
+#: mcprack/templates/chat.html:117
+msgid "Denied by the user."
+msgstr "Zamítnuto uživatelem."
+
+#: mcprack/templates/chat.html:118
+msgid "Running…"
+msgstr "Probíhá…"
+
+#: mcprack/templates/chat.html:119 mcprack/templates/chat.html:221
+msgid "Attach files"
+msgstr ""
+
+#: mcprack/templates/chat.html:120 mcprack/templates/chat.html:219
+#, fuzzy
+msgid "Chat files"
+msgstr "Vymazat filtry"
+
+#: mcprack/templates/chat.html:121
+#, fuzzy
+msgid "Remove"
+msgstr "Odvolat"
+
+#: mcprack/templates/chat.html:122
+#, fuzzy
+msgid "Download"
+msgstr "Stáhnout soubor"
+
+#: mcprack/templates/admin/template_form.html:42
+#: mcprack/templates/admin/user_form.html:171
+#: mcprack/templates/admin/user_override_form.html:27
+#: mcprack/templates/chat.html:123
+msgid "Save"
+msgstr "Uložit"
+
+#: mcprack/templates/chat.html:125
+msgid "Open"
+msgstr ""
+
+#: mcprack/templates/admin/servers_list.html:97
+#: mcprack/templates/admin/templates_list.html:33
+#: mcprack/templates/admin/user_form.html:91 mcprack/templates/chat.html:126
+msgid "Delete"
+msgstr "Smazat"
+
+#: mcprack/templates/chat.html:127 mcprack/templates/chat.html:205
+msgid "Thinking…"
+msgstr "Přemýšlím…"
+
+#: mcprack/templates/chat.html:128
+msgid "read-only"
+msgstr "jen pro čtení"
+
+#: mcprack/templates/chat.html:129
+msgid "Tool call"
+msgstr "Volání nástroje"
+
+#: mcprack/templates/admin/audit_log.html:59
+#: mcprack/templates/admin/audit_log_detail.html:25
+#: mcprack/templates/chat.html:130
+msgid "Result"
+msgstr "Výsledek"
+
+#: mcprack/templates/chat.html:132
+msgid "Error"
+msgstr "Chyba"
+
+#: mcprack/templates/chat.html:133 mcprack/templates/chat.html:207
+#, fuzzy
+msgid "MCP servers in this chat"
+msgstr "Registr MCP serverů"
+
+#: mcprack/templates/chat.html:134
+#, python-brace-format
+msgid "Tools available to the model: {tools} from {servers} servers (selected: {selected})"
+msgstr "Nástroje dostupné modelu: {tools} ze serverů: {servers} (vybráno serverů: {selected})"
+
+#: mcprack/templates/chat.html:135
+msgid "Could not load available tools."
+msgstr "Dostupné nástroje se nepodařilo načíst."
+
+#: mcprack/templates/chat.html:136
+msgid "mcprack chat"
+msgstr ""
+
+#: mcprack/templates/chat.html:139
+msgid "The HTML export failed:"
+msgstr ""
+
+#: mcprack/templates/chat.html:140
+#, python-brace-format
+msgid "Exported {date}"
+msgstr ""
+
+#: mcprack/templates/chat.html:141
+msgid "Expand all"
+msgstr ""
+
+#: mcprack/templates/chat.html:142
+msgid "Collapse all"
+msgstr ""
+
+#: mcprack/templates/chat.html:143
+msgid "Raw"
+msgstr ""
+
+#: mcprack/templates/chat.html:144
+#, fuzzy
+msgid "Tree"
+msgstr "Obnovit"
+
+#: mcprack/templates/chat.html:145
+#, python-brace-format
+msgid "Estimated context: {used} / {limit} tokens ({percent})"
+msgstr "Odhad kontextu: {used} / {limit} tokenů ({percent})"
+
+#: mcprack/templates/chat.html:146
+#, python-brace-format
+msgid "Estimated context: {used} tokens; limit not configured"
+msgstr "Odhad kontextu: {used} tokenů; limit není nastaven"
+
+#: mcprack/templates/chat.html:147
+msgid "Context estimate unavailable"
+msgstr "Odhad kontextu není dostupný"
+
+#: mcprack/templates/chat.html:148
+msgid "Older messages or tool results may be shortened; if the request still does not fit, it will fail."
+msgstr "Starší zprávy nebo výsledky nástrojů mohou být zkráceny; pokud se požadavek přesto nevejde, selže."
+
+#: mcprack/templates/chat.html:149
+msgid "Some tools could not be included in this estimate."
+msgstr "Některé nástroje nebylo možné do tohoto odhadu zahrnout."
+
+#: mcprack/templates/chat.html:150
+#, fuzzy, python-brace-format
+msgid "Storage: {used} / {limit} ({percent})"
+msgstr "Odhad kontextu: {used} / {limit} tokenů ({percent})"
+
+#: mcprack/templates/chat.html:151
+msgid "Storage: quota unavailable"
+msgstr ""
+
+#: mcprack/templates/chat.html:155
+msgid "Model default"
+msgstr "Výchozí modelu"
+
+#: mcprack/templates/chat.html:156
+#, python-brace-format
+msgid "The conversation will be summarized (compact) and the assistant will then use the group “{name}”. Continue?"
+msgstr "Konverzace se shrne (compact) a asistent pak bude používat skupinu „{name}“. Pokračovat?"
+
+#: mcprack/templates/chat.html:157
+#, python-brace-format
+msgid "Server group changed to “{name}”. The conversation was summarized so the new tools start with a free context."
+msgstr "Skupina serverů změněna na „{name}“. Konverzace byla shrnuta, aby nové nástroje začaly s volným kontextem."
+
+#: mcprack/templates/chat.html:158
+#, python-brace-format
+msgid "Server group changed to “{name}”."
+msgstr "Skupina serverů změněna na „{name}“."
+
+#: mcprack/templates/chat.html:160
+msgid "Off"
+msgstr "Vypnuto"
+
+#: mcprack/templates/chat.html:161
+msgid "None"
+msgstr "Žádné"
+
+#: mcprack/templates/chat.html:162
+msgid "Minimal"
+msgstr "Minimální"
+
+#: mcprack/templates/chat.html:163
+msgid "Low"
+msgstr "Nízké"
+
+#: mcprack/templates/chat.html:164
+msgid "Medium"
+msgstr "Střední"
+
+#: mcprack/templates/chat.html:165
+msgid "High"
+msgstr "Vysoké"
+
+#: mcprack/templates/chat.html:166
+msgid "Extra high"
+msgstr "Velmi vysoké"
+
+#: mcprack/templates/chat.html:172
+#, python-brace-format
+msgid "Used: {total} tokens (input {input}, output {output})"
+msgstr "Spotřeba: {total} tokenů (vstup {input}, výstup {output})"
+
+#: mcprack/templates/chat.html:173
+#, python-brace-format
+msgid "cost {cost} {unit}"
+msgstr "cena {cost} {unit}"
+
+#: mcprack/templates/chat.html:174 mcprack/templates/chat.html:247
+msgid "Used: 0 tokens"
+msgstr "Spotřeba: 0 tokenů"
+
+#: mcprack/templates/chat.html:175
+msgid "(estimated)"
+msgstr "(odhad)"
+
+#: mcprack/templates/chat.html:176
+msgid "Summarizing the conversation…"
+msgstr "Shrnuji konverzaci…"
+
+#: mcprack/templates/chat.html:177
+#, python-brace-format
+msgid "The conversation ({count} messages) was replaced by its summary."
+msgstr "Konverzace ({count} zpráv) byla nahrazena svým shrnutím."
+
+#: mcprack/templates/chat.html:178
+msgid "Summarize our conversation so far."
+msgstr "Shrň dosavadní konverzaci."
+
+#: mcprack/templates/chat.html:179
+msgid "There is nothing to compact yet."
+msgstr "Zatím není co zhustit."
+
+#: mcprack/templates/chat.html:180
+msgid "Commands: /compact summarizes the conversation to free the context window, /clear starts a new chat, /help shows this list."
+msgstr "Příkazy: /compact shrne konverzaci a uvolní kontextové okno, /clear začne nový chat, /help zobrazí tento seznam."
+
+#: mcprack/templates/chat.html:181
+msgid "Free the context window:"
+msgstr "Uvolnit kontextové okno:"
+
+#: mcprack/templates/chat.html:182 mcprack/templates/chat.html:211
+msgid "Checking…"
+msgstr "Ověřuje se…"
+
+#: mcprack/templates/chat.html:183
+msgid "left out of this chat"
+msgstr "vyřazen z tohoto chatu"
+
+#: mcprack/templates/chat.html:184
+#, python-brace-format
+msgid "tools take about {tokens} tokens"
+msgstr "nástroje zaberou asi {tokens} tokenů"
+
+#: mcprack/templates/chat.html:185
+msgid "click to leave it out of this chat and free context; Ctrl+click opens its page"
+msgstr "kliknutím jej vyřadíte z chatu a uvolníte kontext; Ctrl+klik otevře jeho stránku"
+
+#: mcprack/templates/chat.html:186
+msgid "click to use it in this chat again"
+msgstr "kliknutím jej do chatu vrátíte"
+
+#: mcprack/templates/chat.html:187
+msgid "Tools are chosen per message because they do not all fit."
+msgstr "Nástroje se vybírají pro každou zprávu, protože se všechny nevejdou."
+
+#: mcprack/templates/chat.html:188
+msgid "Ask anything. The assistant can use the MCP servers you selected; you approve every tool call."
+msgstr "Zeptejte se na cokoli. Asistent může používat vámi vybrané MCP servery; každé volání nástroje schvalujete vy."
+
+#: mcprack/templates/chat.html:189
+msgid "Stopped after too many tool rounds - ask again to continue."
+msgstr "Zastaveno po příliš mnoha kolech nástrojů – pokračujte dalším dotazem."
+
+#: mcprack/templates/chat.html:192
+msgid "Waiting for a response"
+msgstr ""
+
+#: mcprack/templates/chat.html:208
+msgid "Click a server to leave it out of this chat temporarily and free room in the context window."
+msgstr "Kliknutím na server jej dočasně vyřadíte z chatu a uvolníte místo v kontextovém okně."
+
+#: mcprack/templates/chat.html:208
+msgid "MCP"
+msgstr ""
+
+#: mcprack/templates/chat.html:228
+msgid "Message… (Enter to send, Shift+Enter for a new line, /help for commands)"
+msgstr "Zpráva… (Enter odešle, Shift+Enter nový řádek, /help příkazy)"
+
+#: mcprack/templates/chat.html:228
+msgid "Message"
+msgstr "Zpráva"
+
+#: mcprack/templates/chat.html:230
+msgid "Send"
+msgstr "Odeslat"
+
+#: mcprack/templates/chat.html:236
+msgid "Estimating context…"
+msgstr "Odhaduji naplnění kontextu…"
+
+#: mcprack/templates/chat.html:251
+#, fuzzy
+msgid "Storage: checking…"
+msgstr "Ověřuje se…"
 
 #: mcprack/templates/forgot_password.html:2
 msgid "Forgot password"
@@ -947,12 +1616,8 @@ msgid "Forgot your password?"
 msgstr "Zapomněli jste heslo?"
 
 #: mcprack/templates/forgot_password.html:12
-msgid ""
-"Enter your username or email — if a matching local account exists, we'll "
-"send a reset link."
-msgstr ""
-"Zadejte uživatelské jméno nebo e-mail — pokud odpovídající lokální účet "
-"existuje, zašleme odkaz pro obnovení hesla."
+msgid "Enter your username or email — if a matching local account exists, we'll send a reset link."
+msgstr "Zadejte uživatelské jméno nebo e-mail — pokud odpovídající lokální účet existuje, zašleme odkaz pro obnovení hesla."
 
 #: mcprack/templates/forgot_password.html:16
 msgid "Username or email"
@@ -963,16 +1628,43 @@ msgid "Send reset link"
 msgstr "Odeslat odkaz pro obnovení"
 
 #: mcprack/templates/forgot_password.html:25
-msgid ""
-"Password reset by email isn't configured on this server. Ask an "
-"administrator to reset your password instead."
-msgstr ""
-"Obnovení hesla e-mailem není na tomto serveru nastaveno. Požádejte správce, "
-"aby vám heslo obnovil."
+msgid "Password reset by email isn't configured on this server. Ask an administrator to reset your password instead."
+msgstr "Obnovení hesla e-mailem není na tomto serveru nastaveno. Požádejte správce, aby vám heslo obnovil."
 
 #: mcprack/templates/forgot_password.html:31
 msgid "Back to log in"
 msgstr "Zpět na přihlášení"
+
+#: mcprack/templates/groups.html:13 mcprack/templates/servers.html:17
+msgid "Predefined by an administrator"
+msgstr "Předdefinované administrátorem"
+
+#: mcprack/templates/groups.html:13
+msgid "Shared"
+msgstr "Sdílená"
+
+#: mcprack/templates/groups.html:13
+msgid "Private"
+msgstr "Soukromá"
+
+#: mcprack/templates/groups.html:25
+#, python-format
+msgid "%(count)s not available to you"
+msgstr "%(count)s pro vás nedostupných"
+
+#: mcprack/templates/admin/servers_list.html:82
+#: mcprack/templates/admin/templates_list.html:29
+#: mcprack/templates/admin/users_list.html:18 mcprack/templates/groups.html:29
+msgid "Edit"
+msgstr "Upravit"
+
+#: mcprack/templates/groups.html:39
+msgid "No server groups yet."
+msgstr "Zatím nemáte žádné skupiny serverů."
+
+#: mcprack/templates/groups.html:39
+msgid "Create one on the MCP servers page."
+msgstr "Vytvořte ji na stránce MCP servery."
 
 #: mcprack/templates/login.html:2
 msgid "Log in"
@@ -985,11 +1677,6 @@ msgstr "Vítejte v mcprack"
 #: mcprack/templates/login.html:8
 msgid "MCP Self-Service Catalog & Config Generator"
 msgstr "MCP samoobslužný katalog & generátor konfigurace"
-
-#: mcprack/templates/admin/user_form.html:38
-#: mcprack/templates/admin/users_list.html:8 mcprack/templates/login.html:18
-msgid "Username"
-msgstr "Uživatelské jméno"
 
 #: mcprack/templates/admin/user_form.html:46 mcprack/templates/login.html:23
 msgid "Password"
@@ -1008,12 +1695,8 @@ msgid "Use your local mcprack account."
 msgstr "Použijte svůj místní účet mcprack."
 
 #: mcprack/templates/login_mfa.html:8
-msgid ""
-"Enter the 6-digit code from your authenticator app, or one of your recovery "
-"codes."
-msgstr ""
-"Zadejte 6místný kód z autentizační aplikace nebo jeden ze svých záložních "
-"kódů."
+msgid "Enter the 6-digit code from your authenticator app, or one of your recovery codes."
+msgstr "Zadejte 6místný kód z autentizační aplikace nebo jeden ze svých záložních kódů."
 
 #: mcprack/templates/login_mfa.html:18
 msgid "Verify"
@@ -1023,67 +1706,64 @@ msgstr "Ověřit"
 msgid "Start over"
 msgstr "Začít znovu"
 
-#: mcprack/templates/oauth_consent.html:2 mcprack/templates/oauth_consent.html:7
+#: mcprack/templates/oauth_consent.html:2
+#: mcprack/templates/oauth_consent.html:7
 msgid "Authorize application"
 msgstr "Autorizovat aplikaci"
 
-#: mcprack/templates/oauth_consent.html:9
-msgid ""
-"An MCP client wants to use your selected servers through mcprack. Only allow"
-" clients you trust."
+#: mcprack/templates/oauth_consent.html:10
+msgid "An MCP client wants to manage your mcprack account or, if you are an administrator, requested administrative functions. Only allow clients you trust."
 msgstr ""
-"Klient MCP chce používat vaše vybrané servery přes mcprack. Povolte jen "
-"klienty, kterým důvěřujete."
 
-#: mcprack/templates/oauth_consent.html:15
+#: mcprack/templates/oauth_consent.html:13
+msgid "An MCP client wants to use your selected servers through mcprack. Only allow clients you trust."
+msgstr "Klient MCP chce používat vaše vybrané servery přes mcprack. Povolte jen klienty, kterým důvěřujete."
+
+#: mcprack/templates/oauth_consent.html:19
 msgid "Unknown client"
 msgstr "Neznámý klient"
 
-#: mcprack/templates/oauth_consent.html:16
+#: mcprack/templates/oauth_consent.html:20
 msgid "will connect as"
 msgstr "se připojí jako"
 
-#: mcprack/templates/oauth_consent.html:21
+#: mcprack/templates/oauth_consent.html:25
 msgid "After you allow this, the authorization code is sent to:"
 msgstr "Po povolení bude autorizační kód odeslán na:"
 
-#: mcprack/templates/oauth_consent.html:27
-msgid ""
-"This address is on this computer. Only allow it if you just started this "
-"connection from an application running on this computer."
-msgstr ""
-"Tato adresa je na tomto počítači. Povolte ji pouze tehdy, pokud jste právě "
-"spustili toto spojení z aplikace běžící na tomto počítači."
+#: mcprack/templates/oauth_consent.html:31
+msgid "This address is on this computer. Only allow it if you just started this connection from an application running on this computer."
+msgstr "Tato adresa je na tomto počítači. Povolte ji pouze tehdy, pokud jste právě spustili toto spojení z aplikace běžící na tomto počítači."
 
-#: mcprack/templates/oauth_consent.html:32
+#: mcprack/templates/oauth_consent.html:37
+msgid "Administrative scopes never grant administrator privileges to a normal account."
+msgstr ""
+
+#: mcprack/templates/oauth_consent.html:38
+msgid "Mutating tools can change subscriptions, configuration, and administrator-managed records."
+msgstr ""
+
+#: mcprack/templates/oauth_consent.html:40
 msgid "Access is limited to MCP servers you have selected in the catalog."
 msgstr "Přístup je omezen na MCP servery, které máte vybrané v katalogu."
 
-#: mcprack/templates/oauth_consent.html:33
+#: mcprack/templates/oauth_consent.html:42
 msgid "Backend credentials stay on the server — they are never sent to the client."
-msgstr ""
-"Přihlašovací údaje backendu zůstávají na serveru — klientovi se nikdy "
-"neposílají."
+msgstr "Přihlašovací údaje backendu zůstávají na serveru — klientovi se nikdy neposílají."
 
-#: mcprack/templates/oauth_consent.html:35
+#: mcprack/templates/oauth_consent.html:44
 msgid "Requested scopes:"
 msgstr "Požadované scope:"
 
-#: mcprack/templates/oauth_consent.html:40
+#: mcprack/templates/oauth_consent.html:49
 msgid "Client id:"
 msgstr "ID klienta:"
 
 #: mcprack/templates/admin/access_requests.html:23
-#: mcprack/templates/admin/user_form.html:97
-#: mcprack/templates/oauth_consent.html:47
+#: mcprack/templates/admin/user_form.html:127
+#: mcprack/templates/oauth_consent.html:56
 msgid "Allow"
 msgstr "Povolit"
-
-#: mcprack/templates/admin/access_requests.html:27
-#: mcprack/templates/admin/user_form.html:101
-#: mcprack/templates/oauth_consent.html:50
-msgid "Deny"
-msgstr "Zakázat"
 
 #: mcprack/templates/override.html:3
 #, python-format
@@ -1096,13 +1776,8 @@ msgid "Configuration for %(label)s"
 msgstr "Konfigurace %(label)s"
 
 #: mcprack/templates/override.html:9
-msgid ""
-"mcprack automatically inherits all settings configured by your "
-"administrator. You can override specific keys or add your own custom "
-"settings below."
-msgstr ""
-"mcprack automaticky dědí všechna nastavení od administrátora. Níže můžete "
-"přetížit jednotlivé klíče nebo přidat vlastní."
+msgid "mcprack automatically inherits all settings configured by your administrator. You can override specific keys or add your own custom settings below."
+msgstr "mcprack automaticky dědí všechna nastavení od administrátora. Níže můžete přetížit jednotlivé klíče nebo přidat vlastní."
 
 #: mcprack/templates/override.html:21
 msgid "Save My Configuration"
@@ -1113,7 +1788,7 @@ msgid "Reset All to Admin Defaults"
 msgstr "Vrátit vše na výchozí od administrátora"
 
 #: mcprack/templates/reset_password.html:2
-#: mcprack/templates/reset_password.html:22
+#: mcprack/templates/reset_password.html:26
 msgid "Reset password"
 msgstr "Obnovit heslo"
 
@@ -1121,8 +1796,8 @@ msgstr "Obnovit heslo"
 msgid "Choose a new password"
 msgstr "Zvolte nové heslo"
 
-#: mcprack/templates/admin/user_form.html:15 mcprack/templates/server_page.html:17
-#: mcprack/templates/servers.html:56
+#: mcprack/templates/admin/user_form.html:15
+#: mcprack/templates/server_page.html:17 mcprack/templates/servers.html:132
 msgid "Disabled"
 msgstr "Vypnuto"
 
@@ -1135,183 +1810,321 @@ msgid "Administrator allows access"
 msgstr "Přístup povolen administrátorem"
 
 #: mcprack/templates/server_page.html:29 mcprack/templates/server_page.html:31
-#: mcprack/templates/server_page.html:33
+#: mcprack/templates/server_page.html:33 mcprack/templates/server_page.html:35
+#: mcprack/templates/server_page.html:37
 msgid "Yes"
 msgstr "Ano"
 
 #: mcprack/templates/server_page.html:29 mcprack/templates/server_page.html:31
-#: mcprack/templates/server_page.html:33
+#: mcprack/templates/server_page.html:33 mcprack/templates/server_page.html:35
+#: mcprack/templates/server_page.html:37
 msgid "No"
 msgstr "Ne"
 
 #: mcprack/templates/server_page.html:30
-msgid "Configured"
-msgstr "Zkonfigurováno"
+msgid "Preconfigured by administrator"
+msgstr "Předkonfigurováno administrátorem"
+
+#: mcprack/templates/server_page.html:31 mcprack/templates/server_page.html:33
+#: mcprack/templates/server_page.html:35
+msgid "Unknown"
+msgstr "Neznámé"
 
 #: mcprack/templates/server_page.html:32
+msgid "Overridden by your settings"
+msgstr "Přepsáno vaším nastavením"
+
+#: mcprack/templates/server_page.html:33 mcprack/templates/servers.html:137
+msgid "Access not allowed"
+msgstr "Přístup nepovolen"
+
+#: mcprack/templates/server_page.html:34
+msgid "Ready with your effective configuration"
+msgstr "Připraveno s vaším výsledným nastavením"
+
+#: mcprack/templates/server_page.html:36
 msgid "In your subscriptions"
 msgstr "Ve vašich odběrech"
 
-#: mcprack/templates/server_page.html:37
+#: mcprack/templates/server_page.html:39
+msgid "Administrator defaults are inherited. Your settings replace or add individual values; configuration values and secrets are not displayed here."
+msgstr "Výchozí nastavení administrátora se dědí. Vaše nastavení přepisuje nebo doplňuje jednotlivé hodnoty; hodnoty konfigurace ani tajné údaje se zde nezobrazují."
+
+#: mcprack/templates/server_page.html:41 mcprack/templates/server_page.html:199
+msgid "User configuration"
+msgstr "Konfigurace uživatele"
+
+#: mcprack/templates/server_page.html:47
+msgid "Your request timeout (seconds)"
+msgstr "Váš časový limit požadavku (sekundy)"
+
+#: mcprack/templates/server_page.html:52
+#, python-format
+msgid "How long mcprack and the web chat wait for this server, e.g. for slow image generation. Currently %(seconds)s s; at most %(max)s s."
+msgstr "Jak dlouho mcprack a webový chat čekají na tento server, např. na pomalé generování obrázků. Nyní %(seconds)s s; nejvýše %(max)s s."
+
+#: mcprack/templates/server_page.html:54
+msgid "Save timeout"
+msgstr "Uložit časový limit"
+
+#: mcprack/templates/server_page.html:56
+msgid "Use default timeout"
+msgstr "Použít výchozí časový limit"
+
+#: mcprack/templates/server_page.html:62
 msgid "Individual MCP URL"
 msgstr "Individuální MCP URL"
 
-#: mcprack/templates/server_page.html:46
+#: mcprack/templates/server_page.html:71
 msgid "Unsubscribe"
 msgstr "Zrušit odběr"
 
-#: mcprack/templates/server_page.html:52
+#: mcprack/templates/server_page.html:77
 msgid "Subscribe"
 msgstr "Odebírat"
 
-#: mcprack/templates/server_page.html:55
+#: mcprack/templates/server_page.html:80
 msgid "This server is disabled by an administrator."
 msgstr "Tento server administrátor vypnul."
 
-#: mcprack/templates/server_page.html:59
+#: mcprack/templates/server_page.html:84
 msgid "Your access request is waiting for administrator review."
 msgstr "Vaše žádost o přístup čeká na vyřízení administrátorem."
 
-#: mcprack/templates/server_page.html:61
+#: mcprack/templates/server_page.html:86
 msgid "Your previous access request was declined."
 msgstr "Vaše předchozí žádost o přístup byla zamítnuta."
 
-#: mcprack/templates/server_page.html:64
+#: mcprack/templates/server_page.html:89
 msgid "Request access"
 msgstr "Požádat o přístup"
 
-#: mcprack/templates/server_page.html:68
+#: mcprack/templates/server_page.html:93
 msgid "An administrator has not allowed access to this server."
 msgstr "Administrátor vám přístup k tomuto serveru nepovolil."
 
-#: mcprack/templates/server_page.html:74
+#: mcprack/templates/server_page.html:99
 msgid "What it does"
 msgstr "Co dělá"
 
-#: mcprack/templates/server_page.html:84
+#: mcprack/templates/server_page.html:109
 msgid "This server has not published a description yet."
 msgstr "Tento server zatím nezveřejnil popis."
 
-#: mcprack/templates/server_page.html:89
+#: mcprack/templates/server_page.html:114
 msgid "Project"
 msgstr "Projekt"
 
-#: mcprack/templates/server_page.html:91
+#: mcprack/templates/server_page.html:116
 msgid "Author"
 msgstr "Autor"
 
-#: mcprack/templates/server_page.html:100
+#: mcprack/templates/server_page.html:125
 msgid "Homepage"
 msgstr "Domovská stránka"
 
-#: mcprack/templates/server_page.html:104
+#: mcprack/templates/server_page.html:129
 msgid "Bug tracker"
 msgstr "Sledování chyb"
 
-#: mcprack/templates/server_page.html:108
+#: mcprack/templates/server_page.html:133
 msgid "assigned by this mcprack — the project has not declared one"
 msgstr "přidělil tento mcprack — projekt žádné nedeklaroval"
 
-#: mcprack/templates/server_page.html:113
+#: mcprack/templates/server_page.html:138
 msgid "Parameters"
 msgstr "Parametry"
 
-#: mcprack/templates/server_page.html:115
-msgid ""
-"Environment variables the server reads. Values are set by an administrator "
-"or in your own configuration; they are never shown here."
-msgstr ""
-"Proměnné prostředí, které server čte. Hodnoty nastavuje správce nebo vaše "
-"vlastní konfigurace; zde se nikdy nezobrazují."
-
-#: mcprack/templates/admin/servers_list.html:29
-#: mcprack/templates/admin/templates_list.html:14
-#: mcprack/templates/admin/users_list.html:8
-#: mcprack/templates/server_page.html:118
-msgid "Name"
-msgstr "Název"
+#: mcprack/templates/server_page.html:140
+msgid "Environment variables the server reads. Values are set by an administrator or in your own configuration; they are never shown here."
+msgstr "Proměnné prostředí, které server čte. Hodnoty nastavuje správce nebo vaše vlastní konfigurace; zde se nikdy nezobrazují."
 
 #: mcprack/templates/admin/template_form.html:17
 #: mcprack/templates/admin/templates_list.html:16
-#: mcprack/templates/server_page.html:118
+#: mcprack/templates/server_page.html:143
 msgid "Description"
 msgstr "Popis"
 
-#: mcprack/templates/server_page.html:118
+#: mcprack/templates/server_page.html:143
 msgid "Required"
 msgstr "Povinné"
 
-#: mcprack/templates/server_page.html:118
+#: mcprack/templates/server_page.html:143
 msgid "Secret"
 msgstr "Tajné"
 
-#: mcprack/templates/server_page.html:123
+#: mcprack/templates/server_page.html:148
 msgid "one of"
 msgstr "jedna z"
 
-#: mcprack/templates/server_page.html:132
+#: mcprack/templates/server_page.html:157
 msgid "No parameters are declared for this server."
 msgstr "Tento server nedeklaruje žádné parametry."
 
 #: mcprack/templates/admin/servers_list.html:92
-#: mcprack/templates/server_page.html:138 mcprack/templates/server_page.html:139
-#: mcprack/templates/server_page.html:176
+#: mcprack/templates/server_page.html:163
+#: mcprack/templates/server_page.html:164
+#: mcprack/templates/server_page.html:201
 msgid "Tools"
 msgstr "Nástroje"
 
-#: mcprack/templates/server_page.html:139
+#: mcprack/templates/server_page.html:164
 msgid "Prompts"
 msgstr "Prompty"
 
-#: mcprack/templates/server_page.html:139
+#: mcprack/templates/server_page.html:164
 msgid "Resources"
 msgstr "Zdroje"
 
-#: mcprack/templates/server_page.html:150
+#: mcprack/templates/server_page.html:175
 msgid "Administration"
 msgstr "Správa"
 
-#: mcprack/templates/server_page.html:152
+#: mcprack/templates/server_page.html:177
 msgid "Command"
 msgstr "Příkaz"
 
-#: mcprack/templates/server_page.html:154
+#: mcprack/templates/server_page.html:179
 msgid "Subscribed users"
 msgstr "Odebírající uživatelé"
 
-#: mcprack/templates/server_page.html:163
+#: mcprack/templates/server_page.html:188
 msgid "No users have subscribed to this server."
 msgstr "Tento server zatím nikdo neodebírá."
 
-#: mcprack/templates/server_page.html:166
+#: mcprack/templates/server_page.html:191
 msgid "Metadata sources"
 msgstr "Zdroje metadat"
 
-#: mcprack/templates/server_page.html:168
+#: mcprack/templates/server_page.html:193
 msgid "only lhm.plugin.json found — add server.json"
 msgstr "nalezen jen lhm.plugin.json — přidejte server.json"
 
-#: mcprack/templates/server_page.html:170
+#: mcprack/templates/server_page.html:195
 msgid "Missing information"
 msgstr "Chybějící informace"
 
-#: mcprack/templates/server_page.html:174
-msgid "User configuration"
-msgstr "Konfigurace uživatele"
-
-#: mcprack/templates/server_page.html:175
+#: mcprack/templates/server_page.html:200
 msgid "Global server configuration"
 msgstr "Globální konfigurace serveru"
 
 #: mcprack/templates/servers.html:7
-msgid ""
-"Choose which permitted servers are available through your aggregate "
-"endpoint. Ask an administrator for access to other servers."
-msgstr ""
-"Vyberte, které povolené servery budou dostupné přes váš agregační endpoint. "
-"O přístup k ostatním serverům požádejte správce."
+msgid "Choose which permitted servers are available through your aggregate endpoint. Ask an administrator for access to other servers."
+msgstr "Vyberte, které povolené servery budou dostupné přes váš agregační endpoint. O přístup k ostatním serverům požádejte správce."
+
+#: mcprack/templates/servers.html:16
+msgid "Mine"
+msgstr "Moje"
+
+#: mcprack/templates/servers.html:16
+msgid "Shared with me"
+msgstr "Sdílené se mnou"
 
 #: mcprack/templates/servers.html:18
+#, python-format
+msgid "%(count)s servers"
+msgstr "%(count)s serverů"
+
+#: mcprack/templates/servers.html:19
+#, python-format
+msgid "%(count)s more that you cannot use"
+msgstr "dalších %(count)s, které nemůžete použít"
+
+#: mcprack/templates/servers.html:20
+#, python-format
+msgid "%(count)s selected"
+msgstr "vybráno: %(count)s"
+
+#: mcprack/templates/servers.html:21
+#, python-format
+msgid "Delete the group “%(name)s”?"
+msgstr "Smazat skupinu „%(name)s“?"
+
+#: mcprack/templates/servers.html:22
+msgid "Give the group a name."
+msgstr "Zadejte název skupiny."
+
+#: mcprack/templates/servers.html:23
+msgid "Tick at least one server for the group."
+msgstr "Zaškrtněte pro skupinu alespoň jeden server."
+
+#: mcprack/templates/servers.html:24
+msgid "Group saved."
+msgstr "Skupina uložena."
+
+#: mcprack/templates/servers.html:24
+msgid "Group deleted."
+msgstr "Skupina smazána."
+
+#: mcprack/templates/servers.html:25
+msgid "The group could not be saved:"
+msgstr "Skupinu se nepodařilo uložit:"
+
+#: mcprack/templates/servers.html:26
+msgid "Selected users (unchanged)"
+msgstr "Vybraní uživatelé (beze změny)"
+
+#: mcprack/templates/servers.html:28
+msgid "A group is a named set of servers with its own aggregate URL. Use a small group for one kind of task, so the AI client starts with plenty of free context. Groups do not change your subscriptions below."
+msgstr "Skupina je pojmenovaná sada serverů s vlastním agregovaným URL. Malá skupina pro jeden druh práce nechá AI klienta začít s dostatkem volného kontextu. Skupiny nemění vaše odběry níže."
+
+#: mcprack/templates/servers.html:31
+msgid "Group"
+msgstr "Skupina"
+
+#: mcprack/templates/servers.html:33
+msgid "New group"
+msgstr "Nová skupina"
+
+#: mcprack/templates/servers.html:40
+msgid "Aggregate URL of the group"
+msgstr "Agregované URL skupiny"
+
+#: mcprack/templates/servers.html:43
+msgid "The URL carries your personal access token - do not share it."
+msgstr "URL obsahuje váš osobní přístupový token – nesdílejte ho."
+
+#: mcprack/templates/servers.html:45
+msgid "Edit in the table below"
+msgstr "Upravit v tabulce níže"
+
+#: mcprack/templates/servers.html:46
+msgid "Delete group"
+msgstr "Smazat skupinu"
+
+#: mcprack/templates/servers.html:59
+msgid "Server name"
+msgstr "Název serveru"
+
+#: mcprack/templates/servers.html:61
+msgid "Search by server name"
+msgstr "Hledat podle názvu serveru"
+
+#: mcprack/templates/servers.html:70 mcprack/templates/servers.html:91
+msgid "Topics"
+msgstr "Témata"
+
+#: mcprack/templates/servers.html:73
+msgid "Remove topic"
+msgstr "Odebrat téma"
+
+#: mcprack/templates/servers.html:75
+msgid "Add a topic"
+msgstr "Přidat téma"
+
+#: mcprack/templates/servers.html:79
+msgid "Servers must match all selected topics."
+msgstr "Servery musí odpovídat všem vybraným tématům."
+
+#: mcprack/templates/servers.html:81
+msgid "Clear filters"
+msgstr "Vymazat filtry"
+
+#: mcprack/templates/servers.html:82
+msgid "No matching servers."
+msgstr "Žádné odpovídající servery."
+
+#: mcprack/templates/servers.html:88
 msgid "Select"
 msgstr "Vybrat"
 
@@ -1322,68 +2135,101 @@ msgstr "Vybrat"
 #: mcprack/templates/admin/proxy_instances.html:56
 #: mcprack/templates/admin/proxy_instances.html:113
 #: mcprack/templates/admin/template_form.html:25
-#: mcprack/templates/admin/user_form.html:77 mcprack/templates/servers.html:19
+#: mcprack/templates/admin/user_form.html:107 mcprack/templates/servers.html:89
 msgid "Server"
 msgstr "Server"
 
-#: mcprack/templates/admin/servers_list.html:32 mcprack/templates/servers.html:20
+#: mcprack/templates/admin/servers_list.html:32
+#: mcprack/templates/servers.html:90
 msgid "Category"
 msgstr "Kategorie"
 
-#: mcprack/templates/admin/servers_list.html:31 mcprack/templates/servers.html:21
+#: mcprack/templates/admin/servers_list.html:31
+#: mcprack/templates/servers.html:92
 msgid "Transport"
 msgstr "Transport"
 
 #: mcprack/templates/admin/access_requests.html:11
 #: mcprack/templates/admin/proxy_instances.html:62
-#: mcprack/templates/admin/servers_list.html:35 mcprack/templates/servers.html:23
+#: mcprack/templates/admin/servers_list.html:35
+#: mcprack/templates/servers.html:94
 msgid "Actions"
 msgstr "Akce"
 
-#: mcprack/templates/servers.html:34
+#: mcprack/templates/servers.html:107
 #, python-format
 msgid "Select %(label)s"
 msgstr "Vybrat %(label)s"
 
-#: mcprack/templates/servers.html:38
+#: mcprack/templates/servers.html:111
 msgid "Server details"
 msgstr "Detail serveru"
 
-#: mcprack/templates/servers.html:58
+#: mcprack/templates/servers.html:133 mcprack/templates/servers.html:138
+msgid "Subscribed, but inactive — untick to remove."
+msgstr ""
+
+#: mcprack/templates/servers.html:135
 msgid "Access allowed"
 msgstr "Přístup povolen"
 
-#: mcprack/templates/servers.html:60
-msgid "Access not allowed"
-msgstr "Přístup nepovolen"
-
-#: mcprack/templates/servers.html:66
+#: mcprack/templates/servers.html:144
 msgid "Custom credentials"
 msgstr "Vlastní přihlašovací údaje"
 
-#: mcprack/templates/servers.html:66
+#: mcprack/templates/servers.html:144
 msgid "Set my credentials"
 msgstr "Nastavit vlastní přihlašovací údaje"
 
-#: mcprack/templates/servers.html:69
+#: mcprack/templates/servers.html:147
 msgid "Details"
 msgstr "Podrobnosti"
 
-#: mcprack/templates/servers.html:77
+#: mcprack/templates/servers.html:155
 msgid "Save subscriptions"
 msgstr "Uložit odběry"
 
-#: mcprack/templates/servers.html:80
+#: mcprack/templates/servers.html:156
+msgid "Finish or cancel the group editor first."
+msgstr "Nejprve dokončete nebo zrušte editor skupiny."
+
+#: mcprack/templates/servers.html:159
 msgid "No MCP servers are registered yet."
 msgstr "Zatím nejsou zaregistrované žádné MCP servery."
 
+#: mcprack/templates/servers.html:163
+msgid "Group editor"
+msgstr "Editor skupiny"
+
+#: mcprack/templates/servers.html:164
+msgid "Editing a group:"
+msgstr "Úprava skupiny:"
+
+#: mcprack/templates/servers.html:165
+msgid "the checkboxes below now belong to the group, not to your subscriptions."
+msgstr "zaškrtávátka níže nyní patří skupině, ne vašim odběrům."
+
+#: mcprack/templates/servers.html:170
+msgid "Visible to"
+msgstr "Viditelná pro"
+
+#: mcprack/templates/servers.html:176
+msgid "Save group"
+msgstr "Uložit skupinu"
+
+#: mcprack/templates/servers.html:177
+msgid "Save as new group"
+msgstr "Uložit jako novou skupinu"
+
+#: mcprack/templates/admin/template_form.html:43
+#: mcprack/templates/admin/user_form.html:172
+#: mcprack/templates/servers.html:178
+msgid "Cancel"
+msgstr "Zrušit"
+
 #: mcprack/templates/view_config.html:7
-msgid ""
-"Copy the configuration below into your client's config file, or download it "
-"directly."
-msgstr ""
-"Zkopírujte níže uvedenou konfiguraci do konfiguračního souboru svého "
-"klienta, nebo si ji přímo stáhněte."
+msgid "Copy the configuration below into your client's config file, or download it directly."
+msgstr "Zkopírujte níže uvedenou konfiguraci do konfiguračního souboru svého klienta, nebo si ji přímo stáhněte."
 
 #: mcprack/templates/view_config.html:10
 msgid "One URL per selected server."
@@ -1401,37 +2247,89 @@ msgstr "Jedna agregační URL pro všechny vybrané servery."
 msgid "Show one URL per server instead"
 msgstr "Místo toho zobrazit jednu URL pro každý server"
 
-#: mcprack/templates/admin/user_config_view.html:13
+#: mcprack/templates/view_config.html:20
+msgid "Server group switched on in Cline"
+msgstr "Skupina serverů zapnutá v Cline"
+
 #: mcprack/templates/view_config.html:22
+msgid "All my servers (mcprack)"
+msgstr "Všechny moje servery (mcprack)"
+
+#: mcprack/templates/view_config.html:26
+msgid "Every group is its own mcprack-* entry; only the chosen one is on. To change the group in Cline, switch the entries in its MCP servers and run /compact (or start a new task), so the new tools load into an empty context."
+msgstr "Každá skupina je samostatná položka mcprack-*; zapnutá je jen vybraná. Skupinu v Cline změníte přepnutím položek v jeho MCP serverech a příkazem /compact (nebo novým úkolem), aby se nové nástroje načetly do prázdného kontextu."
+
+#: mcprack/templates/admin/user_config_view.html:13
+#: mcprack/templates/view_config.html:33
 msgid "Copy failed — select the text manually."
 msgstr "Kopírování selhalo — vyberte text ručně."
 
-#: mcprack/templates/view_config.html:27
+#: mcprack/templates/view_config.html:38
+msgid "Or set up Cline with its own commands"
+msgstr "Nebo nastavte Cline jeho vlastními příkazy"
+
+#: mcprack/templates/view_config.html:40
+msgid "The mcp add commands carry your personal access URL - do not share them. The last command makes the recommended LLM Cline's default provider."
+msgstr "Příkazy mcp add obsahují vaši osobní přístupovou URL – nesdílejte je. Poslední příkaz nastaví doporučené LLM jako výchozího poskytovatele Cline."
+
+#: mcprack/templates/view_config.html:43
+msgid "The LLM gateway needs your personal key:"
+msgstr "LLM brána vyžaduje váš osobní klíč:"
+
+#: mcprack/templates/view_config.html:43
+#, fuzzy
+msgid "create it here"
+msgstr "Vytvořit místního uživatele"
+
+#: mcprack/templates/view_config.html:43
+msgid "then export it as MCPRACK_LLM_KEY."
+msgstr "a poté ho exportujte jako MCPRACK_LLM_KEY."
+
+#: mcprack/templates/view_config.html:49
+msgid "Prices and context budget for Cline"
+msgstr "Ceny a kontextový rozpočet pro Cline"
+
+#: mcprack/templates/view_config.html:50
+msgid "Save as ~/.cline/data/settings/models.json (merge with an existing file). Cline then shows the real cost of a task instead of $0.00 and compacts in time."
+msgstr "Uložte jako ~/.cline/data/settings/models.json (u existujícího souboru sloučte). Cline pak ukáže skutečnou cenu úkolu místo $0.00 a včas zkomprimuje kontext."
+
+#: mcprack/templates/view_config.html:56
+#, fuzzy
+msgid "Or add the servers with the Hermes CLI"
+msgstr "Nebo přidejte servery přes Claude Code CLI"
+
+#: mcprack/templates/view_config.html:58
+msgid "Save the JSON above as the mcp_servers block of ~/.hermes/config.yaml (JSON is valid YAML), or use these commands. With a token, put it in ~/.hermes/.env as MCPRACK_TOKEN (an API token with the scope proxy:access); with OAuth run hermes mcp login."
+msgstr ""
+
+#: mcprack/templates/view_config.html:64
+msgid "LLM gateway for Hermes"
+msgstr ""
+
+#: mcprack/templates/view_config.html:65
+msgid "Merge into ~/.hermes/config.yaml. Create your key on the LLM gateway page (account menu) and put it in ~/.hermes/.env as MCPRACK_LLM_KEY. Hermes then lists only the models you may use, and usage and cost are recorded by mcprack."
+msgstr ""
+
+#: mcprack/templates/view_config.html:71
 msgid "Or add the servers with the Claude Code CLI"
 msgstr "Nebo přidejte servery přes Claude Code CLI"
 
-#: mcprack/templates/view_config.html:29
-msgid ""
-"Create an API token with the scope proxy:access and export it as "
-"MCPRACK_TOKEN first. The commands use user scope (all your projects); the "
-"token stays in your environment, never in a file."
-msgstr ""
-"Nejprve vytvořte API token s oprávněním proxy:access a exportujte jej jako "
-"MCPRACK_TOKEN. Příkazy používají rozsah uživatele (všechny vaše projekty); "
-"token zůstává ve vašem prostředí, nikdy v souboru."
+#: mcprack/templates/view_config.html:73
+msgid "Create an API token with the scope proxy:access and export it as MCPRACK_TOKEN first. The commands use user scope (all your projects); the token stays in your environment, never in a file."
+msgstr "Nejprve vytvořte API token s oprávněním proxy:access a exportujte jej jako MCPRACK_TOKEN. Příkazy používají rozsah uživatele (všechny vaše projekty); token zůstává ve vašem prostředí, nikdy v souboru."
 
 #: mcprack/templates/admin/user_config_view.html:18
-#: mcprack/templates/view_config.html:37
+#: mcprack/templates/view_config.html:81
 msgid "Copy to clipboard"
 msgstr "Kopírovat do schránky"
 
 #: mcprack/templates/admin/user_config_view.html:21
-#: mcprack/templates/view_config.html:40
+#: mcprack/templates/view_config.html:84
 msgid "Download File"
 msgstr "Stáhnout soubor"
 
 #: mcprack/templates/admin/user_config_view.html:29
-#: mcprack/templates/view_config.html:48
+#: mcprack/templates/view_config.html:92
 msgid "Copied to clipboard!"
 msgstr "Zkopírováno do schránky!"
 
@@ -1477,21 +2375,13 @@ msgid "There are no pending server access requests."
 msgstr "Nejsou žádné nevyřízené žádosti o přístup k serverům."
 
 #: mcprack/templates/admin/audit_log.html:8
-msgid ""
-"Append-only security audit trail — who did what, against which server, and "
-"whether it succeeded. Entries cannot be edited or deleted here."
-msgstr ""
-"Bezpečnostní auditní záznam pouze pro přidávání — kdo co udělal, u kterého "
-"serveru a zda to bylo úspěšné. Záznamy zde nelze upravovat ani mazat."
+msgid "Append-only security audit trail — who did what, against which server, and whether it succeeded. Entries cannot be edited or deleted here."
+msgstr "Bezpečnostní auditní záznam pouze pro přidávání — kdo co udělal, u kterého serveru a zda to bylo úspěšné. Záznamy zde nelze upravovat ani mazat."
 
 #: mcprack/templates/admin/audit_log.html:9
 #, python-format
-msgid ""
-"Entries older than %(days)s days are archived and purged by the <code>flask "
-"audit-archive</code> CLI command."
-msgstr ""
-"Záznamy starší než %(days)s dní jsou archivovány a odstraněny příkazem CLI "
-"<code>flask audit-archive</code>."
+msgid "Entries older than %(days)s days are archived and purged by the <code>flask audit-archive</code> CLI command."
+msgstr "Záznamy starší než %(days)s dní jsou archivovány a odstraněny příkazem CLI <code>flask audit-archive</code>."
 
 #: mcprack/templates/admin/audit_log.html:16
 msgid "All servers"
@@ -1530,11 +2420,6 @@ msgstr "Čas (UTC)"
 #: mcprack/templates/admin/audit_log_detail.html:24
 msgid "Action"
 msgstr "Akce"
-
-#: mcprack/templates/admin/audit_log.html:59
-#: mcprack/templates/admin/audit_log_detail.html:25
-msgid "Result"
-msgstr "Výsledek"
 
 #: mcprack/templates/admin/audit_log.html:60
 #: mcprack/templates/admin/audit_log_detail.html:26
@@ -1630,12 +2515,8 @@ msgid "LDAP connection diagnostics"
 msgstr "Diagnostika připojení k LDAP"
 
 #: mcprack/templates/admin/ldap_diagnostics.html:5
-msgid ""
-"Test directory connectivity and search settings even while LDAP sign-in is "
-"disabled."
-msgstr ""
-"Otestujte připojení k adresáři a nastavení vyhledávání, i když je přihlášení"
-" přes LDAP vypnuté."
+msgid "Test directory connectivity and search settings even while LDAP sign-in is disabled."
+msgstr "Otestujte připojení k adresáři a nastavení vyhledávání, i když je přihlášení přes LDAP vypnuté."
 
 #: mcprack/templates/admin/ldap_diagnostics.html:37
 msgid "leave empty to use the configured password"
@@ -1650,20 +2531,12 @@ msgid "Connection confirmed"
 msgstr "Připojení ověřeno"
 
 #: mcprack/templates/admin/ldap_diagnostics.html:51
-msgid ""
-"The bind and directory searches succeeded. Copy this confirmed configuration"
-" fragment into /etc/mcprack/env, then restart mcprack. It enables LDAP sign-"
-"in."
-msgstr ""
-"Přihlášení k adresáři i vyhledávání proběhlo úspěšně. Zkopírujte tento "
-"ověřený úryvek konfigurace do /etc/mcprack/env a restartujte mcprack. Zapne "
-"se tím přihlášení přes LDAP."
+msgid "The bind and directory searches succeeded. Copy this confirmed configuration fragment into /etc/mcprack/env, then restart mcprack. It enables LDAP sign-in."
+msgstr "Přihlášení k adresáři i vyhledávání proběhlo úspěšně. Zkopírujte tento ověřený úryvek konfigurace do /etc/mcprack/env a restartujte mcprack. Zapne se tím přihlášení přes LDAP."
 
 #: mcprack/templates/admin/ldap_diagnostics.html:52
 msgid "The fragment contains the bind password. Treat it as a secret."
-msgstr ""
-"Úryvek obsahuje heslo pro připojení k adresáři. Zacházejte s ním jako s "
-"tajemstvím."
+msgstr "Úryvek obsahuje heslo pro připojení k adresáři. Zacházejte s ním jako s tajemstvím."
 
 #: mcprack/templates/admin/oauth_wizard.html:2
 msgid "OAuth diagnostics"
@@ -1687,48 +2560,28 @@ msgid "for how to configure this."
 msgstr "jak toto nakonfigurovat."
 
 #: mcprack/templates/admin/oauth_wizard.html:16
-msgid ""
-"Enabled — clients get tokenless <code>/proxy/mcp/&lt;id&gt;</code> URLs and "
-"authenticate with Bearer tokens."
-msgstr ""
-"Zapnuto — klienti dostávají URL bez tokenu "
-"(<code>/proxy/mcp/&lt;id&gt;</code>) a autentizují se Bearer tokeny."
+msgid "Enabled — clients get tokenless <code>/proxy/mcp/&lt;id&gt;</code> URLs and authenticate with Bearer tokens."
+msgstr "Zapnuto — klienti dostávají URL bez tokenu (<code>/proxy/mcp/&lt;id&gt;</code>) a autentizují se Bearer tokeny."
 
 #: mcprack/templates/admin/oauth_wizard.html:18
-msgid ""
-"Disabled — configs embed a signed path token. Set "
-"<code>OAUTH_ENABLED=true</code> in <code>/etc/mcprack/env</code> and restart"
-" to turn this on."
-msgstr ""
-"Vypnuto — konfigurace obsahují podepsaný token v cestě. Pro zapnutí nastavte"
-" <code>OAUTH_ENABLED=true</code> v <code>/etc/mcprack/env</code> a "
-"restartujte službu."
+msgid "Disabled — configs embed a signed path token. Set <code>OAUTH_ENABLED=true</code> in <code>/etc/mcprack/env</code> and restart to turn this on."
+msgstr "Vypnuto — konfigurace obsahují podepsaný token v cestě. Pro zapnutí nastavte <code>OAUTH_ENABLED=true</code> v <code>/etc/mcprack/env</code> a restartujte službu."
 
 #: mcprack/templates/admin/oauth_wizard.html:31
 msgid "— used as the OAuth issuer in discovery metadata."
 msgstr "— používá se jako OAuth issuer v discovery metadatech."
 
 #: mcprack/templates/admin/oauth_wizard.html:33
-msgid ""
-"Not set. Clients may discover the wrong issuer behind a reverse proxy — set "
-"this to the externally-reachable origin."
-msgstr ""
-"Není nastaveno. Klienti mohou za reverse proxy objevit špatný issuer — "
-"nastavte na veřejně dostupný origin."
+msgid "Not set. Clients may discover the wrong issuer behind a reverse proxy — set this to the externally-reachable origin."
+msgstr "Není nastaveno. Klienti mohou za reverse proxy objevit špatný issuer — nastavte na veřejně dostupný origin."
 
 #: mcprack/templates/admin/oauth_wizard.html:35
 msgid "Not set (only required when OAuth is on, or for CLI config generation)."
-msgstr ""
-"Není nastaveno (potřeba jen při zapnutém OAuth nebo pro CLI generování "
-"configu)."
+msgstr "Není nastaveno (potřeba jen při zapnutém OAuth nebo pro CLI generování configu)."
 
 #: mcprack/templates/admin/oauth_wizard.html:47
-msgid ""
-"On — authlib will accept plain HTTP authorize/token. Lab only; never on the "
-"public internet."
-msgstr ""
-"Zapnuto — authlib přijme authorize/token přes prosté HTTP. Jen pro lab; "
-"nikdy na veřejném internetu."
+msgid "On — authlib will accept plain HTTP authorize/token. Lab only; never on the public internet."
+msgstr "Zapnuto — authlib přijme authorize/token přes prosté HTTP. Jen pro lab; nikdy na veřejném internetu."
 
 #: mcprack/templates/admin/oauth_wizard.html:49
 msgid "Off (default) — authorize/token require HTTPS."
@@ -1768,12 +2621,8 @@ msgid "Last initialization error: %(error)s"
 msgstr "Poslední chyba inicializace: %(error)s"
 
 #: mcprack/templates/admin/otel_wizard.html:21
-msgid ""
-"Disabled (no-op) — set <code>OTEL_ENABLED=true</code> in "
-"<code>/etc/mcprack/env</code> and restart the service to turn this on."
-msgstr ""
-"Zakázáno (bez efektu) — nastavte <code>OTEL_ENABLED=true</code> v "
-"<code>/etc/mcprack/env</code> a restartujte službu pro zapnutí."
+msgid "Disabled (no-op) — set <code>OTEL_ENABLED=true</code> in <code>/etc/mcprack/env</code> and restart the service to turn this on."
+msgstr "Zakázáno (bez efektu) — nastavte <code>OTEL_ENABLED=true</code> v <code>/etc/mcprack/env</code> a restartujte službu pro zapnutí."
 
 #: mcprack/templates/admin/otel_wizard.html:32
 msgid "Not set."
@@ -1794,14 +2643,8 @@ msgid "— fell back from requested <code>%(protocol)s</code>."
 msgstr "— záložní řešení místo požadovaného <code>%(protocol)s</code>."
 
 #: mcprack/templates/admin/otel_wizard.html:47
-msgid ""
-"The Python OTLP exporter has no <code>http/json</code> transport (unlike the"
-" JS SDK) — only <code>grpc</code> and <code>http/protobuf</code> are "
-"supported."
-msgstr ""
-"Python OTLP exportér nemá transport <code>http/json</code> (na rozdíl od JS "
-"SDK) — podporovány jsou pouze <code>grpc</code> a "
-"<code>http/protobuf</code>."
+msgid "The Python OTLP exporter has no <code>http/json</code> transport (unlike the JS SDK) — only <code>grpc</code> and <code>http/protobuf</code> are supported."
+msgstr "Python OTLP exportér nemá transport <code>http/json</code> (na rozdíl od JS SDK) — podporovány jsou pouze <code>grpc</code> a <code>http/protobuf</code>."
 
 #: mcprack/templates/admin/otel_wizard.html:51
 msgid "Not initialized."
@@ -1817,35 +2660,16 @@ msgstr "Test připojení"
 
 #: mcprack/templates/admin/otel_wizard.html:68
 #, python-format
-msgid ""
-"Sends one test span and one test metric point and force-flushes them — this "
-"proves the exporter can talk to <code>%(endpoint)s</code> without raising, "
-"but a \"success\" here does not guarantee the Collector actually stored the "
-"data (that background export path does not surface errors synchronously)."
-msgstr ""
-"Odešle jeden testovací span a jeden testovací metrický bod a vynuceně je "
-"odešle — to prokazuje, že exportér umí komunikovat s "
-"<code>%(endpoint)s</code> bez chyby, ale „úspěch“ zde nezaručuje, že "
-"Collector data skutečně uložil (tato cesta exportu na pozadí chyby "
-"synchronně nezobrazuje)."
+msgid "Sends one test span and one test metric point and force-flushes them — this proves the exporter can talk to <code>%(endpoint)s</code> without raising, but a \"success\" here does not guarantee the Collector actually stored the data (that background export path does not surface errors synchronously)."
+msgstr "Odešle jeden testovací span a jeden testovací metrický bod a vynuceně je odešle — to prokazuje, že exportér umí komunikovat s <code>%(endpoint)s</code> bez chyby, ale „úspěch“ zde nezaručuje, že Collector data skutečně uložil (tato cesta exportu na pozadí chyby synchronně nezobrazuje)."
 
 #: mcprack/templates/admin/otel_wizard.html:68
 msgid "(no endpoint configured)"
 msgstr "(není nakonfigurován žádný endpoint)"
 
 #: mcprack/templates/admin/otel_wizard.html:69
-msgid ""
-"If several mcprack instances share this Collector, the test signal is tagged"
-" <code>server_name=\"otel-diagnostics@&lt;this-"
-"host&apos;s-hostname&gt;\"</code> so you can tell them apart in Grafana/your"
-" trace UI even if the Collector's own resource-attribute handling "
-"(service.name/host.name) is misconfigured."
-msgstr ""
-"Pokud tento Collector využívá více instancí mcpracku, je testovací signál "
-"označen jako <code>server_name=\"otel-diagnostics@&lt;hostname-tohoto-"
-"stroje&gt;\"</code>, takže je v Grafaně nebo ve svém trace UI rozlišíte i "
-"tehdy, když má Collector špatně nastavené zpracování atributů prostředku "
-"(service.name/host.name)."
+msgid "If several mcprack instances share this Collector, the test signal is tagged <code>server_name=\"otel-diagnostics@&lt;this-host&apos;s-hostname&gt;\"</code> so you can tell them apart in Grafana/your trace UI even if the Collector's own resource-attribute handling (service.name/host.name) is misconfigured."
+msgstr "Pokud tento Collector využívá více instancí mcpracku, je testovací signál označen jako <code>server_name=\"otel-diagnostics@&lt;hostname-tohoto-stroje&gt;\"</code>, takže je v Grafaně nebo ve svém trace UI rozlišíte i tehdy, když má Collector špatně nastavené zpracování atributů prostředku (service.name/host.name)."
 
 #: mcprack/templates/admin/otel_wizard.html:73
 msgid "Send test span + metric"
@@ -1869,12 +2693,8 @@ msgid "Server subscriptions"
 msgstr "Odběry serverů"
 
 #: mcprack/templates/admin/proxy_instances.html:7
-msgid ""
-"Which users have selected which MCP servers, and whether a live per-user "
-"proxy instance is currently running for that pair."
-msgstr ""
-"Kteří uživatelé si vybrali které MCP servery a zda pro danou dvojici "
-"aktuálně běží živá instance proxy."
+msgid "Which users have selected which MCP servers, and whether a live per-user proxy instance is currently running for that pair."
+msgstr "Kteří uživatelé si vybrali které MCP servery a zda pro danou dvojici aktuálně běží živá instance proxy."
 
 #: mcprack/templates/admin/proxy_instances.html:15
 msgid "Selected"
@@ -1906,12 +2726,8 @@ msgid "Running per-user proxy instances"
 msgstr "Běžící instance proxy pro jednotlivé uživatele"
 
 #: mcprack/templates/admin/proxy_instances.html:49
-msgid ""
-"Only stdio servers without a fixed network URL are started here, on demand, "
-"one isolated instance per (user, server) pair."
-msgstr ""
-"Zde se na vyžádání spouštějí pouze stdio servery bez pevné síťové URL, jedna"
-" izolovaná instance pro každou dvojici (uživatel, server)."
+msgid "Only stdio servers without a fixed network URL are started here, on demand, one isolated instance per (user, server) pair."
+msgstr "Zde se na vyžádání spouštějí pouze stdio servery bez pevné síťové URL, jedna izolovaná instance pro každou dvojici (uživatel, server)."
 
 #: mcprack/templates/admin/proxy_instances.html:57
 msgid "PID"
@@ -2005,12 +2821,8 @@ msgid "MCP Server Registry"
 msgstr "Registr MCP serverů"
 
 #: mcprack/templates/admin/servers_list.html:7
-msgid ""
-"Manage MCP servers available in your catalog. Register new servers, check "
-"their health status, and manage credentials."
-msgstr ""
-"Spravujte MCP servery dostupné ve vašem katalogu. Registrujte nové servery, "
-"kontrolujte jejich stav a spravujte přihlašovací údaje."
+msgid "Manage MCP servers available in your catalog. Register new servers, check their health status, and manage credentials."
+msgstr "Spravujte MCP servery dostupné ve vašem katalogu. Registrujte nové servery, kontrolujte jejich stav a spravujte přihlašovací údaje."
 
 #: mcprack/templates/admin/servers_list.html:11
 msgid "Register New Server"
@@ -2025,16 +2837,8 @@ msgid "Autodetect:"
 msgstr "Automatické rozpoznání:"
 
 #: mcprack/templates/admin/servers_list.html:22
-msgid ""
-"Scans this machine for Claude Desktop config, running mcp-rack-* proxies, "
-"and known MCP binaries on PATH. Registers any servers not already in the "
-"catalog. Only command and args are imported—you'll need to set default "
-"credentials."
-msgstr ""
-"Prohledá tento počítač na konfiguraci Claude Desktop, běžící proxy mcp-"
-"rack-* a známé binární soubory MCP v PATH. Zaregistruje všechny servery, "
-"které ještě nejsou v katalogu. Importují se pouze příkaz a argumenty — "
-"výchozí přihlašovací údaje bude třeba nastavit ručně."
+msgid "Scans this machine for Claude Desktop config, running mcp-rack-* proxies, and known MCP binaries on PATH. Registers any servers not already in the catalog. Only command and args are imported—you'll need to set default credentials."
+msgstr "Prohledá tento počítač na konfiguraci Claude Desktop, běžící proxy mcp-rack-* a známé binární soubory MCP v PATH. Zaregistruje všechny servery, které ještě nejsou v katalogu. Importují se pouze příkaz a argumenty — výchozí přihlašovací údaje bude třeba nastavit ručně."
 
 #: mcprack/templates/admin/servers_list.html:30
 #: mcprack/templates/admin/template_form.html:14
@@ -2050,7 +2854,7 @@ msgid "Users"
 msgstr "Uživatelé"
 
 #: mcprack/templates/admin/servers_list.html:44
-#: mcprack/templates/admin/user_form.html:89
+#: mcprack/templates/admin/user_form.html:119
 msgid "About this server"
 msgstr "O tomto serveru"
 
@@ -2086,12 +2890,8 @@ msgid "missing: %(keys)s"
 msgstr "chybí: %(keys)s"
 
 #: mcprack/templates/admin/servers_list.html:73
-msgid ""
-"No admin default value set — a user can only use this server if "
-"allow_user_override lets them supply their own."
-msgstr ""
-"Administrátor nenastavil výchozí hodnotu — uživatel může tento server použít"
-" jen tehdy, když mu allow_user_override dovolí zadat vlastní."
+msgid "No admin default value set — a user can only use this server if allow_user_override lets them supply their own."
+msgstr "Administrátor nenastavil výchozí hodnotu — uživatel může tento server použít jen tehdy, když mu allow_user_override dovolí zadat vlastní."
 
 #: mcprack/templates/admin/servers_list.html:74
 #, python-format
@@ -2102,21 +2902,9 @@ msgstr "Počet chybějících povinných hodnot: %(n)d"
 msgid "ok"
 msgstr "ok"
 
-#: mcprack/templates/admin/servers_list.html:82
-#: mcprack/templates/admin/templates_list.html:29
-#: mcprack/templates/admin/users_list.html:18
-msgid "Edit"
-msgstr "Upravit"
-
 #: mcprack/templates/admin/servers_list.html:86
-msgid ""
-"Actually start the command briefly to catch runtime-broken registrations "
-"(e.g. a missing dependency) that 'file exists and is executable' alone "
-"can't."
-msgstr ""
-"Skutečně krátce spustí příkaz, aby odhalil za běhu nefunkční registrace "
-"(např. chybějící závislost), které samotná kontrola „soubor existuje a je "
-"spustitelný“ neodhalí."
+msgid "Actually start the command briefly to catch runtime-broken registrations (e.g. a missing dependency) that 'file exists and is executable' alone can't."
+msgstr "Skutečně krátce spustí příkaz, aby odhalil za běhu nefunkční registrace (např. chybějící závislost), které samotná kontrola „soubor existuje a je spustitelný“ neodhalí."
 
 #: mcprack/templates/admin/servers_list.html:87
 msgid "Test"
@@ -2127,18 +2915,9 @@ msgstr "Test"
 msgid "Delete \"%(name)s\"?"
 msgstr "Smazat „%(name)s“?"
 
-#: mcprack/templates/admin/servers_list.html:97
-#: mcprack/templates/admin/templates_list.html:33
-msgid "Delete"
-msgstr "Smazat"
-
 #: mcprack/templates/admin/servers_list.html:104
-msgid ""
-"No servers registered yet. Use the buttons above to register new servers or "
-"autodetect existing ones."
-msgstr ""
-"Zatím nejsou zaregistrovány žádné servery. Použijte tlačítka výše k "
-"registraci nových serverů nebo k automatickému rozpoznání existujících."
+msgid "No servers registered yet. Use the buttons above to register new servers or autodetect existing ones."
+msgstr "Zatím nejsou zaregistrovány žádné servery. Použijte tlačítka výše k registraci nových serverů nebo k automatickému rozpoznání existujících."
 
 #: mcprack/templates/admin/template_form.html:2
 #: mcprack/templates/admin/template_form.html:4
@@ -2161,14 +2940,8 @@ msgid "Servers"
 msgstr "Servery"
 
 #: mcprack/templates/admin/template_form.html:21
-msgid ""
-"Tick \"Allowed\" for every server users of this template may use, and \"Pre-"
-"selected\" for the subset that should already be included in their generated"
-" config."
-msgstr ""
-"Zaškrtněte „Povoleno“ u každého serveru, který uživatelé této šablony smí "
-"používat, a „Předvybráno“ u těch, které mají být hned součástí jejich "
-"vygenerované konfigurace."
+msgid "Tick \"Allowed\" for every server users of this template may use, and \"Pre-selected\" for the subset that should already be included in their generated config."
+msgstr "Zaškrtněte „Povoleno“ u každého serveru, který uživatelé této šablony smí používat, a „Předvybráno“ u těch, které mají být hned součástí jejich vygenerované konfigurace."
 
 #: mcprack/templates/admin/template_form.html:25
 msgid "Allowed"
@@ -2179,20 +2952,9 @@ msgid "Pre-selected"
 msgstr "Předvybráno"
 
 #: mcprack/templates/admin/template_form.html:39
-#: mcprack/templates/admin/user_form.html:125
+#: mcprack/templates/admin/user_form.html:155
 msgid "No enabled servers available."
 msgstr "Nejsou dostupné žádné povolené servery."
-
-#: mcprack/templates/admin/template_form.html:42
-#: mcprack/templates/admin/user_form.html:141
-#: mcprack/templates/admin/user_override_form.html:27
-msgid "Save"
-msgstr "Uložit"
-
-#: mcprack/templates/admin/template_form.html:43
-#: mcprack/templates/admin/user_form.html:142
-msgid "Cancel"
-msgstr "Zrušit"
 
 #: mcprack/templates/admin/templates_list.html:2
 #: mcprack/templates/admin/templates_list.html:6
@@ -2200,15 +2962,8 @@ msgid "Configuration templates"
 msgstr "Konfigurační šablony"
 
 #: mcprack/templates/admin/templates_list.html:7
-msgid ""
-"A template is a reusable preset of allowed/denied servers and which of them "
-"are pre-selected. Apply it to a user from their edit page to configure them "
-"in one step, then fine-tune individually if needed."
-msgstr ""
-"Šablona je znovupoužitelná předvolba povolených a zakázaných serverů a toho,"
-" které z nich jsou předvybrané. Použijte ji na uživatele z jeho stránky pro "
-"úpravu — nastavíte ho tím v jednom kroku a potom můžete doladit "
-"jednotlivosti."
+msgid "A template is a reusable preset of allowed/denied servers and which of them are pre-selected. Apply it to a user from their edit page to configure them in one step, then fine-tune individually if needed."
+msgstr "Šablona je znovupoužitelná předvolba povolených a zakázaných serverů a toho, které z nich jsou předvybrané. Použijte ji na uživatele z jeho stránky pro úpravu — nastavíte ho tím v jednom kroku a potom můžete doladit jednotlivosti."
 
 #: mcprack/templates/admin/templates_list.html:27
 msgid "allowed"
@@ -2234,12 +2989,8 @@ msgstr "pro %(name)s"
 
 #: mcprack/templates/admin/user_config_view.html:7
 #, python-format
-msgid ""
-"Config for <strong>%(name)s</strong> (%(username)s). Copy the configuration "
-"below or download it directly, then send it to the user."
-msgstr ""
-"Konfigurace pro <strong>%(name)s</strong> (%(username)s). Zkopírujte níže "
-"uvedenou konfiguraci nebo si ji přímo stáhněte a poté ji odešlete uživateli."
+msgid "Config for <strong>%(name)s</strong> (%(username)s). Copy the configuration below or download it directly, then send it to the user."
+msgstr "Konfigurace pro <strong>%(name)s</strong> (%(username)s). Zkopírujte níže uvedenou konfiguraci nebo si ji přímo stáhněte a poté ji odešlete uživateli."
 
 #: mcprack/templates/admin/user_config_view.html:24
 #: mcprack/templates/admin/user_override_form.html:37
@@ -2282,114 +3033,108 @@ msgstr "E-mail"
 msgid "New password (leave blank to keep current)"
 msgstr "Nové heslo (nechte prázdné pro zachování současného)"
 
+#: mcprack/templates/admin/user_form.html:66
+msgid "May use the chat"
+msgstr "Smí používat chat"
+
 #: mcprack/templates/admin/user_form.html:70
+msgid "Chat artifact quota (MB)"
+msgstr ""
+
+#: mcprack/templates/admin/user_form.html:74
+#, fuzzy
+msgid "Use deployment default"
+msgstr "Výchozí modelu"
+
+#: mcprack/templates/admin/user_form.html:75
+msgid "Maximum total private file storage across all of this user’s chats. Leave empty to inherit the deployment default; 0 disables artifact uploads and outputs."
+msgstr ""
+
+#: mcprack/templates/admin/user_form.html:100
 msgid "Server access &amp; config selection"
 msgstr "Přístup k serverům a výběr do konfigurace"
 
-#: mcprack/templates/admin/user_form.html:71
-msgid ""
-"Allow or deny each server for this user, and tick which allowed servers "
-"should actually be included in their generated config — the admin decides "
-"this on their behalf, no login required."
-msgstr ""
-"Povolte nebo zakažte tomuto uživateli jednotlivé servery a zaškrtněte, které"
-" z povolených mají být součástí jeho vygenerované konfigurace — rozhoduje o "
-"tom administrátor za něj, uživatel se nemusí přihlašovat."
+#: mcprack/templates/admin/user_form.html:101
+msgid "Allow or deny each server for this user, and tick which allowed servers should actually be included in their generated config — the admin decides this on their behalf, no login required."
+msgstr "Povolte nebo zakažte tomuto uživateli jednotlivé servery a zaškrtněte, které z povolených mají být součástí jeho vygenerované konfigurace — rozhoduje o tom administrátor za něj, uživatel se nemusí přihlašovat."
 
-#: mcprack/templates/admin/user_form.html:79
+#: mcprack/templates/admin/user_form.html:109
 msgid "Included in config"
 msgstr "Součást konfigurace"
 
-#: mcprack/templates/admin/user_form.html:80
+#: mcprack/templates/admin/user_form.html:110
 msgid "Individual credentials"
 msgstr "Individuální přihlašovací údaje"
 
-#: mcprack/templates/admin/user_form.html:108
+#: mcprack/templates/admin/user_form.html:138
 msgid "Included"
 msgstr "Zařazeno"
 
-#: mcprack/templates/admin/user_form.html:113
+#: mcprack/templates/admin/user_form.html:143
 msgid "Edit values"
 msgstr "Upravit hodnoty"
 
-#: mcprack/templates/admin/user_form.html:113
+#: mcprack/templates/admin/user_form.html:143
 msgid "set"
 msgstr "nastaveno"
 
-#: mcprack/templates/admin/user_form.html:116
+#: mcprack/templates/admin/user_form.html:146
 msgid "self-service override disabled — admin only"
 msgstr "vlastní nastavení uživatelem zakázáno — jen administrátor"
 
-#: mcprack/templates/admin/user_form.html:130
+#: mcprack/templates/admin/user_form.html:160
 msgid "Client configs"
 msgstr "Konfigurace klientů"
 
-#: mcprack/templates/admin/user_form.html:131
-msgid ""
-"View or download this user's MCP client config directly — useful for users "
-"who never log in themselves."
-msgstr ""
-"Zobrazte nebo stáhněte konfiguraci MCP klienta tohoto uživatele přímo — "
-"užitečné pro uživatele, kteří se sami nikdy nepřihlašují."
+#: mcprack/templates/admin/user_form.html:161
+msgid "View or download this user's MCP client config directly — useful for users who never log in themselves."
+msgstr "Zobrazte nebo stáhněte konfiguraci MCP klienta tohoto uživatele přímo — užitečné pro uživatele, kteří se sami nikdy nepřihlašují."
 
-#: mcprack/templates/admin/user_form.html:149
+#: mcprack/templates/admin/user_form.html:179
 msgid "Apply a configuration template"
 msgstr "Použít konfigurační šablonu"
 
-#: mcprack/templates/admin/user_form.html:150
-msgid ""
-"Replaces this user's access and selection with the template's. Individual "
-"credentials already set for this user are kept."
-msgstr ""
-"Nahradí přístup a výběr tohoto uživatele hodnotami ze šablony. Individuální "
-"přihlašovací údaje, které už má nastavené, zůstanou zachovány."
+#: mcprack/templates/admin/user_form.html:180
+msgid "Replaces this user's access and selection with the template's. Individual credentials already set for this user are kept."
+msgstr "Nahradí přístup a výběr tohoto uživatele hodnotami ze šablony. Individuální přihlašovací údaje, které už má nastavené, zůstanou zachovány."
 
-#: mcprack/templates/admin/user_form.html:154
+#: mcprack/templates/admin/user_form.html:184
 msgid "Choose a template…"
 msgstr "Vyberte šablonu…"
 
-#: mcprack/templates/admin/user_form.html:159
+#: mcprack/templates/admin/user_form.html:189
 msgid "Apply template"
 msgstr "Použít šablonu"
 
-#: mcprack/templates/admin/user_form.html:160
+#: mcprack/templates/admin/user_form.html:190
 msgid "Manage templates"
 msgstr "Správa šablon"
 
-#: mcprack/templates/admin/user_form.html:167
+#: mcprack/templates/admin/user_form.html:197
 msgid "Security"
 msgstr "Zabezpečení"
 
-#: mcprack/templates/admin/user_form.html:169
+#: mcprack/templates/admin/user_form.html:199
 msgid "Two-factor authentication is on for this user."
 msgstr "Dvoufázové ověření je pro tohoto uživatele zapnuté."
 
-#: mcprack/templates/admin/user_form.html:169
+#: mcprack/templates/admin/user_form.html:199
 msgid "Two-factor authentication is off for this user."
 msgstr "Dvoufázové ověření je pro tohoto uživatele vypnuté."
 
-#: mcprack/templates/admin/user_form.html:172
-msgid ""
-"Revoke all tokens of this user? They will have to download a new "
-"configuration."
-msgstr ""
-"Zrušit všechny tokeny tohoto uživatele? Bude si muset stáhnout novou "
-"konfiguraci."
+#: mcprack/templates/admin/user_form.html:202
+msgid "Revoke all tokens of this user? They will have to download a new configuration."
+msgstr "Zrušit všechny tokeny tohoto uživatele? Bude si muset stáhnout novou konfiguraci."
 
-#: mcprack/templates/admin/user_form.html:174
+#: mcprack/templates/admin/user_form.html:204
 msgid "Revoke all tokens"
 msgstr "Zrušit všechny tokeny"
 
-#: mcprack/templates/admin/user_form.html:177
-msgid ""
-"Turn off two-factor authentication for this user? Use this when they have "
-"lost their device and recovery codes. They sign in with the password only "
-"until they set it up again."
-msgstr ""
-"Vypnout dvoufázové ověření tomuto uživateli? Použijte, když ztratil zařízení"
-" i záložní kódy. Do nového nastavení se bude přihlašovat pouze heslem."
+#: mcprack/templates/admin/user_form.html:207
+msgid "Turn off two-factor authentication for this user? Use this when they have lost their device and recovery codes. They sign in with the password only until they set it up again."
+msgstr "Vypnout dvoufázové ověření tomuto uživateli? Použijte, když ztratil zařízení i záložní kódy. Do nového nastavení se bude přihlašovat pouze heslem."
 
-#: mcprack/templates/admin/user_form.html:179
+#: mcprack/templates/admin/user_form.html:209
 msgid "Reset two-factor authentication"
 msgstr "Obnovit dvoufázové ověření"
 
@@ -2404,24 +3149,12 @@ msgid "Individual configuration for %(username)s — %(label)s"
 msgstr "Individuální konfigurace uživatele %(username)s — %(label)s"
 
 #: mcprack/templates/admin/user_override_form.html:9
-msgid ""
-"Set this user's personal configuration and credentials for this server. "
-"Empty keys automatically inherit the administrator defaults. The user never "
-"needs to log in or set these themselves."
-msgstr ""
-"Nastavte tomuto uživateli osobní konfiguraci a přihlašovací údaje pro tento "
-"server. Prázdné klíče automaticky dědí výchozí hodnoty od administrátora. "
-"Uživatel se nemusí přihlašovat ani nic nastavovat sám."
+msgid "Set this user's personal configuration and credentials for this server. Empty keys automatically inherit the administrator defaults. The user never needs to log in or set these themselves."
+msgstr "Nastavte tomuto uživateli osobní konfiguraci a přihlašovací údaje pro tento server. Prázdné klíče automaticky dědí výchozí hodnoty od administrátora. Uživatel se nemusí přihlašovat ani nic nastavovat sám."
 
 #: mcprack/templates/admin/user_override_form.html:14
-msgid ""
-"Self-service override is disabled for this server — this user could not set "
-"this themselves even if they logged in. As an admin, you can still set it "
-"here."
-msgstr ""
-"U tohoto serveru je vlastní nastavení uživatelem zakázáno — tento uživatel "
-"by si to nemohl nastavit sám, ani kdyby se přihlásil. Jako administrátor to "
-"tady nastavit můžete."
+msgid "Self-service override is disabled for this server — this user could not set this themselves even if they logged in. As an admin, you can still set it here."
+msgstr "U tohoto serveru je vlastní nastavení uživatelem zakázáno — tento uživatel by si to nemohl nastavit sám, ani kdyby se přihlásil. Jako administrátor to tady nastavit můžete."
 
 #: mcprack/templates/admin/user_override_form.html:32
 msgid "Reset to Default"
@@ -2458,28 +3191,16 @@ msgid "Vaultwarden connection wizard"
 msgstr "Průvodce připojením k Vaultwardenu"
 
 #: mcprack/templates/admin/vaultwarden_wizard.html:5
-msgid ""
-"Checks each prerequisite in order and stops at the first problem, so you can"
-" fix one thing at a time instead of guessing from a raw error message."
-msgstr ""
-"Postupně zkontroluje každý předpoklad a zastaví se u prvního problému, "
-"abyste mohli řešit jednu věc po druhé místo hádání z holé chybové zprávy."
+msgid "Checks each prerequisite in order and stops at the first problem, so you can fix one thing at a time instead of guessing from a raw error message."
+msgstr "Postupně zkontroluje každý předpoklad a zastaví se u prvního problému, abyste mohli řešit jednu věc po druhé místo hádání z holé chybové zprávy."
 
 #: mcprack/templates/admin/vaultwarden_wizard.html:25
 msgid "All checks passed — Vaultwarden is fully configured and reachable."
-msgstr ""
-"Všechny kontroly proběhly úspěšně — Vaultwarden je plně nakonfigurován a "
-"dostupný."
+msgstr "Všechny kontroly proběhly úspěšně — Vaultwarden je plně nakonfigurován a dostupný."
 
 #: mcprack/templates/admin/vaultwarden_wizard.html:27
-msgid ""
-"Edit <code>/etc/mcprack/env</code> on the mcprack host to fix the flagged "
-"setting, then restart the mcprack service, then re-run this diagnostics "
-"page."
-msgstr ""
-"Upravte <code>/etc/mcprack/env</code> na hostiteli mcprack a opravte "
-"označené nastavení, poté restartujte službu mcprack a znovu spusťte tuto "
-"diagnostickou stránku."
+msgid "Edit <code>/etc/mcprack/env</code> on the mcprack host to fix the flagged setting, then restart the mcprack service, then re-run this diagnostics page."
+msgstr "Upravte <code>/etc/mcprack/env</code> na hostiteli mcprack a opravte označené nastavení, poté restartujte službu mcprack a znovu spusťte tuto diagnostickou stránku."
 
 #: mcprack/templates/admin/vaultwarden_wizard.html:33
 msgid "Back to servers"
@@ -2490,43 +3211,24 @@ msgid "Migrate secrets between local storage and Vaultwarden"
 msgstr "Migrace tajných klíčů mezi místním úložištěm a Vaultwardenem"
 
 #: mcprack/templates/admin/vaultwarden_wizard.html:38
-msgid ""
-"These are deliberate, one-off data moves — not automatic fallbacks. Neither "
-"backend is ever chosen silently at request time based on live reachability; "
-"which one is authoritative is decided purely by whether "
-"<code>BW_SERVER</code> is configured."
-msgstr ""
-"Toto jsou záměrné, jednorázové přesuny dat — nikoli automatické záložní "
-"mechanismy. Žádný backend nikdy není tiše vybrán za běhu na základě aktuální"
-" dostupnosti; který z nich je autoritativní, se rozhoduje výhradně podle "
-"toho, zda je nakonfigurován <code>BW_SERVER</code>."
+msgid "These are deliberate, one-off data moves — not automatic fallbacks. Neither backend is ever chosen silently at request time based on live reachability; which one is authoritative is decided purely by whether <code>BW_SERVER</code> is configured."
+msgstr "Toto jsou záměrné, jednorázové přesuny dat — nikoli automatické záložní mechanismy. Žádný backend nikdy není tiše vybrán za běhu na základě aktuální dostupnosti; který z nich je autoritativní, se rozhoduje výhradně podle toho, zda je nakonfigurován <code>BW_SERVER</code>."
 
 #: mcprack/templates/admin/vaultwarden_wizard.html:44
 msgid "Move local secrets into Vaultwarden"
 msgstr "Přesunout místní tajné klíče do Vaultwardenu"
 
 #: mcprack/templates/admin/vaultwarden_wizard.html:47
-msgid ""
-"Run this once Vaultwarden has been newly configured, to move over whatever "
-"accumulated locally while it was not."
-msgstr ""
-"Spusťte toto poté, co je Vaultwarden nově nakonfigurován, abyste přesunuli "
-"vše, co se nashromáždilo místně, dokud nakonfigurován nebyl."
+msgid "Run this once Vaultwarden has been newly configured, to move over whatever accumulated locally while it was not."
+msgstr "Spusťte toto poté, co je Vaultwarden nově nakonfigurován, abyste přesunuli vše, co se nashromáždilo místně, dokud nakonfigurován nebyl."
 
 #: mcprack/templates/admin/vaultwarden_wizard.html:54
 msgid "Snapshot Vaultwarden secrets locally"
 msgstr "Zálohovat tajné klíče Vaultwardenu místně"
 
 #: mcprack/templates/admin/vaultwarden_wizard.html:57
-msgid ""
-"Run this <em>before</em> a planned Vaultwarden outage. Vaultwarden's copy is"
-" left untouched — afterwards you can unset <code>BW_SERVER</code> for the "
-"duration and switch back once it's back up."
-msgstr ""
-"Spusťte toto <em>před</em> plánovaným výpadkem Vaultwardenu. Kopie ve "
-"Vaultwardenu zůstane nedotčena — poté můžete na dobu výpadku zrušit "
-"nastavení <code>BW_SERVER</code> a přepnout zpět, jakmile bude Vaultwarden "
-"opět dostupný."
+msgid "Run this <em>before</em> a planned Vaultwarden outage. Vaultwarden's copy is left untouched — afterwards you can unset <code>BW_SERVER</code> for the duration and switch back once it's back up."
+msgstr "Spusťte toto <em>před</em> plánovaným výpadkem Vaultwardenu. Kopie ve Vaultwardenu zůstane nedotčena — poté můžete na dobu výpadku zrušit nastavení <code>BW_SERVER</code> a přepnout zpět, jakmile bude Vaultwarden opět dostupný."
 
 #: mcprack/templates/admin/vaultwarden_wizard.html:62
 msgid "Both actions require <code>BW_SERVER</code> to be configured and reachable."
@@ -2544,39 +3246,16 @@ msgstr "Obě akce vyžadují, aby byl <code>BW_SERVER</code> nakonfigurován a d
 #~ msgid "OTEL"
 #~ msgstr "OTEL"
 
-#~ msgid ""
-#~ "Mark a row <strong>sensitive</strong> if "
-#~ "it's a secret — those go to "
-#~ "Vaultwarden (or an encrypted local fallback"
-#~ " if Vaultwarden isn't configured). Everything"
-#~ " else is stored directly in mcprack's"
-#~ " own database."
-#~ msgstr ""
-#~ "Označte řádek jako <strong>citlivé</strong>, "
-#~ "pokud se jedná o tajný klíč — "
-#~ "ty se ukládají do Vaultwardenu (nebo "
-#~ "do šifrovaného místního záložního úložiště, "
-#~ "pokud Vaultwarden není nakonfigurován). Vše "
-#~ "ostatní se ukládá přímo do vlastní "
-#~ "databáze mcprack."
+#~ msgid "Mark a row <strong>sensitive</strong> if it's a secret — those go to Vaultwarden (or an encrypted local fallback if Vaultwarden isn't configured). Everything else is stored directly in mcprack's own database."
+#~ msgstr "Označte řádek jako <strong>citlivé</strong>, pokud se jedná o tajný klíč — ty se ukládají do Vaultwardenu (nebo do šifrovaného místního záložního úložiště, pokud Vaultwarden není nakonfigurován). Vše ostatní se ukládá přímo do vlastní databáze mcprack."
 
 #~ msgid "Server access"
 #~ msgstr "Přístup k serverům"
 
-#~ msgid ""
-#~ "Explicitly allow or deny each currently "
-#~ "available MCP server for this user."
-#~ msgstr ""
-#~ "Explicitně povolte nebo zakažte tomuto "
-#~ "uživateli každý aktuálně dostupný MCP "
-#~ "server."
+#~ msgid "Explicitly allow or deny each currently available MCP server for this user."
+#~ msgstr "Explicitně povolte nebo zakažte tomuto uživateli každý aktuálně dostupný MCP server."
 
-#~ msgid ""
-#~ "Claude Desktop's \"Add custom connector\" "
-#~ "dialog (and claude.ai) asks for a "
-#~ "name and a URL — copy each one"
-#~ " below instead of using a JSON "
-#~ "config file."
+#~ msgid "Claude Desktop's \"Add custom connector\" dialog (and claude.ai) asks for a name and a URL — copy each one below instead of using a JSON config file."
 #~ msgstr ""
 
 #~ msgid "Your %(label)s Credentials"
@@ -2585,17 +3264,8 @@ msgstr "Obě akce vyžadují, aby byl <code>BW_SERVER</code> nakonfigurován a d
 #~ msgid "Your credentials for %(label)s"
 #~ msgstr "Vaše přihlašovací údaje pro %(label)s"
 
-#~ msgid ""
-#~ "These credentials are stored securely in"
-#~ " Vaultwarden and only apply to configs"
-#~ " you download. They override the admin's"
-#~ " default credentials."
-#~ msgstr ""
-#~ "Tyto přihlašovací údaje jsou bezpečně "
-#~ "uloženy ve Vaultwardenu a platí pouze "
-#~ "pro konfigurace, které si stáhnete. "
-#~ "Přepisují výchozí přihlašovací údaje "
-#~ "administrátora."
+#~ msgid "These credentials are stored securely in Vaultwarden and only apply to configs you download. They override the admin's default credentials."
+#~ msgstr "Tyto přihlašovací údaje jsou bezpečně uloženy ve Vaultwardenu a platí pouze pro konfigurace, které si stáhnete. Přepisují výchozí přihlašovací údaje administrátora."
 
 #~ msgid "Expected keys:"
 #~ msgstr "Očekávané klíče:"
@@ -2603,12 +3273,8 @@ msgstr "Obě akce vyžadují, aby byl <code>BW_SERVER</code> nakonfigurován a d
 #~ msgid "Credentials (KEY=value format, one per line)"
 #~ msgstr "Přihlašovací údaje (formát KLÍČ=hodnota, jeden na řádek)"
 
-#~ msgid ""
-#~ "Store sensitive values like API keys, "
-#~ "tokens, and passwords in KEY=value format."
-#~ msgstr ""
-#~ "Citlivé hodnoty, jako API klíče, tokeny "
-#~ "a hesla, ukládejte ve formátu KLÍČ=hodnota."
+#~ msgid "Store sensitive values like API keys, tokens, and passwords in KEY=value format."
+#~ msgstr "Citlivé hodnoty, jako API klíče, tokeny a hesla, ukládejte ve formátu KLÍČ=hodnota."
 
 #~ msgid "Save My Credentials"
 #~ msgstr "Uložit mé přihlašovací údaje"
@@ -2619,13 +3285,7 @@ msgstr "Obě akce vyžadují, aby byl <code>BW_SERVER</code> nakonfigurován a d
 #~ msgid "Individual credentials for %(username)s — %(label)s"
 #~ msgstr "Vaše přihlašovací údaje pro %(label)s"
 
-#~ msgid ""
-#~ "Set this user's personal credentials for"
-#~ " this server. These are stored securely"
-#~ " and override the admin default for "
-#~ "this user only. The user never needs"
-#~ " to log in or set these "
-#~ "themselves."
+#~ msgid "Set this user's personal credentials for this server. These are stored securely and override the admin default for this user only. The user never needs to log in or set these themselves."
 #~ msgstr ""
 
 #~ msgid "New password must be at least %(n)d characters."
@@ -2637,23 +3297,14 @@ msgstr "Obě akce vyžadují, aby byl <code>BW_SERVER</code> nakonfigurován a d
 #~ msgid "MCP Server Catalog"
 #~ msgstr "Katalog MCP serverů"
 
-#~ msgid ""
-#~ "Select servers, save, then download or "
-#~ "copy a client config. You can change"
-#~ " the selection anytime."
-#~ msgstr ""
-#~ "Vyberte servery, uložte a stáhněte nebo "
-#~ "zkopírujte config klienta. Výběr můžete "
-#~ "kdykoli změnit."
+#~ msgid "Select servers, save, then download or copy a client config. You can change the selection anytime."
+#~ msgstr "Vyberte servery, uložte a stáhněte nebo zkopírujte config klienta. Výběr můžete kdykoli změnit."
 
 #~ msgid "Add as Individual Connectors"
 #~ msgstr "Přidat jako jednotlivé konektory"
 
 #~ msgid "For Claude Desktop / claude.ai custom connectors — copy name + URL below."
-#~ msgstr ""
-#~ "Pro vlastní konektory Claude Desktop / "
-#~ "claude.ai — zkopírujte níže název + "
-#~ "URL."
+#~ msgstr "Pro vlastní konektory Claude Desktop / claude.ai — zkopírujte níže název + URL."
 
 #~ msgid "URL"
 #~ msgstr "URL"
@@ -2673,490 +3324,15 @@ msgstr "Obě akce vyžadují, aby byl <code>BW_SERVER</code> nakonfigurován a d
 #~ msgid "Select this server on the MCP servers page to get its individual URL."
 #~ msgstr "Chcete-li získat individuální URL, vyberte server na stránce MCP servery."
 
+#~ msgid "view"
+#~ msgstr "zobrazit"
 
-msgid "Recommended"
-msgstr "Doporučeno"
+#~ msgid "Configured"
+#~ msgstr "Zkonfigurováno"
 
-msgid "Autonomous coding agent for the terminal (package cline-client). mcprack-sync-cline sets it up in one step: your MCP servers and the recommended LLM."
-msgstr "Autonomní programovací agent pro terminál (balíček cline-client). mcprack-sync-cline ho nastaví jedním krokem: vaše MCP servery i doporučené LLM."
+#~ msgid "tools: your selected MCP servers"
+#~ msgstr "nástroje: vámi vybrané MCP servery"
 
-msgid "Recommended LLM:"
-msgstr "Doporučené LLM:"
+#~ msgid "Message… (Enter to send, Shift+Enter for a new line)"
+#~ msgstr "Zpráva… (Enter odešle, Shift+Enter nový řádek)"
 
-msgid "Cline CLI — merge the \"mcpServers\" key into this file (it may already list local servers). The file contains your personal access URL: keep it private."
-msgstr "Cline CLI — sloučte klíč „mcpServers“ do tohoto souboru (už může obsahovat lokální servery). Soubor obsahuje vaši osobní přístupovou URL: nesdílejte ho."
-
-msgid "With CLINE_DIR"
-msgstr "S proměnnou CLINE_DIR"
-
-msgid "Easiest: <code>apt install cline-client mcprack-sync-cline</code>, then <code>mcprack-sync-cline configure --url …</code> and <code>mcprack-sync-cline sync --set-default</code>. It keeps the servers up to date and preconfigures the recommended LLM."
-msgstr "Nejjednodušší: <code>apt install cline-client mcprack-sync-cline</code>, potom <code>mcprack-sync-cline configure --url …</code> a <code>mcprack-sync-cline sync --set-default</code>. Udržuje servery aktuální a předkonfiguruje doporučené LLM."
-
-msgid "Or set up Cline with its own commands"
-msgstr "Nebo nastavte Cline jeho vlastními příkazy"
-
-msgid "The mcp add commands carry your personal access URL - do not share them. The last command makes the recommended LLM Cline's default provider."
-msgstr "Příkazy mcp add obsahují vaši osobní přístupovou URL – nesdílejte je. Poslední příkaz nastaví doporučené LLM jako výchozího poskytovatele Cline."
-
-msgid "Chat"
-msgstr "Chat"
-
-msgid "Model"
-msgstr "Model"
-
-msgid "tools: your selected MCP servers"
-msgstr "nástroje: vámi vybrané MCP servery"
-
-msgid "Auto-approve read-only tools"
-msgstr "Automaticky schvalovat nástroje jen pro čtení"
-
-msgid "New chat"
-msgstr "Nový chat"
-
-msgid "No LLM is configured for this mcprack. An administrator sets RECOMMENDED_LLM_BASE_URL and RECOMMENDED_LLM_MODEL."
-msgstr "Pro tento mcprack není nastavené žádné LLM. Administrátor nastaví RECOMMENDED_LLM_BASE_URL a RECOMMENDED_LLM_MODEL."
-
-msgid "You have no MCP servers selected, so the assistant has no tools."
-msgstr "Nemáte vybrané žádné MCP servery, asistent proto nemá nástroje."
-
-msgid "Run"
-msgstr "Spustit"
-
-msgid "Always run"
-msgstr "Spustit vždy"
-
-msgid "Permanently approve this tool for your account, with any arguments, including in new chats."
-msgstr "Trvale schválit tento nástroj pro váš účet s libovolnými argumenty, a to i v nových chatech."
-
-msgid "Always-run tools"
-msgstr "Vždy spouštěné nástroje"
-
-msgid "These tools run without asking. An approval lapses when the tool or its server changes, when you lose access to the server, or after %(days)s days."
-msgstr "Tyto nástroje se spouštějí bez ptaní. Schválení zanikne, když se nástroj nebo jeho server změní, když ztratíte přístup k serveru, nebo po %(days)s dnech."
-
-msgid "These tools run without asking. An approval lapses when the tool or its server changes, or when you lose access to the server."
-msgstr "Tyto nástroje se spouštějí bez ptaní. Schválení zanikne, když se nástroj nebo jeho server změní, nebo když ztratíte přístup k serveru."
-
-msgid "Revoke all"
-msgstr "Odvolat vše"
-
-msgid "Revoke"
-msgstr "Odvolat"
-
-msgid "No tool is approved permanently."
-msgstr "Žádný nástroj není schválený natrvalo."
-
-msgid "expired"
-msgstr "vypršelo"
-
-msgid "destructive"
-msgstr "destruktivní"
-
-msgid "Denied by the user."
-msgstr "Zamítnuto uživatelem."
-
-msgid "Running…"
-msgstr "Probíhá…"
-
-msgid "Thinking…"
-msgstr "Přemýšlím…"
-
-msgid "read-only"
-msgstr "jen pro čtení"
-
-msgid "Tool call"
-msgstr "Volání nástroje"
-
-msgid "Reasoning"
-msgstr "Úvaha"
-
-msgid "Error"
-msgstr "Chyba"
-
-msgid "Ask anything. The assistant can use the MCP servers you selected; you approve every tool call."
-msgstr "Zeptejte se na cokoli. Asistent může používat vámi vybrané MCP servery; každé volání nástroje schvalujete vy."
-
-msgid "Stopped after too many tool rounds - ask again to continue."
-msgstr "Zastaveno po příliš mnoha kolech nástrojů – pokračujte dalším dotazem."
-
-msgid "Message… (Enter to send, Shift+Enter for a new line)"
-msgstr "Zpráva… (Enter odešle, Shift+Enter nový řádek)"
-
-msgid "Message"
-msgstr "Zpráva"
-
-msgid "Send"
-msgstr "Odeslat"
-
-msgid "May use the chat"
-msgstr "Smí používat chat"
-
-msgid "The chat is not enabled for your account. Ask an administrator."
-msgstr "Chat není pro váš účet povolen. Obraťte se na administrátora."
-
-msgid "Loading available tools…"
-msgstr "Načítání dostupných nástrojů…"
-
-msgid "Tools available to the model: {tools} from {servers} servers (selected: {selected})"
-msgstr "Nástroje dostupné modelu: {tools} ze serverů: {servers} (vybráno serverů: {selected})"
-
-msgid "Could not load available tools."
-msgstr "Dostupné nástroje se nepodařilo načíst."
-
-msgid "Some MCP tools were omitted because the tool or pagination limit was reached. Ask an administrator to adjust the chat tool limit or select fewer servers."
-msgstr "Některé MCP nástroje byly vynechány kvůli limitu nástrojů nebo stránkování. Požádejte administrátora o úpravu limitu chatu nebo vyberte méně serverů."
-
-msgid "Estimated context: {used} / {limit} tokens ({percent})"
-msgstr "Odhad kontextu: {used} / {limit} tokenů ({percent})"
-
-msgid "Estimated context: {used} tokens; limit not configured"
-msgstr "Odhad kontextu: {used} tokenů; limit není nastaven"
-
-msgid "Context estimate unavailable"
-msgstr "Odhad kontextu není dostupný"
-
-msgid "Older messages or tool results may be shortened; if the request still does not fit, it will fail."
-msgstr "Starší zprávy nebo výsledky nástrojů mohou být zkráceny; pokud se požadavek přesto nevejde, selže."
-
-msgid "Some tools could not be included in this estimate."
-msgstr "Některé nástroje nebylo možné do tohoto odhadu zahrnout."
-
-msgid "Estimating context…"
-msgstr "Odhaduji naplnění kontextu…"
-
-msgid "Server name"
-msgstr "Název serveru"
-
-msgid "Search by server name"
-msgstr "Hledat podle názvu serveru"
-
-msgid "Topics"
-msgstr "Témata"
-
-msgid "Remove topic"
-msgstr "Odebrat téma"
-
-msgid "Add a topic"
-msgstr "Přidat téma"
-
-msgid "Servers must match all selected topics."
-msgstr "Servery musí odpovídat všem vybraným tématům."
-
-msgid "Clear filters"
-msgstr "Vymazat filtry"
-
-msgid "No matching servers."
-msgstr "Žádné odpovídající servery."
-
-msgid "The request timeout for %(server)s is inherited again."
-msgstr "Časový limit požadavků pro %(server)s se opět dědí."
-
-msgid "Request timeout must be a number of seconds greater than 0 and at most %(max)s."
-msgstr "Časový limit musí být počet sekund větší než 0 a nejvýše %(max)s."
-
-msgid "Requests to %(server)s will wait up to %(seconds)s s."
-msgstr "Požadavky na %(server)s budou čekat až %(seconds)s s."
-
-msgid "Your request timeout (seconds)"
-msgstr "Váš časový limit požadavku (sekundy)"
-
-msgid "How long mcprack and the web chat wait for this server, e.g. for slow image generation. Currently %(seconds)s s; at most %(max)s s."
-msgstr "Jak dlouho mcprack a webový chat čekají na tento server, např. na pomalé generování obrázků. Nyní %(seconds)s s; nejvýše %(max)s s."
-
-msgid "Save timeout"
-msgstr "Uložit časový limit"
-
-msgid "Use default timeout"
-msgstr "Použít výchozí časový limit"
-
-msgid "Replace the conversation with its summary to free the context window (/compact)"
-msgstr "Nahradit konverzaci jejím shrnutím a uvolnit kontextové okno (/compact)"
-
-msgid "Compact"
-msgstr "Zhustit"
-
-msgid "Start a new chat (/clear)"
-msgstr "Začít nový chat (/clear)"
-
-msgid "Checking…"
-msgstr "Ověřuje se…"
-
-msgid "Used: {total} tokens (input {input}, output {output})"
-msgstr "Spotřeba: {total} tokenů (vstup {input}, výstup {output})"
-
-msgid "cost {cost} {unit}"
-msgstr "cena {cost} {unit}"
-
-msgid "Used: 0 tokens"
-msgstr "Spotřeba: 0 tokenů"
-
-msgid "(estimated)"
-msgstr "(odhad)"
-
-msgid "Summarizing the conversation…"
-msgstr "Shrnuji konverzaci…"
-
-msgid "The conversation ({count} messages) was replaced by its summary."
-msgstr "Konverzace ({count} zpráv) byla nahrazena svým shrnutím."
-
-msgid "Summarize our conversation so far."
-msgstr "Shrň dosavadní konverzaci."
-
-msgid "There is nothing to compact yet."
-msgstr "Zatím není co zhustit."
-
-msgid "Commands: /compact summarizes the conversation to free the context window, /clear starts a new chat, /help shows this list."
-msgstr "Příkazy: /compact shrne konverzaci a uvolní kontextové okno, /clear začne nový chat, /help zobrazí tento seznam."
-
-msgid "Free the context window:"
-msgstr "Uvolnit kontextové okno:"
-
-msgid "Tools are chosen per message because they do not all fit."
-msgstr "Nástroje se vybírají pro každou zprávu, protože se všechny nevejdou."
-
-msgid "Message… (Enter to send, Shift+Enter for a new line, /help for commands)"
-msgstr "Zpráva… (Enter odešle, Shift+Enter nový řádek, /help příkazy)"
-
-msgid "The model's context window is too small for the tools of all your MCP servers, so this message only offers the tools of: %(servers)s."
-msgstr "Kontextové okno modelu je na nástroje všech vašich MCP serverů příliš malé, proto tato zpráva nabízí jen nástroje: %(servers)s."
-
-msgid "The model's context window is too small for the tools of all your MCP servers and none of them seemed needed for this message."
-msgstr "Kontextové okno modelu je na nástroje všech vašich MCP serverů příliš malé a pro tuto zprávu se žádný nezdál potřebný."
-
-msgid "left out of this chat"
-msgstr "vyřazen z tohoto chatu"
-
-msgid "tools take about {tokens} tokens"
-msgstr "nástroje zaberou asi {tokens} tokenů"
-
-msgid "click to leave it out of this chat and free context; Ctrl+click opens its page"
-msgstr "kliknutím jej vyřadíte z chatu a uvolníte kontext; Ctrl+klik otevře jeho stránku"
-
-msgid "click to use it in this chat again"
-msgstr "kliknutím jej do chatu vrátíte"
-
-msgid "Click a server to leave it out of this chat temporarily and free room in the context window."
-msgstr "Kliknutím na server jej dočasně vyřadíte z chatu a uvolníte místo v kontextovém okně."
-
-#: mcprack/templates/chat.html
-msgid "Model default"
-msgstr "Výchozí modelu"
-
-#: mcprack/templates/chat.html
-msgid "Off"
-msgstr "Vypnuto"
-
-#: mcprack/templates/chat.html
-msgid "None"
-msgstr "Žádné"
-
-#: mcprack/templates/chat.html
-msgid "Minimal"
-msgstr "Minimální"
-
-#: mcprack/templates/chat.html
-msgid "Low"
-msgstr "Nízké"
-
-#: mcprack/templates/chat.html
-msgid "Medium"
-msgstr "Střední"
-
-#: mcprack/templates/chat.html
-msgid "High"
-msgstr "Vysoké"
-
-#: mcprack/templates/chat.html
-msgid "Extra high"
-msgstr "Velmi vysoké"
-
-#: mcprack/templates/servers.html
-msgid "Server groups"
-msgstr "Skupiny serverů"
-
-#: mcprack/templates/servers.html
-msgid "A group is a named set of servers with its own aggregate URL. Use a small group for one kind of task, so the AI client starts with plenty of free context. Groups do not change your subscriptions below."
-msgstr "Skupina je pojmenovaná sada serverů s vlastním agregovaným URL. Malá skupina pro jeden druh práce nechá AI klienta začít s dostatkem volného kontextu. Skupiny nemění vaše odběry níže."
-
-#: mcprack/templates/servers.html
-msgid "Group"
-msgstr "Skupina"
-
-#: mcprack/templates/servers.html
-msgid "New group"
-msgstr "Nová skupina"
-
-#: mcprack/templates/servers.html
-msgid "Aggregate URL of the group"
-msgstr "Agregované URL skupiny"
-
-#: mcprack/templates/servers.html
-msgid "The URL carries your personal access token - do not share it."
-msgstr "URL obsahuje váš osobní přístupový token – nesdílejte ho."
-
-#: mcprack/templates/servers.html
-msgid "Edit in the table below"
-msgstr "Upravit v tabulce níže"
-
-#: mcprack/templates/servers.html
-msgid "Delete group"
-msgstr "Smazat skupinu"
-
-#: mcprack/templates/servers.html
-msgid "Group editor"
-msgstr "Editor skupiny"
-
-#: mcprack/templates/servers.html
-msgid "Editing a group:"
-msgstr "Úprava skupiny:"
-
-#: mcprack/templates/servers.html
-msgid "the checkboxes below now belong to the group, not to your subscriptions."
-msgstr "zaškrtávátka níže nyní patří skupině, ne vašim odběrům."
-
-#: mcprack/templates/servers.html
-msgid "Visible to"
-msgstr "Viditelná pro"
-
-#: mcprack/templates/servers.html
-msgid "Save group"
-msgstr "Uložit skupinu"
-
-#: mcprack/templates/servers.html
-msgid "Save as new group"
-msgstr "Uložit jako novou skupinu"
-
-#: mcprack/templates/servers.html
-msgid "Finish or cancel the group editor first."
-msgstr "Nejprve dokončete nebo zrušte editor skupiny."
-
-#: mcprack/templates/servers.html
-msgid "Mine"
-msgstr "Moje"
-
-#: mcprack/templates/servers.html
-msgid "Shared with me"
-msgstr "Sdílené se mnou"
-
-#: mcprack/templates/servers.html
-msgid "Predefined by an administrator"
-msgstr "Předdefinované administrátorem"
-
-#: mcprack/templates/servers.html
-msgid "%(count)s servers"
-msgstr "%(count)s serverů"
-
-#: mcprack/templates/servers.html
-msgid "%(count)s more that you cannot use"
-msgstr "dalších %(count)s, které nemůžete použít"
-
-#: mcprack/templates/servers.html
-msgid "%(count)s selected"
-msgstr "vybráno: %(count)s"
-
-#: mcprack/templates/servers.html
-msgid "Delete the group “%(name)s”?"
-msgstr "Smazat skupinu „%(name)s“?"
-
-#: mcprack/templates/servers.html
-msgid "Give the group a name."
-msgstr "Zadejte název skupiny."
-
-#: mcprack/templates/servers.html
-msgid "Tick at least one server for the group."
-msgstr "Zaškrtněte pro skupinu alespoň jeden server."
-
-#: mcprack/templates/servers.html
-msgid "Group saved."
-msgstr "Skupina uložena."
-
-#: mcprack/templates/servers.html
-msgid "Group deleted."
-msgstr "Skupina smazána."
-
-#: mcprack/templates/servers.html
-msgid "The group could not be saved:"
-msgstr "Skupinu se nepodařilo uložit:"
-
-#: mcprack/templates/servers.html
-msgid "Selected users (unchanged)"
-msgstr "Vybraní uživatelé (beze změny)"
-
-#: mcprack/templates/chat.html
-msgid "Chat settings"
-msgstr "Nastavení chatu"
-
-#: mcprack/templates/chat.html
-msgid "Server group"
-msgstr "Skupina serverů"
-
-#: mcprack/templates/chat.html
-msgid "Which MCP servers the assistant can use. A smaller group leaves more room in the context window. Switching the group in a running chat first summarizes the conversation."
-msgstr "Které MCP servery může asistent používat. Menší skupina nechá více místa v kontextovém okně. Přepnutí skupiny v rozběhnutém chatu nejdřív shrne konverzaci."
-
-#: mcprack/templates/chat.html
-msgid "All my servers"
-msgstr "Všechny moje servery"
-
-#: mcprack/templates/chat.html
-msgid "Let the model think before it answers: slower and dearer, but better on hard tasks."
-msgstr "Nechat model před odpovědí přemýšlet: pomalejší a dražší, ale lepší u těžkých úloh."
-
-#: mcprack/templates/chat.html
-msgid "Effort"
-msgstr "Úsilí"
-
-#: mcprack/templates/chat.html
-msgid "How much the model thinks. Less is faster and cheaper."
-msgstr "Kolik model přemýšlí. Méně je rychlejší a levnější."
-
-#: mcprack/templates/chat.html
-msgid "More"
-msgstr "Další"
-
-#: mcprack/templates/chat.html
-msgid "The conversation will be summarized (compact) and the assistant will then use the group “{name}”. Continue?"
-msgstr "Konverzace se shrne (compact) a asistent pak bude používat skupinu „{name}“. Pokračovat?"
-
-#: mcprack/templates/chat.html
-msgid "Server group changed to “{name}”. The conversation was summarized so the new tools start with a free context."
-msgstr "Skupina serverů změněna na „{name}“. Konverzace byla shrnuta, aby nové nástroje začaly s volným kontextem."
-
-#: mcprack/templates/chat.html
-msgid "Server group changed to “{name}”."
-msgstr "Skupina serverů změněna na „{name}“."
-
-msgid "Server group switched on in Cline"
-msgstr "Skupina serverů zapnutá v Cline"
-
-msgid "All my servers (mcprack)"
-msgstr "Všechny moje servery (mcprack)"
-
-msgid "Every group is its own mcprack-* entry; only the chosen one is on. To change the group in Cline, switch the entries in its MCP servers and run /compact (or start a new task), so the new tools load into an empty context."
-msgstr "Každá skupina je samostatná položka mcprack-*; zapnutá je jen vybraná. Skupinu v Cline změníte přepnutím položek v jeho MCP serverech a příkazem /compact (nebo novým úkolem), aby se nové nástroje načetly do prázdného kontextu."
-
-msgid "Prices and context budget for Cline"
-msgstr "Ceny a kontextový rozpočet pro Cline"
-
-msgid "Save as ~/.cline/data/settings/models.json (merge with an existing file). Cline then shows the real cost of a task instead of $0.00 and compacts in time."
-msgstr "Uložte jako ~/.cline/data/settings/models.json (u existujícího souboru sloučte). Cline pak ukáže skutečnou cenu úkolu místo $0.00 a včas zkomprimuje kontext."
-
-#: mcprack/templates/groups.html
-msgid "Private"
-msgstr "Soukromá"
-
-#: mcprack/templates/groups.html
-msgid "Shared"
-msgstr "Sdílená"
-
-#: mcprack/templates/groups.html
-msgid "%(count)s not available to you"
-msgstr "%(count)s pro vás nedostupných"
-
-#: mcprack/templates/groups.html
-msgid "No server groups yet."
-msgstr "Zatím nemáte žádné skupiny serverů."
-
-#: mcprack/templates/groups.html
-msgid "Create one on the MCP servers page."
-msgstr "Vytvořte ji na stránce MCP servery."

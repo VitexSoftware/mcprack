@@ -68,6 +68,10 @@ BLOCKED_ENDPOINTS = frozenset(
         "api.admin_llm_model_update",
         "api.admin_llm_model_delete",
         "api.me_llm_key",
+        "account.llm_key_create",
+        "account.llm_key_revoke",
+        "account.tokens_create",
+        "account.tokens_revoke",
         "chat.history_item",
         "chat.history_settings",
     }

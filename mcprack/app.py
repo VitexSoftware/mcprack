@@ -342,6 +342,7 @@ def create_app(config_object=Config):
     from .management_mcp import bp as management_mcp_bp
     from .chat import bp as chat_bp
     from .llm_gateway import bp as llm_gateway_bp
+    from .account import bp as account_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(admin_bp)
@@ -350,6 +351,7 @@ def create_app(config_object=Config):
     app.register_blueprint(management_mcp_bp)
     app.register_blueprint(chat_bp)
     app.register_blueprint(llm_gateway_bp)
+    app.register_blueprint(account_bp)
     # Named server groups (chat presets) are edited on /servers, which every
     # signed-in user has - not only those allowed to chat. Same handlers as
     # /chat/api/presets, a browser session only.

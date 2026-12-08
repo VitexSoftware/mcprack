@@ -1201,12 +1201,6 @@ def me_agent():
 
 # --- LLM gateway: personal key, models, usage --------------------------------
 
-def _llm_key_name(data):
-    client = re.sub(r"[^A-Za-z0-9_.@-]", "_", str(data.get("client") or "client"))[:40]
-    host = re.sub(r"[^A-Za-z0-9_.-]", "_", str(data.get("host") or ""))[:60]
-    return f"llm:{client}@{host}" if host else f"llm:{client}"
-
-
 @bp.route("/me/llm-key", methods=["POST"])
 @api_login_required
 @api_scope_required("llm:access", "tokens:manage")
@@ -1220,21 +1214,8 @@ def me_llm_key():
     if not llm_gateway.enabled():
         return api_error(404, "llm_gateway_disabled", "This mcprack has no LLM gateway")
     data = request.get_json(silent=True) or {}
-    name = _llm_key_name(data)
-    now = datetime.now(timezone.utc)
-    default_days = int(current_app.config.get("API_TOKEN_DEFAULT_EXPIRY_DAYS", 90))
-    expires_at = now + timedelta(days=default_days) if default_days > 0 else None
-    creator = getattr(g, "api_token", None)
-    creator_expires_at = getattr(creator, "expires_at_utc", None)
-    if creator_expires_at is not None and (expires_at is None or expires_at > creator_expires_at):
-        expires_at = creator_expires_at
-    for old in ApiToken.query.filter_by(user_id=current_user.id, name=name, revoked_at=None).all():
-        old.revoked_at = now
-    raw, token = ApiToken.generate(name, current_user.id, expires_at=expires_at, scopes=["llm:access"])
-    db.session.add(token)
-    db.session.commit()
-    audit.log_audit_event(
-        "credential_access", "success", user=current_user, error_message=f"LLM key '{name}' created"
+    raw, token = llm_gateway.mint_llm_key(
+        current_user, data.get("client"), data.get("host"), creator=getattr(g, "api_token", None)
     )
     body = _token_summary(token)
     body["token"] = raw

@@ -196,8 +196,12 @@ def cline_commands(servers, llm=None, thinking=None):
         for server in servers
     ]
     if llm and llm.get("base_url") and llm.get("model"):
-        key = llm.get("api_key") or "none"
+        key = llm.get("api_key") or ("" if llm.get("gateway") else "none")
+        # The gateway has no shared key - never "none": each user mints a personal one
+        # (/account/llm) and exports it as MCPRACK_LLM_KEY.
         key_arg = shlex.quote(key) if key == "none" else '"$MCPRACK_LLM_KEY"'
+        if llm.get("gateway"):
+            lines.append("# export MCPRACK_LLM_KEY=<your personal key from /account/llm> first")
         lines.append(
             " ".join(
                 ["cline", "auth", "-p", shlex.quote(llm["provider"]), "-b", shlex.quote(llm["base_url"]),
@@ -207,6 +211,86 @@ def cline_commands(servers, llm=None, thinking=None):
     if thinking:
         lines.append(f"# reasoning: cline --thinking {shlex.quote(thinking)}")
     return lines
+
+
+LLM_KEY_VARIABLE = "MCPRACK_LLM_KEY"
+# Agents the /account/llm page can print a ready setup for. `id` is also the
+# `client` label of the minted key (llm:<id>@<host>) in the usage ledger.
+LLM_CLIENTS = (
+    ("cline", "Cline"),
+    ("opencode", "OpenCode"),
+    ("hermes", "Hermes Agent"),
+    ("other", "Other (OpenAI-compatible)"),
+)
+
+
+def llm_client_label(client):
+    return dict(LLM_CLIENTS).get(client)
+
+
+def _opencode_models(llm):
+    models = {}
+    for model in llm.get("models") or [{"id": llm["model"], **llm}]:
+        entry = {"name": model.get("name") or model["id"]}
+        limit = {}
+        if model.get("context_window"):
+            limit["context"] = model["context_window"]
+        if model.get("max_output_tokens"):
+            limit["output"] = model["max_output_tokens"]
+        if limit:
+            entry["limit"] = limit
+        models[model["id"]] = entry
+    return models
+
+
+def llm_client_setup(client, llm, key=None):
+    """What a user of agent `client` has to do to use the advertised gateway
+    LLM: a list of steps, each {title, language, content}. The key is only ever
+    exported as MCPRACK_LLM_KEY (a shell line, `key` filled in when just minted);
+    config files reference the variable, so they hold no secret. [] when no LLM
+    is advertised or the client is unknown."""
+    import json
+    import shlex
+
+    if not llm or not llm.get("base_url") or not llm.get("model") or llm_client_label(client) is None:
+        return []
+    shown = shlex.quote(key) if key else "<your-key>"
+    steps = [{"title": "Key", "language": "bash", "content": f"export {LLM_KEY_VARIABLE}={shown}"}]
+    base, model = llm["base_url"], llm["model"]
+    if client == "cline":
+        steps.append({"title": "Cline", "language": "bash", "content":
+                      f'cline auth -p {shlex.quote(llm["provider"])} -b {shlex.quote(base)} '
+                      f'-m {shlex.quote(model)} -k "${LLM_KEY_VARIABLE}"'})
+        info = cline_model_info(llm)
+        if info:
+            steps.append({"title": "~/.cline/data/settings/models.json", "language": "json",
+                          "content": json.dumps(info, indent=2)})
+    elif client == "opencode":
+        config = {
+            "$schema": "https://opencode.ai/config.json",
+            "provider": {"mcprack": {
+                "npm": "@ai-sdk/openai-compatible",
+                "name": "mcprack",
+                "options": {"baseURL": base, "apiKey": f"{{env:{LLM_KEY_VARIABLE}}}",
+                            "headers": {"X-MCPRack-Client": "opencode"}},
+                "models": _opencode_models(llm),
+            }},
+            "model": f"mcprack/{model}",
+        }
+        steps.append({"title": "~/.config/opencode/opencode.json", "language": "json",
+                      "content": json.dumps(config, indent=2)})
+    elif client == "hermes":
+        text = hermes_llm_yaml(llm)
+        if text:
+            steps.append({"title": "~/.hermes/config.yaml", "language": "yaml", "content": text})
+        steps.append({"title": "~/.hermes/.env", "language": "bash",
+                      "content": f"{LLM_KEY_VARIABLE}={shown}"})
+    else:
+        steps.append({"title": "OpenAI-compatible", "language": "bash", "content":
+                      f'export OPENAI_BASE_URL={shlex.quote(base)}\n'
+                      f'export OPENAI_API_KEY="${LLM_KEY_VARIABLE}"\n'
+                      f'curl -s -H "Authorization: Bearer ${LLM_KEY_VARIABLE}" {shlex.quote(base)}/models'})
+    return steps
 
 
 # Hermes Agent (NousResearch) reads its secrets from ~/.hermes/.env and expands

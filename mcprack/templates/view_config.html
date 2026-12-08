@@ -39,6 +39,9 @@
     <p class="text-sm text-muted">
       {{ _('The mcp add commands carry your personal access URL - do not share them. The last command makes the recommended LLM Cline\'s default provider.') }}
     </p>
+    {% if llm_gateway_enabled() %}
+    <p class="text-sm">{{ _('The LLM gateway needs your personal key:') }} <a href="{{ url_for('account.llm', client='cline') }}">{{ _('create it here') }}</a>, {{ _('then export it as MCPRACK_LLM_KEY.') }}</p>
+    {% endif %}
     <textarea id="claude-commands" rows="{{ commands|length + 1 }}" readonly>{{ commands|join('\n') }}</textarea>
   </div>
   {% if models_json %}
@@ -59,7 +62,7 @@
   {% if llm_yaml %}
   <div class="card mt-lg mb-lg">
     <h2>{{ _('LLM gateway for Hermes') }}</h2>
-    <p class="text-sm text-muted">{{ _('Merge into ~/.hermes/config.yaml. Mint a key with POST /api/v1/me/llm-key (scope llm:access) and put it in ~/.hermes/.env as MCPRACK_LLM_KEY. Hermes then lists only the models you may use, and usage and cost are recorded by mcprack.') }}</p>
+    <p class="text-sm text-muted">{{ _('Merge into ~/.hermes/config.yaml. Create your key on the LLM gateway page (account menu) and put it in ~/.hermes/.env as MCPRACK_LLM_KEY. Hermes then lists only the models you may use, and usage and cost are recorded by mcprack.') }}</p>
     <textarea id="hermes-llm-yaml" rows="{{ llm_yaml.count('\n') + 1 }}" readonly>{{ llm_yaml }}</textarea>
   </div>
   {% endif %}

@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}{{ _('LLM gateway') }} — mcprack{% endblock %}
+{% block content %}
+
+<section>
+  <h1>{{ _('LLM gateway') }}</h1>
+  <p class="text-muted">{{ _('Agents such as Cline, OpenCode or Hermes Agent can use the language models of this mcprack. Every user gets a personal key; without it the gateway answers “invalid or missing API key”. Usage is recorded per key.') }}</p>
+
+  {% if llm %}
+  <div class="card mt-lg">
+    <h2>{{ _('Address and models') }}</h2>
+    <p>{{ _('Address:') }} <code>{{ llm.base_url }}</code></p>
+    {% if llm.models %}
+    <table>
+      <thead><tr><th>{{ _('Model') }}</th><th>{{ _('Context') }}</th></tr></thead>
+      <tbody>
+      {% for model in llm.models %}
+        <tr><td><code>{{ model.id }}</code>{% if model.id == llm.model %} ({{ _('default') }}){% endif %}</td><td>{{ model.context_window or '—' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p>{{ _('Model:') }} <code>{{ llm.model }}</code></p>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if new_key %}
+  <div class="card mt-lg">
+    <h2>{{ _('Your new key') }}</h2>
+    <p><strong>{{ _('It is shown only now. Copy it before you leave this page.') }}</strong></p>
+    <textarea rows="2" readonly>{{ new_key }}</textarea>
+    {% for step in setup %}
+    <h3 class="mt-lg">{{ step.title }}</h3>
+    <textarea rows="{{ step.content.count('\n') + 2 }}" readonly>{{ step.content }}</textarea>
+    {% endfor %}
+    <p class="text-sm text-muted">{{ _('Configuration files refer to the key through the MCPRACK_LLM_KEY variable, so the key itself stays out of them.') }}</p>
+  </div>
+  {% endif %}
+
+  <div class="card mt-lg">
+    <h2>{{ _('Create a key') }}</h2>
+    <form method="post" action="{{ url_for('account.llm_key_create') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group">
+        <label for="client">{{ _('Agent') }}</label>
+        <select id="client" name="client" class="form-control">
+          {% for id, label in clients %}
+          <option value="{{ id }}"{{ ' selected' if id == selected }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="host">{{ _('Computer (optional)') }}</label>
+        <input type="text" id="host" name="host" maxlength="60" placeholder="laptop">
+        <p class="text-sm text-muted">{{ _('A new key for the same agent and computer replaces the previous one.') }}</p>
+      </div>
+      <button type="submit" class="btn btn-primary">{{ _('Create key') }}</button>
+    </form>
+  </div>
+
+  <div class="card mt-lg">
+    <h2>{{ _('Your keys') }}</h2>
+    {% if keys %}
+    <table>
+      <thead><tr><th>{{ _('Name') }}</th><th>{{ _('Created') }}</th><th>{{ _('Expires') }}</th><th>{{ _('Last used') }}</th><th></th></tr></thead>
+      <tbody>
+      {% for key in keys %}
+        <tr>
+          <td><code>{{ key.name }}</code> <span class="text-sm text-muted">{{ key.prefix }}…</span></td>
+          <td>{{ key.created_at.strftime('%Y-%m-%d') if key.created_at else '—' }}</td>
+          <td>{{ key.expires_at.strftime('%Y-%m-%d') if key.expires_at else _('never') }}</td>
+          <td>{{ key.last_used_at.strftime('%Y-%m-%d %H:%M') if key.last_used_at else _('never') }}</td>
+          <td>
+            <form method="post" action="{{ url_for('account.llm_key_revoke', token_id=key.id) }}" data-confirm="{{ _('Revoke this key? The agent using it stops working.') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-danger">{{ _('Revoke') }}</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="text-muted">{{ _('You have no key yet.') }}</p>
+    {% endif %}
+  </div>
+</section>
+
+{% endblock %}
