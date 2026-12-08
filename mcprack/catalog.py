@@ -563,13 +563,21 @@ def groups():
     from . import chat  # lazily: chat imports this module
 
     available = {server.id: server for server in _available_servers(current_user)}
+    subscribed = {server.id for server in _selected_enabled_allowed_servers(current_user)}
     overview = []
     for group in chat._presets_payload(current_user):
         members = [available[server_id] for server_id in group["server_ids"] if server_id in available]
-        overview.append({**group, "members": members})
+        overview.append({**group, "members": members,
+                         "inactive_ids": [s.id for s in members if s.id not in subscribed]})
     return render_template(
         "groups.html",
         groups=overview,
+        groups_data=chat._presets_payload(current_user),
+        servers=[
+            {"id": s.id, "name": s.label or s.name, "icon": url_for("catalog.server_icon", server_id=s.id),
+             "subscribed": s.id in subscribed}
+            for s in available.values()
+        ],
         chat_enabled=bool(current_user.chat_allowed and chat.chat_available()),
     )
 
@@ -577,6 +585,10 @@ def groups():
 @bp.route("/servers")
 @login_required
 def servers():
+    group_ref = request.args.get("group", type=int)
+    if group_ref:
+        # old link: groups are edited on /groups now
+        return redirect(url_for("catalog.groups", group=group_ref))
     available_servers = McpServer.query.order_by(McpServer.category, McpServer.name).all()
     server_topics = {server.id: server_info.topics(server) for server in available_servers}
     available_topics = sorted({topic for topics in server_topics.values() for topic in topics})
@@ -591,11 +603,8 @@ def servers():
     }
     requests = UserServerAccessRequest.query.filter_by(user_id=current_user.id).all()
     request_statuses = {item.server_id: item.status for item in requests}
-    from . import chat  # lazily: chat imports this module
-
     return render_template(
         "servers.html",
-        groups=chat._presets_payload(current_user),
         servers=available_servers,
         server_topics=server_topics,
         available_topics=available_topics,
@@ -1150,7 +1159,8 @@ def _serve_user_composition(user, preset=None):
     if preset is not None:
         preset_id = preset.id
         wanted = set(preset.server_ids)
-        servers = [server for server in _available_servers(user) if server.id in wanted]
+        # members the user does not subscribe to are inactive: not propagated
+        servers = [server for server in _selected_enabled_allowed_servers(user) if server.id in wanted]
     else:
         servers = _selected_enabled_allowed_servers(user)
     if not servers:

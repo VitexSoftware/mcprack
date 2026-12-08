@@ -6,7 +6,7 @@ import pytest
 from mcprack import appstream_icons, env_detection, server_info
 from mcprack import manifest as manifest_mod
 from mcprack.extensions import db
-from mcprack.models import McpServer, User, UserServerPermission
+from mcprack.models import UserServerSelection, McpServer, User, UserServerPermission
 
 DECLARED = "6f1c1d0e-7a53-4c0e-9d2e-3a1b9f4c2e10"
 
@@ -287,7 +287,7 @@ def test_appstream_metadata_extraction():
     assert meta["latest_release"]["version"] == "2.0"
 
 
-def test_servers_page_renders_group_editor_with_the_users_groups(client, app):
+def test_groups_page_carries_the_users_groups_for_the_pillbox_editor(client, app):
     import html
     import json
     import re
@@ -301,8 +301,8 @@ def test_servers_page_renders_group_editor_with_the_users_groups(client, app):
         preset.entries = [ChatPresetServer(server_id=sid)]
         db.session.add(preset)
         db.session.commit()
-    body = client.get("/servers").get_data(as_text=True)
-    assert 'id="group-picker"' in body and "server-groups.js" in body
+    body = client.get("/groups").get_data(as_text=True)
+    assert 'id="group-new"' in body and "groups-editor.js" in body
     raw = re.search(r'data-groups="([^"]*)"', body).group(1)
     groups = json.loads(html.unescape(raw))
     assert [g["name"] for g in groups] == ["briefing"]
@@ -316,6 +316,9 @@ def test_group_api_on_servers_page_works_without_chat_permission(client, app):
         user.chat_allowed = False
         db.session.commit()
     sid, _ = _server(app)
+    with app.app_context():
+        db.session.add(UserServerSelection(user_id=user_id, server_id=sid))
+        db.session.commit()
     created = client.post("/servers/groups", json={"name": "mine", "server_ids": [sid]})
     assert created.status_code == 201, created.get_data(as_text=True)
     preset = created.get_json()["preset"]

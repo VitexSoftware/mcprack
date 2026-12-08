@@ -3337,3 +3337,26 @@ msgstr "Obe akcie vyžadujú, aby bol <code>BW_SERVER</code> nakonfigurovaný a 
 #~ msgid "Message… (Enter to send, Shift+Enter for a new line)"
 #~ msgstr "Správa… (Enter odošle, Shift+Enter nový riadok)"
 
+msgid "Add a server…"
+msgstr "Pridať server…"
+
+msgid "No matching server"
+msgstr "Žiadny zodpovedajúci server"
+
+msgid "Create one with the New group button."
+msgstr "Vytvorte ju tlačidlom Nová skupina."
+
+msgid "named sets of servers with their own aggregate URL; they do not change your subscriptions."
+msgstr "pomenované sady serverov s vlastnou agregačnou URL; nemenia vaše odbery."
+
+msgid "A group is a named set of servers with its own aggregate URL. Use a small group for one kind of task, so the AI client starts with plenty of free context. Groups do not change your subscriptions."
+msgstr "Skupina je pomenovaná sada serverov s vlastnou agregačnou URL. Malú skupinu použite na jeden druh úlohy, aby mal AI klient na štarte dosť voľného kontextu. Skupiny nemenia vaše odbery."
+
+msgid "not subscribed, inactive"
+msgstr "neodoberané, neaktívne"
+
+msgid "Only servers you subscribe to can be added. Subscribe on the MCP servers page first."
+msgstr "Pridať možno len servery, ktoré odoberáte. Najprv ich odoberte na stránke MCP servery."
+
+msgid "A group is a named set of servers with its own aggregate URL. Use a small group for one kind of task, so the AI client starts with plenty of free context. Your own groups can only contain servers you subscribe to; a group from an administrator may also contain others, shown as inactive. Groups do not change your subscriptions."
+msgstr "Skupina je pomenovaná sada serverov s vlastnou agregačnou URL. Malú skupinu použite na jeden druh úlohy, aby mal AI klient na štarte dosť voľného kontextu. Vaše vlastné skupiny môžu obsahovať len servery, ktoré odoberáte; skupina od administrátora môže obsahovať aj ďalšie, zobrazené ako neaktívne. Skupiny nemenia vaše odbery."

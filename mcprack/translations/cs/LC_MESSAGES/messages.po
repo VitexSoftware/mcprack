@@ -3336,3 +3336,26 @@ msgstr "Obě akce vyžadují, aby byl <code>BW_SERVER</code> nakonfigurován a d
 #~ msgid "Message… (Enter to send, Shift+Enter for a new line)"
 #~ msgstr "Zpráva… (Enter odešle, Shift+Enter nový řádek)"
 
+msgid "Add a server…"
+msgstr "Přidat server…"
+
+msgid "No matching server"
+msgstr "Žádný odpovídající server"
+
+msgid "Create one with the New group button."
+msgstr "Vytvořte ji tlačítkem Nová skupina."
+
+msgid "named sets of servers with their own aggregate URL; they do not change your subscriptions."
+msgstr "pojmenované sady serverů s vlastní agregační URL; nemění vaše odběry."
+
+msgid "A group is a named set of servers with its own aggregate URL. Use a small group for one kind of task, so the AI client starts with plenty of free context. Groups do not change your subscriptions."
+msgstr "Skupina je pojmenovaná sada serverů s vlastní agregační URL. Malou skupinu použijte pro jeden druh úlohy, aby měl AI klient na startu dost volného kontextu. Skupiny nemění vaše odběry."
+
+msgid "not subscribed, inactive"
+msgstr "neodebíráno, neaktivní"
+
+msgid "Only servers you subscribe to can be added. Subscribe on the MCP servers page first."
+msgstr "Přidat lze jen servery, které odebíráte. Nejdřív je odeberte na stránce MCP servery."
+
+msgid "A group is a named set of servers with its own aggregate URL. Use a small group for one kind of task, so the AI client starts with plenty of free context. Your own groups can only contain servers you subscribe to; a group from an administrator may also contain others, shown as inactive. Groups do not change your subscriptions."
+msgstr "Skupina je pojmenovaná sada serverů s vlastní agregační URL. Malou skupinu použijte pro jeden druh úlohy, aby měl AI klient na startu dost volného kontextu. Vaše vlastní skupiny mohou obsahovat jen servery, které odebíráte; skupina od administrátora může obsahovat i další, zobrazené jako neaktivní. Skupiny nemění vaše odběry."

@@ -1,6 +1,7 @@
 """Aggregate presets (named server groups): a named set of servers served at
 its own aggregate URL (/proxy/mcp/aggregate/p/<id>), e.g. for a small model.
-A group is limited by the user's ACL, not by what they subscribed to."""
+A group is limited by the user's ACL and by what they subscribe to: members they
+do not subscribe to are inactive and are not served."""
 
 from unittest.mock import patch
 
@@ -73,7 +74,7 @@ def served(oauth_app):
         yield calls
 
 
-def test_preset_aggregate_serves_the_servers_of_the_group_not_the_selection(oauth_app, oauth_client, served):
+def test_preset_aggregate_serves_the_subscribed_servers_of_the_group_only(oauth_app, oauth_client, served):
     alice = _user("alice")
     redmine = _server("redmine", selected_by=[alice])
     zabbix = _server("zabbix", selected_by=[alice])
@@ -87,8 +88,9 @@ def test_preset_aggregate_serves_the_servers_of_the_group_not_the_selection(oaut
 
     preset_call, full_call = served
     assert preset_call["preset_id"] == preset.id
-    # a group does not depend on the subscription: the unselected server is in it
-    assert preset_call["labels"] == [redmine.tool_prefix, zabbix.tool_prefix, unselected.tool_prefix]
+    # the group is a subset of the subscription: the unsubscribed member is inactive
+    assert preset_call["labels"] == [redmine.tool_prefix, zabbix.tool_prefix]
+    assert unselected.tool_prefix not in preset_call["labels"]
     assert full_call["preset_id"] is None
     assert len(full_call["labels"]) == 3
     assert unselected.tool_prefix not in full_call["labels"]
@@ -100,8 +102,8 @@ def test_preset_aggregate_serves_the_servers_of_the_group_not_the_selection(oaut
 
 def test_preset_aggregate_never_reaches_a_server_the_acl_denies(oauth_app, oauth_client, served):
     alice = _user("alice")
-    redmine = _server("redmine")
-    zabbix = _server("zabbix")
+    redmine = _server("redmine", selected_by=[alice])
+    zabbix = _server("zabbix", selected_by=[alice])
     db.session.add(UserServerPermission(user_id=alice.id, server_id=redmine.id, is_allowed=True))
     db.session.add(UserServerPermission(user_id=alice.id, server_id=zabbix.id, is_allowed=False))
     db.session.commit()
@@ -115,7 +117,7 @@ def test_group_predefined_by_an_administrator_works_for_a_plain_user(oauth_app, 
     admin = _user("boss")
     admin.is_admin = True
     bob = _user("bob")
-    redmine = _server("redmine")
+    redmine = _server("redmine", selected_by=[bob])
     db.session.add(UserServerPermission(user_id=bob.id, server_id=redmine.id, is_allowed=True))
     db.session.commit()
     preset = _preset(admin, "starter", [redmine], scope="all")
@@ -148,6 +150,13 @@ def test_preset_without_any_usable_server_is_refused(oauth_app, oauth_client, se
     preset = _preset(alice, "empty", [denied])
     resp = oauth_client.post(f"/proxy/mcp/aggregate/p/{preset.id}", headers=_bearer(alice))
     assert resp.status_code == 403
+    assert served == []
+
+
+def test_group_with_only_unsubscribed_servers_serves_nothing(oauth_app, oauth_client, served):
+    alice = _user("alice")
+    preset = _preset(alice, "idle", [_server("nextcloud")])
+    assert oauth_client.post(f"/proxy/mcp/aggregate/p/{preset.id}", headers=_bearer(alice)).status_code == 403
     assert served == []
 
 

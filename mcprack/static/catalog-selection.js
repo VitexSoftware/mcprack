@@ -93,9 +93,6 @@
     refresh();
 
     form.addEventListener('submit', function (event) {
-      // the group editor (server-groups.js) borrows the checkboxes: they are
-      // not the subscription while it is open
-      if (form.dataset.groupEditing) { event.preventDefault(); return; }
       var dataTable = getDataTable();
       if (!dataTable) { return; }
       dataTable.$('input[name="server_id"]:checked:not(:disabled)', {

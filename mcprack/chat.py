@@ -336,12 +336,14 @@ def _requested_server_ids(raw):
 def _scope_servers(user, requested):
     """The McpServer rows a chat request may use: the user's selection by
     default, else the requested ids the user is permitted to use (others are
-    dropped silently - the page may hold a preset made by somebody else)."""
+    dropped silently - the page may hold a preset made by somebody else) and
+    subscribed to."""
     if requested is None:
         servers = catalog._selected_enabled_allowed_servers(user)
     else:
         wanted = set(requested)
-        servers = [server for server in catalog._available_servers(user) if server.id in wanted]
+        # unsubscribed members of a group are inactive: not used in chat either
+        servers = [server for server in catalog._selected_enabled_allowed_servers(user) if server.id in wanted]
     servers = sorted(servers, key=lambda server: server.name)
     return servers[: int(current_app.config.get("CHAT_MAX_SERVERS", 12))]
 
@@ -1971,13 +1973,19 @@ def _preset_from_body(body, user, preset=None):
         server_ids = sorted({int(item) for item in raw_ids})
     except (TypeError, ValueError) as exc:
         raise ChatError("malformed server list") from exc
-    available = {server.id for server in catalog._available_servers(user)}
+    # a user's own group can only contain servers they subscribe to; a
+    # predefined group (scope "all", administrators only) may also name servers
+    # that are not subscribed - they are shown as inactive for those users
+    if scope == "all":
+        available = {server.id for server in catalog._available_servers(user)}
+    else:
+        available = {server.id for server in catalog._selected_enabled_allowed_servers(user)}
     if preset is not None:
         # an editor keeps servers already in the preset even when they
-        # themselves cannot use them (an administrator's "all" preset)
+        # themselves do not subscribe to them (an administrator's "all" preset)
         available |= set(preset.server_ids)
     if not set(server_ids) <= available:
-        raise ChatError("a preset can only contain servers you are permitted to use")
+        raise ChatError("a group can only contain servers you subscribe to")
 
     usernames = body.get("share_with", None)
     share_users = []
