@@ -746,11 +746,11 @@
         setToolRunning(card, true);
         var status = el('div', 'text-sm text-muted', d.tRunning);
         card.appendChild(status);
-        post(d.toolUrl, {
+        post(d.toolUrl, withServers({
           name: call.function.name, arguments: call.function.arguments,
           always_approve: alwaysApprove === true, chat_id: chatId,
           artifact_ids: artifacts.map(function (item) { return item.id; })
-        })
+        }))
           .then(function (res) {
             if (res.always_approved && meta) meta.always_approved = true;
             status.remove(); finish(res.content, res.is_error, res.artifacts);

@@ -1493,7 +1493,7 @@ through a filesystem MCP server instead.
 | `CHAT_SYSTEM_PROMPT` | built in | System prompt sent with every request |
 | `CHAT_LLM_TIMEOUT` / `MCP_PROXY_REQUEST_TIMEOUT` | `100` / `10` s | LLM wait; default MCP request timeout (servers may override it) |
 | `MCP_PROXY_USER_REQUEST_TIMEOUT_MAX` | `900` s | Upper bound for the request timeout a user sets on a server page |
-| `CHAT_MAX_TOOLS` | `128` | Maximum tools sent to the model; set a positive value supported by the LLM provider |
+| `CHAT_MAX_TOOLS` | `128` | Maximum tools sent to the model (does not stop an approved call to a tool in the chat scope); set a positive value supported by the LLM provider |
 | `CHAT_TOOLS_LIST_TIMEOUT` | `30` s | Wait for one server's tool list (a cold stdio proxy needs 10-15 s to start) |
 | `CHAT_TOOLS_LIST_CONCURRENCY` | `3` | Servers whose tools the chat lists at the same time; more cold starts at once miss their startup handshake |
 | `CHAT_TOOLS_CONTEXT_SHARE` | `0.5` | Share of the input budget tool definitions may take before the model picks servers per message |

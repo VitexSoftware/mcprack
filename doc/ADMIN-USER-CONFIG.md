@@ -54,7 +54,9 @@ The chat heading shows the number of tools sent to the model, the number of
 servers contributing tools, and the number of selected servers. The default
 `CHAT_MAX_TOOLS=128` limits the tools in each chat request. Administrators may
 increase it for providers that support more tools. If tools are omitted by
-this limit or the pagination limit, the chat displays a warning.
+this limit or the pagination limit, the chat displays a warning. The limit
+only bounds what the model is offered; a tool call is checked against the
+selected servers (or group), not against this limit.
 The context meter estimates the next request, including tool definitions and
 the draft, against the input budget derived from `RECOMMENDED_LLM_CONTEXT_WINDOW`.
 Its QVUMeter-inspired segments warn above 100%: the chat may trim old turns or

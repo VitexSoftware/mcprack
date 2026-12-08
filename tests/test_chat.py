@@ -1054,3 +1054,39 @@ def test_server_page_shows_user_timeout_form(app, client, erin):
     client.post(f"/server/{server_uuid}/timeout", data={"request_timeout": "300"})
     html = client.get(f"/server/{server_uuid}").get_data(as_text=True)
     assert 'id="user-request-timeout"' in html and 'value="300"' in html
+
+
+def test_tool_runs_when_cut_off_by_limit_and_scope_is_honoured(app, client, erin, monkeypatch):
+    with app.app_context():
+        other = McpServer(name="alpha", label="Alpha", transport="stdio", command="/bin/true", enabled=True)
+        db.session.add(other)
+        db.session.flush()
+        db.session.add(UserServerSelection(user_id=erin["user"], server_id=other.id))
+        other_id = other.id
+        db.session.commit()
+
+    monkeypatch.setattr(chat.catalog, "_chat_relay_url", lambda user, server_id: server_id)
+
+    def rpc(url, method, params, **kwargs):
+        if method == "tools/list":
+            return {"tools": [{"name": "one"}, {"name": "two"}] if url == other_id else [{"name": "problem"}]}
+        return {"content": [{"type": "text", "text": "ok"}]}
+
+    monkeypatch.setattr(probe, "rpc", rpc)
+    app.config["CHAT_MAX_TOOLS"] = 1
+    _login(client)
+    # "zabbix_problem" sorts after "alpha_*" and is cut off by the limit of 1
+    offered = [t["name"] for t in client.get("/chat/api/tools").get_json()["tools"]]
+    assert "zabbix_problem" not in offered
+    resp = client.post("/chat/api/tool", json={"name": "zabbix_problem", "arguments": {}})
+    assert resp.status_code == 200, resp.get_json()
+    # a scope that excludes the server still refuses the tool
+    resp = client.post("/chat/api/tool", json={"name": "zabbix_problem", "arguments": {}, "servers": [other_id]})
+    assert resp.status_code == 400
+    assert resp.get_json()["error"] == "this tool is not available to you"
+
+
+def test_chat_js_sends_server_scope_with_tool_calls():
+    from pathlib import Path
+    source = (Path(chat.__file__).parent / "static" / "chat.js").read_text()
+    assert "post(d.toolUrl, withServers(" in source

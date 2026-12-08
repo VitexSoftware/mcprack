@@ -410,7 +410,7 @@ def _approval_valid(row, fingerprint, oldest):
     return oldest is None or (created is not None and created >= oldest)
 
 
-def _user_tools(user, servers, refresh=False):
+def _user_tools(user, servers, refresh=False, cap=True):
     """Return tool entries, server errors and whether any tools were omitted.
     Each server is
     listed through its own chat relay, in parallel, and cached briefly per
@@ -477,7 +477,7 @@ def _user_tools(user, servers, refresh=False):
     ) > limit
     for server in servers:
         for tool in found.get(server.id, ([], False))[0]:
-            if len(entries) >= limit:
+            if cap and len(entries) >= limit:
                 break
             alias = _alias(f"{server.name}_{tool['name']}", taken)
             taken.add(alias)
@@ -1617,10 +1617,15 @@ def tool():
         scope = _scope_servers(current_user, _requested_server_ids(body.get("servers")))
     except ChatError as exc:
         return _error(str(exc))
-    entries, _errors, _incomplete = _user_tools(current_user, scope)
+    # The tool limit only bounds what is offered to the model; whatever the
+    # caller's scope lists may run, so a tool cut off by the limit still works.
+    entries, _errors, _incomplete = _user_tools(current_user, scope, cap=False)
     if alias not in entries:
-        entries, _errors, _incomplete = _user_tools(current_user, scope, refresh=True)
+        entries, errors, _incomplete = _user_tools(current_user, scope, refresh=True, cap=False)
     if alias not in entries:
+        for server in scope:
+            if server.name in errors and alias.startswith(_ALIAS_UNSAFE.sub("_", server.name) + "_"):
+                return _error(f"MCP server '{server.label or server.name}' is not answering right now: {errors[server.name]}")
         return _error("this tool is not available to you")
 
     entry = entries[alias]
