@@ -217,6 +217,144 @@ def user_revoke_tokens(username):
     click.echo(f"All tokens of '{username}' revoked; they must download a new configuration.")
 
 
+@user_cli.group("token")
+def user_token():
+    """Manage a user's personal API tokens (create, list, revoke one)."""
+
+
+@user_token.command("create")
+@click.argument("username")
+@click.option("--name", required=True, help="Token name, shown in the token list.")
+@click.option(
+    "--scope", "scopes", multiple=True, metavar="SCOPE",
+    help="Restrict the token to this scope (repeatable). Omit for an unrestricted token.",
+)
+@click.option(
+    "--expires-in-days", type=click.IntRange(min=1, max=3650), default=None,
+    help="Lifetime in days (default: API_TOKEN_DEFAULT_EXPIRY_DAYS, 90).",
+)
+@click.option("--no-expiry", is_flag=True, help="Create a token that never expires.")
+@click.option(
+    "--output", type=click.Path(dir_okay=False, writable=True), default=None,
+    help="Write the raw token to this file (mode 0600) instead of printing it.",
+)
+def user_token_create(username, name, scopes, expires_in_days, no_expiry, output):
+    """Create a personal API token for USERNAME, as POST /api/v1/tokens does
+    for a signed-in user. The raw token is shown only once: printed alone on
+    stdout (so `$(mcprack user token create ...)` captures it) or written to
+    --output, which keeps it out of the terminal and shell history.
+
+    Example, a token for a MultiFlexi agent run (MCP proxy + LLM gateway):
+
+      mcprack user token create vitex --name multiflexi --scope proxy:access
+      --scope config:read --scope llm:access --expires-in-days 365
+      --output /root/vitex.token
+    """
+    from datetime import datetime, timedelta, timezone
+
+    from . import audit
+    from .models import API_TOKEN_SCOPE_ALL, API_TOKEN_SCOPES, ApiToken
+
+    user = _get_user_or_fail(username)
+    name = name.strip()
+    if not name:
+        raise click.ClickException("--name must not be empty.")
+    if no_expiry and expires_in_days is not None:
+        raise click.ClickException("Use either --expires-in-days or --no-expiry, not both.")
+
+    scope_list = sorted(set(scopes))
+    unknown = [s for s in scope_list if s not in API_TOKEN_SCOPES and s != API_TOKEN_SCOPE_ALL]
+    if unknown:
+        raise click.ClickException(
+            f"Unknown scope(s): {', '.join(unknown)}. Valid: {', '.join(API_TOKEN_SCOPES)}."
+        )
+    if API_TOKEN_SCOPE_ALL in scope_list:
+        scope_list = []  # "*" means unrestricted, stored as NULL
+    if not user.is_admin and any(s.startswith("admin:") for s in scope_list):
+        raise click.ClickException(f"'{username}' is not an admin; admin:* scopes would grant nothing.")
+
+    if no_expiry:
+        expires_at = None
+    else:
+        days = expires_in_days or int(current_app.config.get("API_TOKEN_DEFAULT_EXPIRY_DAYS", 90))
+        expires_at = datetime.now(timezone.utc) + timedelta(days=days) if days > 0 else None
+
+    raw, token = ApiToken.generate(name, user.id, expires_at=expires_at, scopes=scope_list or None)
+
+    if output:
+        # Create the file 0600 before any secret is written to it.
+        fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+            os.write(fd, (raw + "\n").encode())
+        finally:
+            os.close(fd)
+
+    db.session.add(token)
+    db.session.commit()
+    audit.log_audit_event(
+        "credential_access", "success", user=user,
+        error_message=f"API token '{name}' created by `mcprack user token create`",
+    )
+
+    scope_text = ", ".join(scope_list) if scope_list else "unrestricted"
+    expiry_text = expires_at.date().isoformat() if expires_at else "never"
+    summary = f"Token #{token.id} '{name}' for '{username}' created (scopes: {scope_text}; expires: {expiry_text})."
+    if output:
+        click.echo(f"{summary} Written to {output}.")
+    else:
+        click.echo(summary, err=True)
+        click.echo(raw)
+
+
+@user_token.command("list")
+@click.argument("username")
+@click.option("--all", "show_all", is_flag=True, help="Include revoked and expired tokens.")
+def user_token_list(username, show_all):
+    """List USERNAME's API tokens (prefix only - the raw value is never stored)."""
+    from .models import ApiToken
+
+    user = _get_user_or_fail(username)
+    tokens = ApiToken.query.filter_by(user_id=user.id).order_by(ApiToken.id).all()
+    shown = 0
+    for t in tokens:
+        if not show_all and (t.is_revoked or t.is_expired):
+            continue
+        shown += 1
+        state = "revoked" if t.is_revoked else ("expired" if t.is_expired else "active")
+        scopes = ",".join(t.scope_list) if t.scope_list is not None else "*"
+        expires = t.expires_at_utc.date().isoformat() if t.expires_at_utc else "never"
+        click.echo(f"{t.id}\t{t.prefix}…\t{t.name}\t{scopes}\texpires {expires}\t{state}")
+    if not shown:
+        click.echo(f"No {'' if show_all else 'active '}tokens for '{username}'.")
+
+
+@user_token.command("revoke")
+@click.argument("username")
+@click.argument("token_id", type=int)
+def user_token_revoke(username, token_id):
+    """Revoke one of USERNAME's API tokens by id (see `user token list`)."""
+    from datetime import datetime, timezone
+
+    from . import audit
+    from .models import ApiToken
+
+    user = _get_user_or_fail(username)
+    token = ApiToken.query.filter_by(id=token_id, user_id=user.id).first()
+    if token is None:
+        raise click.ClickException(f"'{username}' has no token #{token_id}.")
+    if token.is_revoked:
+        click.echo(f"Token #{token_id} is already revoked.")
+        return
+    token.revoked_at = datetime.now(timezone.utc)
+    db.session.commit()
+    audit.log_audit_event(
+        "credential_access", "success", user=user,
+        error_message=f"API token '{token.name}' revoked by `mcprack user token revoke`",
+    )
+    click.echo(f"Token #{token_id} '{token.name}' of '{username}' revoked.")
+
+
 @user_cli.command("mfa-reset")
 @click.argument("username")
 def user_mfa_reset(username):

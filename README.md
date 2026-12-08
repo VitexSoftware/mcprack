@@ -330,6 +330,10 @@ mcprack user disable alice                     # blocks login without deleting
 mcprack user promote alice
 mcprack user demote alice
 mcprack user revoke-tokens alice               # proxy URLs, API and OAuth tokens; stops their MCP servers
+mcprack user token create alice --name ci --scope proxy:access --scope llm:access \
+    --expires-in-days 365 --output /root/alice.token   # one token; raw value only in the 0600 file
+mcprack user token list alice                  # --all includes revoked/expired
+mcprack user token revoke alice 42
 mcprack user mfa-status alice
 mcprack user mfa-reset alice
 mcprack user delete alice --yes

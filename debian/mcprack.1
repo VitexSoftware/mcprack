@@ -80,6 +80,27 @@ Grant admin privileges to a user.
 .TP
 .BI "user demote " USERNAME
 Revoke admin privileges from a user.
+.TP
+.BI "user token create " "USERNAME --name NAME [--scope SCOPE]... [--expires-in-days DAYS | --no-expiry] [--output FILE]"
+Create a personal API token for the user, as the web UI and
+.B POST /api/v1/tokens
+do. Without
+.B --scope
+the token is unrestricted; repeat
+.B --scope
+to restrict it (e.g. proxy:access, config:read, llm:access).
+Without an expiry option the token lives API_TOKEN_DEFAULT_EXPIRY_DAYS (90) days.
+The raw token is shown only once: alone on stdout, or written to
+.I FILE
+created with mode 0600 so it stays out of the terminal and shell history.
+.TP
+.BI "user token list " "USERNAME [--all]"
+List the user's active API tokens (id, prefix, name, scopes, expiry);
+.B --all
+includes revoked and expired ones.
+.TP
+.BI "user token revoke " "USERNAME TOKEN_ID"
+Revoke one API token.
 .SS server \- manage MCP catalog servers
 .TP
 .B server list

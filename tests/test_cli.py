@@ -345,3 +345,72 @@ def test_server_import_env_unknown_server_fails(app, tmp_path):
         result = runner.invoke(args=["server", "import-env", "ghost", str(dotenv_file)])
         assert result.exit_code != 0
         assert "No such MCP server" in result.output
+
+
+def test_user_token_create_prints_raw_token_once(app):
+    from mcprack.models import ApiToken
+
+    with app.app_context():
+        user = _make_user("tok")
+        runner = app.test_cli_runner()
+        result = runner.invoke(args=[
+            "user", "token", "create", "tok", "--name", "agent",
+            "--scope", "proxy:access", "--scope", "config:read", "--expires-in-days", "30",
+        ])
+        assert result.exit_code == 0, result.output
+        raw = result.stdout.strip().splitlines()[-1]
+        assert raw.startswith("mcpk_")
+        token = ApiToken.query.filter_by(user_id=user.id).one()
+        assert token.name == "agent"
+        assert sorted(token.scope_list) == ["config:read", "proxy:access"]
+        assert token.expires_at is not None
+        assert raw not in result.stderr
+
+
+def test_user_token_create_output_file_is_private(app, tmp_path):
+    import os
+    import stat
+
+    with app.app_context():
+        _make_user("tok")
+        out = tmp_path / "t.token"
+        runner = app.test_cli_runner()
+        result = runner.invoke(args=["user", "token", "create", "tok", "--name", "x", "--no-expiry", "--output", str(out)])
+        assert result.exit_code == 0, result.output
+        assert "mcpk_" not in result.output
+        assert out.read_text().startswith("mcpk_")
+        assert stat.S_IMODE(os.stat(out).st_mode) == 0o600
+        assert "expires: never" in result.output
+
+
+def test_user_token_create_rejects_bad_input(app):
+    with app.app_context():
+        _make_user("tok")
+        runner = app.test_cli_runner()
+        bad_scope = runner.invoke(args=["user", "token", "create", "tok", "--name", "x", "--scope", "nope"])
+        assert bad_scope.exit_code != 0 and "Unknown scope" in bad_scope.output
+        not_admin = runner.invoke(args=["user", "token", "create", "tok", "--name", "x", "--scope", "admin:read"])
+        assert not_admin.exit_code != 0
+        both = runner.invoke(args=["user", "token", "create", "tok", "--name", "x", "--no-expiry", "--expires-in-days", "5"])
+        assert both.exit_code != 0
+        missing = runner.invoke(args=["user", "token", "create", "ghost", "--name", "x"])
+        assert missing.exit_code != 0
+
+
+def test_user_token_list_and_revoke(app):
+    from mcprack.models import ApiToken
+
+    with app.app_context():
+        user = _make_user("tok")
+        runner = app.test_cli_runner()
+        runner.invoke(args=["user", "token", "create", "tok", "--name", "first"])
+        token = ApiToken.query.filter_by(user_id=user.id).one()
+        listed = runner.invoke(args=["user", "token", "list", "tok"])
+        assert "first" in listed.output and "active" in listed.output
+        revoked = runner.invoke(args=["user", "token", "revoke", "tok", str(token.id)])
+        assert revoked.exit_code == 0
+        assert db.session.get(ApiToken, token.id).is_revoked
+        assert "No active tokens" in runner.invoke(args=["user", "token", "list", "tok"]).output
+        assert "revoked" in runner.invoke(args=["user", "token", "list", "tok", "--all"]).output
+        other = _make_user("other")
+        assert runner.invoke(args=["user", "token", "revoke", "other", str(token.id)]).exit_code != 0
