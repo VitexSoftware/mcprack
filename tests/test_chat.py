@@ -837,7 +837,7 @@ def test_the_page_carries_the_render_url(client, erin):
 
 
 @pytest.mark.parametrize("locale", ["en", "cs", "sk"])
-def test_context_meter_renders_above_send_for_each_locale(client, erin, locale):
+def test_context_meter_renders_below_composer_for_each_locale(client, erin, locale):
     _login(client)
     with client.session_transaction() as session:
         session["locale"] = locale
@@ -845,7 +845,7 @@ def test_context_meter_renders_above_send_for_each_locale(client, erin, locale):
     response = client.get("/chat/")
     assert response.status_code == 200
     html = response.get_data(as_text=True)
-    assert html.index('id="chat-form"') < html.index('id="chat-context-meter"') < html.index('id="chat-send"')
+    assert html.index('id="chat-form"') < html.index('id="chat-send"') < html.index('id="chat-context-meter"')
     assert html.count('class="chat-context-segment ') == 40
     assert 'id="chat-quota-meter"' in html
     assert 'role="progressbar"' in html

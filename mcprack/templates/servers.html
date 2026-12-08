@@ -47,25 +47,6 @@
     </div>
   </div>
 
-  <div id="group-edit-bar" class="group-edit-bar" hidden role="group" aria-label="{{ _('Group editor') }}">
-    <p class="mb-0"><strong>{{ _('Editing a group:') }}</strong>
-      {{ _('the checkboxes below now belong to the group, not to your subscriptions.') }}</p>
-    <div class="group-edit-fields">
-      <label for="group-name">{{ _('Name') }}</label>
-      <input type="text" id="group-name" class="form-control" maxlength="100" autocomplete="off">
-      <span id="group-scope-box" hidden>
-        <label for="group-scope">{{ _('Visible to') }}</label>
-        <select id="group-scope" class="form-control"></select>
-      </span>
-      <span id="group-count" class="text-muted" role="status"></span>
-    </div>
-    <div class="flex-gap-wrap">
-      <button type="button" id="group-save" class="btn btn-primary">{{ _('Save group') }}</button>
-      <button type="button" id="group-save-new" class="btn btn-secondary">{{ _('Save as new group') }}</button>
-      <button type="button" id="group-cancel" class="btn btn-secondary">{{ _('Cancel') }}</button>
-    </div>
-  </div>
-  <p id="group-message" class="text-sm" role="alert" hidden></p>
 </section>
 {% endif %}
 
@@ -178,6 +159,26 @@
     <p class="text-muted">{{ _('No MCP servers are registered yet.') }}</p>
     {% endif %}
   </form>
+
+  <div id="group-edit-bar" class="group-edit-bar" hidden role="group" aria-label="{{ _('Group editor') }}">
+    <p class="mb-0"><strong>{{ _('Editing a group:') }}</strong>
+      {{ _('the checkboxes below now belong to the group, not to your subscriptions.') }}</p>
+    <div class="group-edit-fields">
+      <label for="group-name">{{ _('Name') }}</label>
+      <input type="text" id="group-name" class="form-control" maxlength="100" autocomplete="off">
+      <span id="group-scope-box" hidden>
+        <label for="group-scope">{{ _('Visible to') }}</label>
+        <select id="group-scope" class="form-control"></select>
+      </span>
+      <span id="group-count" class="text-muted" role="status"></span>
+    </div>
+    <div class="flex-gap-wrap">
+      <button type="button" id="group-save" class="btn btn-primary">{{ _('Save group') }}</button>
+      <button type="button" id="group-save-new" class="btn btn-secondary">{{ _('Save as new group') }}</button>
+      <button type="button" id="group-cancel" class="btn btn-secondary">{{ _('Cancel') }}</button>
+    </div>
+  </div>
+  <p id="group-message" class="text-sm" role="alert" hidden></p>
 </section>
 
 <script src="{{ url_for('static', filename='catalog-selection.js') }}"></script>

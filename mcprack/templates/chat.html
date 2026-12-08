@@ -65,9 +65,10 @@
   </div>
   {% else %}
   {% if not has_servers %}
-  <p class="text-sm text-muted">{{ _('You have no MCP servers selected, so the assistant has no tools.') }} <a href="{{ url_for('catalog.servers') }}">{{ _('Browse MCP servers') }}</a></p>
+  <p class="text-sm text-muted chat-empty-hint">{{ _('You have no MCP servers selected, so the assistant has no tools.') }} <a href="{{ url_for('catalog.servers') }}">{{ _('Browse MCP servers') }}</a></p>
   {% endif %}
 
+  <div class="chat-extras">
   <details id="chat-approvals" class="chat-approvals">
     <summary>{{ _('Always-run tools') }}</summary>
     <p class="text-sm text-muted">{{ _('These tools run without asking. An approval lapses when the tool or its server changes, when you lose access to the server, or after %(days)s days.', days=config.get('CHAT_TOOL_APPROVAL_DAYS', 90)) if config.get('CHAT_TOOL_APPROVAL_DAYS', 90) else _('These tools run without asking. An approval lapses when the tool or its server changes, or when you lose access to the server.') }}</p>
@@ -89,6 +90,7 @@
     </div>
     <ul id="chat-history-list" class="chat-history-list"></ul>
   </details>
+  </div>
 
   <div id="chat"
        data-approvals-url="{{ url_for('chat.approvals') }}"
@@ -215,37 +217,37 @@
     <form id="chat-form" class="chat-form">
       <textarea id="chat-input" rows="3" placeholder="{{ _('Message… (Enter to send, Shift+Enter for a new line, /help for commands)') }}" aria-label="{{ _('Message') }}"></textarea>
       <div class="chat-form-actions">
-        <div class="chat-meters-row">
-          <div class="chat-context" role="status" aria-live="polite">
-            <div>
-              <span id="chat-context-label">{{ _('Estimating context…') }}</span>
-              <span id="chat-context-note"></span>
-            </div>
-            <div id="chat-context-meter" class="chat-context-meter" role="progressbar"
-                 aria-labelledby="chat-context-label" aria-valuemin="0" aria-valuemax="100">
-              {% for index in range(20) %}
-              <span class="chat-context-segment {% if index < 14 %}is-green{% elif index < 18 %}is-yellow{% else %}is-red{% endif %}"></span>
-              {% endfor %}
-            </div>
-          </div>
-          <div class="chat-context chat-usage" role="status" aria-live="polite">
-            <span id="chat-usage-label">{{ _('Used: 0 tokens') }}</span>
-          </div>
-          <div class="chat-context chat-quota" role="status" aria-live="polite">
-            <div>
-              <span id="chat-quota-label">{{ _('Storage: checking…') }}</span>
-            </div>
-            <div id="chat-quota-meter" class="chat-context-meter" role="progressbar"
-                 aria-labelledby="chat-quota-label" aria-valuemin="0" aria-valuemax="100">
-              {% for index in range(20) %}
-              <span class="chat-context-segment {% if index < 14 %}is-green{% elif index < 18 %}is-yellow{% else %}is-red{% endif %}"></span>
-              {% endfor %}
-            </div>
-          </div>
-        </div>
         <button type="submit" id="chat-send" class="btn btn-primary">{{ _('Send') }}</button>
       </div>
     </form>
+    <div class="chat-meters-row chat-status">
+      <div class="chat-context" role="status" aria-live="polite">
+        <div>
+          <span id="chat-context-label">{{ _('Estimating context…') }}</span>
+          <span id="chat-context-note"></span>
+        </div>
+        <div id="chat-context-meter" class="chat-context-meter" role="progressbar"
+             aria-labelledby="chat-context-label" aria-valuemin="0" aria-valuemax="100">
+          {% for index in range(20) %}
+          <span class="chat-context-segment {% if index < 14 %}is-green{% elif index < 18 %}is-yellow{% else %}is-red{% endif %}"></span>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="chat-context chat-usage" role="status" aria-live="polite">
+        <span id="chat-usage-label">{{ _('Used: 0 tokens') }}</span>
+      </div>
+      <div class="chat-context chat-quota" role="status" aria-live="polite">
+        <div>
+          <span id="chat-quota-label">{{ _('Storage: checking…') }}</span>
+        </div>
+        <div id="chat-quota-meter" class="chat-context-meter" role="progressbar"
+             aria-labelledby="chat-quota-label" aria-valuemin="0" aria-valuemax="100">
+          {% for index in range(20) %}
+          <span class="chat-context-segment {% if index < 14 %}is-green{% elif index < 18 %}is-yellow{% else %}is-red{% endif %}"></span>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
   </div>
   {% endif %}
 </section>
