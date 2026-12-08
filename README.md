@@ -1423,6 +1423,10 @@ and credentials apply exactly as for any MCP client. Nothing runs on the
 mcprack host itself (no shell, no file access); give the assistant files
 through a filesystem MCP server instead.
 
+While the LLM is answering, the pixel inchworm (a looper caterpillar) crawls
+across the chat. It is also the mcprack logo (`mcprack/static/mcprack-app-icon.svg`,
+the favicon, the AppStream icon and `social-preview.png`).
+
 - Every tool call is shown with its arguments and runs only after the user
   clicks **Run** (or **Deny**). Tools annotated `readOnlyHint` can be approved
   automatically with *Auto-approve read-only tools*. **Always run** executes
@@ -1445,9 +1449,15 @@ through a filesystem MCP server instead.
   small server icon is shown next to its tool calls in the conversation.
   Valid JSON in tool arguments, tool results, and fenced `json` replies is
   syntax-highlighted; other output remains plain text.
-- Message times are displayed in the browser. **Download Markdown** and
-  **Download JSON** export the current tab's conversation without uploading
-  it to mcprack. While the model is answering, a small pixel caterpillar of
+- Message times are displayed in the browser. **Download Markdown**,
+  **Download HTML** and **Download JSON** export the current tab's
+  conversation without uploading it to mcprack. The HTML export is one
+  self-contained file that works offline: a snapshot of the conversation as
+  shown, with images embedded as `data:` URIs, styles and script inline
+  (`static/chat-export.css`, `static/chat-export-viewer.js`; a strict
+  Content-Security-Policy forbids any network access) and JSON in tool
+  arguments/results and `json` replies as a collapsible tree (raw text and
+  expand/collapse-all available). Other chat files are listed by name only. While the model is answering, a small pixel caterpillar of
   the Larentiinae subfamily (a geometrid looper) walks across the chat: legs
   only at the front and rear, so it pulls its back end up into a loop and
   then stretches its front forward. It rests stiffly like a twig and

@@ -69,6 +69,10 @@ def test_page_and_nav_when_llm_configured(client, erin):
     assert 'id="chat"' in html and "qwen" in html
     assert 'id="chat-server-strip"' in html
     assert 'id="chat-download-md"' in html and 'id="chat-download-json"' in html
+    assert 'id="chat-download-html"' in html
+    assert "data-export-css-url" in html and "data-export-js-url" in html
+    for asset in ("chat-export.css", "chat-export-viewer.js"):
+        assert client.get("/static/" + asset).status_code == 200
     assert 'id="pixel-caterpillar-scene"' in html
     assert "pixel-caterpillar.js" in html and "window.pixelCaterpillar.start" not in html
     assert 'href="/chat/"' in client.get("/").get_data(as_text=True)

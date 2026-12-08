@@ -1,0 +1,90 @@
+/* Stylesheet embedded into the HTML export of a chat (see chat.js htmlExport). */
+:root {
+  --bg: #f6f7f9; --surface: #fff; --text: #1d2330; --muted: #5d6677; --border: #d5d9e0;
+  --primary: #2f5fd0; --on-primary: #fff; --ok: #1d7a46; --warn: #a15c00; --err: #b3261e;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171d; --surface: #1d222b; --text: #e6e9ef; --muted: #9aa3b2; --border: #343b48;
+    --primary: #4a78e0; --ok: #5fcb8b; --warn: #e3a64a; --err: #ff8a80;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.export-head, .chat-log { max-width: 56rem; margin: 0 auto; padding: 1rem; }
+.export-head { border-bottom: 1px solid var(--border); }
+.export-head h1 { margin: 0 0 .25rem; font-size: 1.4rem; }
+.export-meta { margin: 0; color: var(--muted); font-size: .85rem; }
+.export-actions { margin-top: .75rem; display: flex; gap: .5rem; }
+.export-actions button {
+  font: inherit; font-size: .85rem; padding: .25rem .75rem; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text);
+}
+.chat-log { display: flex; flex-direction: column; gap: .75rem; }
+.chat-msg {
+  max-width: min(48rem, 92%); padding: .5rem .9rem; border-radius: 10px;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.chat-msg.markdown-body { white-space: normal; }
+.chat-msg-time { display: block; margin-top: .25rem; font-size: .75rem; opacity: .62; }
+.chat-user { align-self: flex-end; background: var(--primary); color: var(--on-primary); }
+.chat-user .chat-msg-time { text-align: right; }
+.chat-assistant { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); }
+.chat-note { align-self: center; color: var(--muted); font-size: .85rem; }
+.chat-error { align-self: stretch; color: var(--err); border: 1px solid var(--err); }
+.chat-tool {
+  align-self: flex-start; width: min(48rem, 92%); padding: .5rem .9rem;
+  border: 1px dashed var(--border); border-radius: 10px; background: var(--surface);
+}
+.chat-tool-head { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.chat-tool-head strong { flex: 1; min-width: 0; }
+.chat-tool-server { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: 50%; }
+.chat-tool-icon { display: block; width: 20px; height: 20px; border-radius: 50%; object-fit: contain; }
+.badge { font-size: .7rem; padding: 0 .4rem; border-radius: 999px; border: 1px solid currentColor; }
+.badge-success { color: var(--ok); }
+.badge-error { color: var(--err); }
+.chat-tool > .chat-msg-time { color: var(--muted); }
+pre {
+  max-height: 24rem; overflow: auto; margin: .4rem 0 0; font: .78rem/1.45 var(--mono);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.markdown-body pre, .markdown-body code { font-family: var(--mono); }
+.markdown-body p, .markdown-body ul, .markdown-body ol, .markdown-body pre,
+.markdown-body blockquote, .markdown-body table { margin: 0 0 .6rem; }
+.markdown-body > :first-child { margin-top: 0; }
+.markdown-body > :last-child { margin-bottom: 0; }
+.markdown-body table { border-collapse: collapse; }
+.markdown-body th, .markdown-body td { border: 1px solid var(--border); padding: .2rem .5rem; }
+.markdown-body a { color: var(--primary); }
+.chat-tool-result summary, .chat-reasoning summary { cursor: pointer; color: var(--muted); }
+.chat-tool-result.is-error summary { color: var(--err); }
+.chat-reasoning { align-self: flex-start; max-width: min(48rem, 92%); color: var(--muted); font-size: .85rem; }
+.chat-tool-artifact { display: flex; flex-direction: column; gap: .25rem; margin-top: .5rem; }
+.chat-tool-artifact-image {
+  max-width: 100%; max-height: 32rem; border: 1px solid var(--border); border-radius: 8px; object-fit: contain;
+}
+.json-key { color: var(--primary); }
+.json-string { color: var(--ok); }
+.json-number { color: var(--warn); }
+.json-boolean { font-weight: 600; color: #8f4fd0; }
+.json-null { color: var(--muted); font-style: italic; }
+.json-punctuation { color: var(--muted); }
+/* JSON tree built by the embedded viewer */
+.json-tree { font: .78rem/1.5 var(--mono); margin: .4rem 0 0; max-height: 28rem; overflow: auto; }
+.json-tree details { margin-left: 1rem; }
+.json-tree > details, .json-tree > .jt-leaf { margin-left: 0; }
+.json-tree summary { cursor: pointer; list-style-position: outside; }
+.json-tree .jt-leaf { margin-left: 1rem; overflow-wrap: anywhere; }
+.json-tree .jt-hint { color: var(--muted); }
+.json-toggle { font: inherit; font-size: .72rem; margin-top: .3rem; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--muted); }
+@media print {
+  body { background: #fff; color: #000; }
+  .export-actions, .json-toggle { display: none; }
+  pre, .json-tree { max-height: none; }
+}

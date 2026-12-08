@@ -47,6 +47,7 @@
           <button type="button" id="chat-compact" class="btn btn-secondary" title="{{ _('Replace the conversation with its summary to free the context window (/compact)') }}">{{ _('Compact') }}</button>
           <button type="button" id="chat-save" class="btn btn-secondary">{{ _('Save chat') }}</button>
           <button type="button" id="chat-download-md" class="btn btn-secondary">{{ _('Download Markdown') }}</button>
+          <button type="button" id="chat-download-html" class="btn btn-secondary" title="{{ _('One self-contained file: images, styles and an expandable JSON view included; works offline.') }}">{{ _('Download HTML') }}</button>
           <button type="button" id="chat-download-json" class="btn btn-secondary">{{ _('Download JSON') }}</button>
         </div>
       </details>
@@ -133,6 +134,14 @@
        data-t-tools-summary="{{ _('Tools available to the model: {tools} from {servers} servers (selected: {selected})') }}"
        data-t-tools-unavailable="{{ _('Could not load available tools.') }}"
        data-t-export-title="{{ _('mcprack chat') }}"
+       data-export-css-url="{{ url_for('static', filename='chat-export.css') }}"
+       data-export-js-url="{{ url_for('static', filename='chat-export-viewer.js') }}"
+       data-t-export-failed="{{ _('The HTML export failed:') }}"
+       data-t-exported-at="{{ _('Exported {date}') }}"
+       data-t-expand-all="{{ _('Expand all') }}"
+       data-t-collapse-all="{{ _('Collapse all') }}"
+       data-t-raw="{{ _('Raw') }}"
+       data-t-tree="{{ _('Tree') }}"
        data-t-context-value="{{ _('Estimated context: {used} / {limit} tokens ({percent})') }}"
        data-t-context-unknown="{{ _('Estimated context: {used} tokens; limit not configured') }}"
        data-t-context-unavailable="{{ _('Context estimate unavailable') }}"

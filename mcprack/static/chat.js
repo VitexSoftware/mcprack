@@ -1076,6 +1076,105 @@
     return lines.join('\n');
   }
 
+  // --- self-contained HTML export -------------------------------------------------------
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+  function fetchText(url) {
+    return fetch(url, { credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    });
+  }
+  function toDataUri(url) {
+    return fetch(url, { credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.blob();
+    }).then(function (blob) {
+      return new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onload = function () { resolve(reader.result); };
+        reader.onerror = function () { reject(reader.error); };
+        reader.readAsDataURL(blob);
+      });
+    });
+  }
+  function unwrap(node, keepText) {
+    var parent = node.parentNode;
+    if (!parent) return;
+    if (keepText) {
+      parent.insertBefore(el('span', null, node.textContent), node);
+    } else {
+      while (node.firstChild) parent.insertBefore(node.firstChild, node);
+    }
+    parent.removeChild(node);
+  }
+  // A static copy of what the log shows now: nothing interactive, images inline.
+  function exportedLog() {
+    var copy = log.cloneNode(true);
+    copy.removeAttribute('id');
+    copy.removeAttribute('aria-live');
+    Array.prototype.forEach.call(copy.querySelectorAll('[hidden], button, input, .chat-tool-actions'), function (n) { n.remove(); });
+    Array.prototype.forEach.call(copy.querySelectorAll('[aria-busy], [data-call-id], [data-tool-name], [data-server-id]'), function (n) {
+      n.removeAttribute('aria-busy'); n.removeAttribute('data-call-id');
+      n.removeAttribute('data-tool-name'); n.removeAttribute('data-server-id');
+    });
+    Array.prototype.forEach.call(copy.querySelectorAll('a[href]'), function (a) {
+      var href = a.getAttribute('href') || '';
+      if (a.classList.contains('chat-tool-artifact-link')) unwrap(a, true);       // file is not part of the export
+      else if (a.classList.contains('chat-tool-server') || a.classList.contains('chat-tool-image')) unwrap(a, false);
+      else if (!/^(https?:|mailto:)/i.test(href)) unwrap(a, false);               // relative link would be dead
+      else { a.target = '_blank'; a.rel = 'noopener noreferrer nofollow'; }
+    });
+    Array.prototype.forEach.call(copy.querySelectorAll('pre.json-highlighted, code.language-json'), function (n) {
+      n.setAttribute('data-json', n.textContent);
+    });
+    return copy;
+  }
+  function inlineImages(root) {
+    var cache = {};
+    var images = Array.prototype.slice.call(root.querySelectorAll('img'));
+    return Promise.all(images.map(function (img) {
+      var src = img.getAttribute('src') || '';
+      if (/^data:/i.test(src)) return null;
+      cache[src] = cache[src] || toDataUri(src);
+      return cache[src].then(function (uri) { img.setAttribute('src', uri); img.removeAttribute('loading'); })
+        .catch(function () { img.replaceWith(el('span', 'chat-note', img.alt || '')); });
+    }));
+  }
+  function selectedLabel(id) {
+    var select = document.getElementById(id);
+    if (select && select.selectedOptions && select.selectedOptions.length) return select.selectedOptions[0].textContent.trim();
+    var fixed = document.getElementById('chat-model-name');
+    return id === 'chat-model' && fixed ? fixed.textContent.trim() : '';
+  }
+  function safeInline(text) { return text.replace(/<\/(script|style)/gi, '<\\/$1'); }
+  function htmlExport() {
+    var copy = exportedLog();
+    return Promise.all([fetchText(d.exportCssUrl), fetchText(d.exportJsUrl), inlineImages(copy)]).then(function (res) {
+      var now = new Date();
+      var meta = [d.tExportedAt.replace('{date}', now.toLocaleString())];
+      var model = selectedLabel('chat-model');
+      if (model) meta.push(model);
+      var group = selectedLabel('chat-preset');
+      if (group) meta.push(group);
+      meta.push(messages.length + ' messages');
+      var lang = document.documentElement.lang || 'en';
+      return '<!DOCTYPE html>\n<html lang="' + escapeHtml(lang) + '">\n<head>\n<meta charset="utf-8">\n' +
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
+        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">\n' +
+        '<title>' + escapeHtml(d.tExportTitle) + '</title>\n<style>\n' + safeInline(res[0]) + '\n</style>\n</head>\n' +
+        '<body data-t-raw="' + escapeHtml(d.tRaw) + '" data-t-tree="' + escapeHtml(d.tTree) + '">\n' +
+        '<header class="export-head">\n<h1>' + escapeHtml(d.tExportTitle) + '</h1>\n' +
+        '<p class="export-meta">' + escapeHtml(meta.join(' · ')) + '</p>\n' +
+        '<div class="export-actions"><button type="button" id="export-expand">' + escapeHtml(d.tExpandAll) +
+        '</button><button type="button" id="export-collapse">' + escapeHtml(d.tCollapseAll) + '</button></div>\n</header>\n' +
+        copy.outerHTML + '\n<script>\n' + safeInline(res[1]) + '\n</script>\n</body>\n</html>\n';
+    });
+  }
+
   form.addEventListener('submit', function (ev) {
     ev.preventDefault();
     var text = input.value.trim();
@@ -1164,6 +1263,15 @@
   });
   document.getElementById('chat-download-md').addEventListener('click', function () {
     download(markdownExport(), 'text/markdown;charset=utf-8', 'md');
+  });
+  var htmlButton = document.getElementById('chat-download-html');
+  if (htmlButton) htmlButton.addEventListener('click', function () {
+    htmlButton.disabled = true;
+    htmlExport().then(function (html) {
+      download(html, 'text/html;charset=utf-8', 'html');
+    }).catch(function (err) {
+      bubble('error', d.tExportFailed + ' ' + err.message);
+    }).then(function () { htmlButton.disabled = false; });
   });
   document.getElementById('chat-download-json').addEventListener('click', function () {
     download(JSON.stringify({
