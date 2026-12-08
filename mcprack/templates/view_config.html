@@ -48,6 +48,21 @@
     <textarea id="cline-models-json" rows="14" readonly>{{ models_json }}</textarea>
   </div>
   {% endif %}
+  {% elif commands and client == 'hermes' %}
+  <div class="card mt-lg mb-lg">
+    <h2>{{ _('Or add the servers with the Hermes CLI') }}</h2>
+    <p class="text-sm text-muted">
+      {{ _('Save the JSON above as the mcp_servers block of ~/.hermes/config.yaml (JSON is valid YAML), or use these commands. With a token, put it in ~/.hermes/.env as MCPRACK_TOKEN (an API token with the scope proxy:access); with OAuth run hermes mcp login.') }}
+    </p>
+    <textarea id="hermes-commands" rows="{{ commands|length + 1 }}" readonly>{{ commands|join('\n') }}</textarea>
+  </div>
+  {% if llm_yaml %}
+  <div class="card mt-lg mb-lg">
+    <h2>{{ _('LLM gateway for Hermes') }}</h2>
+    <p class="text-sm text-muted">{{ _('Merge into ~/.hermes/config.yaml. Mint a key with POST /api/v1/me/llm-key (scope llm:access) and put it in ~/.hermes/.env as MCPRACK_LLM_KEY. Hermes then lists only the models you may use, and usage and cost are recorded by mcprack.') }}</p>
+    <textarea id="hermes-llm-yaml" rows="{{ llm_yaml.count('\n') + 1 }}" readonly>{{ llm_yaml }}</textarea>
+  </div>
+  {% endif %}
   {% elif commands %}
   <div class="card mt-lg mb-lg">
     <h2>{{ _('Or add the servers with the Claude Code CLI') }}</h2>

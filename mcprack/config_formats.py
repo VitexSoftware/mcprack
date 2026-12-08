@@ -209,6 +209,79 @@ def cline_commands(servers, llm=None, thinking=None):
     return lines
 
 
+# Hermes Agent (NousResearch) reads its secrets from ~/.hermes/.env and expands
+# `${VAR}` in a remote MCP server's url/headers, so - like Claude Code - its file
+# carries no credential and `hermes` is a BEARER_CLIENT (see catalog.py).
+HERMES_TOKEN_VARIABLE = "MCPRACK_TOKEN"
+HERMES_LLM_VARIABLE = "MCPRACK_LLM_KEY"
+HERMES_PROVIDER = "mcprack"
+
+
+def render_hermes_config(servers, header=True):
+    """The `mcp_servers` block of Hermes' `~/.hermes/config.yaml`: remote HTTP
+    servers whose URL carries NO secret. With `header` the credential is
+    `Authorization: Bearer ${MCPRACK_TOKEN}` (expanded from ~/.hermes/.env).
+    Without it (OAuth) the user runs `hermes mcp login <name>`.
+
+    Returned as JSON-compatible data: JSON is valid YAML, and every consumer of
+    a client config (API, CLI, admin pages) reads it as JSON."""
+    result = {}
+    for server in servers:
+        entry = {"url": _normalized_url(server.get("url"))}
+        if header:
+            entry["headers"] = {"Authorization": f"Bearer ${{{HERMES_TOKEN_VARIABLE}}}"}
+        if server.get("disabled"):
+            entry["enabled"] = False
+        result[server["name"]] = entry
+    return {"mcp_servers": result}
+
+
+def hermes_llm_config(llm):
+    """The LLM part of Hermes' config.yaml for the advertised gateway LLM
+    (see recommended_llm): a `providers.mcprack` entry, `discover_models` so
+    Hermes lists exactly the models the user may use, and the `model` block.
+    The gateway key is only referenced (`${MCPRACK_LLM_KEY}`); every client mints
+    its own (POST /api/v1/me/llm-key). `X-MCPRack-Client` labels the usage ledger.
+    None when no LLM is advertised."""
+    if not llm or not llm.get("base_url") or not llm.get("model"):
+        return None
+    # The gateway has no shared key (api_key is None there); a real shared key is
+    # never printed either - both are referenced through the variable.
+    needs_key = bool(llm.get("gateway")) or llm.get("api_key") not in (None, "", "none")
+    return {
+        "providers": {
+            HERMES_PROVIDER: {
+                "api": llm["base_url"],
+                "api_key": f"${{{HERMES_LLM_VARIABLE}}}" if needs_key else "none",
+                "discover_models": bool(llm.get("gateway")),
+                "extra_headers": {"X-MCPRack-Client": "hermes-agent"},
+            }
+        },
+        "model": {"provider": HERMES_PROVIDER, "default": llm["model"], "api_mode": "chat_completions"},
+    }
+
+
+def hermes_llm_yaml(llm):
+    """hermes_llm_config() as YAML text, or None."""
+    import yaml
+
+    config = hermes_llm_config(llm)
+    return yaml.safe_dump(config, sort_keys=False, default_flow_style=False) if config else None
+
+
+def hermes_commands(servers, header=True):
+    """`hermes mcp add` lines equivalent to render_hermes_config. Every value
+    is shell-quoted. With `header` Hermes asks for the bearer token itself and
+    stores it in ~/.hermes/.env; without it (OAuth) `--auth oauth` runs the login."""
+    import shlex
+
+    suffix = "" if header else " --auth oauth"
+    return [
+        f"hermes mcp add {shlex.quote(server['name'])} --url {shlex.quote(server['url'])}{suffix}"
+        for server in servers
+    ]
+
+
 # Share of the context window a client may fill before it has to compact the
 # conversation. Clients estimate tokens from characters (Cline: ~4 per token);
 # the Qwen tokenizer measures 2.1 (JSON) to 3.9 (Python) characters per token,

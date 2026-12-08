@@ -42,8 +42,11 @@ from .config_formats import (
     claude_code_commands,
     cline_commands,
     cline_model_info,
+    hermes_commands,
+    hermes_llm_yaml,
     recommended_llm,
     render_claude_code_config,
+    render_hermes_config,
     render_cline_config,
     render_claude_config,
     render_copilot_config,
@@ -79,6 +82,9 @@ RENDERERS = {
     # Cline CLI: ~/.cline/data/settings/cline_mcp_settings.json (streamableHttp
     # entries). Cline does not expand ${VAR}, so it gets the self-contained URL.
     "cline": (render_cline_config, "cline_mcp_settings.json"),
+    # Hermes Agent: the `mcp_servers` block of ~/.hermes/config.yaml (JSON is
+    # valid YAML). Secret-free: the header uses ${MCPRACK_TOKEN} from ~/.hermes/.env.
+    "hermes": (render_hermes_config, "hermes_mcp_servers.json"),
 }
 
 PROXY_TOKEN_SALT = "mcprack-user-proxy"
@@ -1666,7 +1672,7 @@ def _selected_server_connectors(user):
 
 # Clients whose generated file must not contain the per-user path token: they
 # get the secret-free Bearer URL instead.
-BEARER_CLIENTS = frozenset({"claude-code"})
+BEARER_CLIENTS = frozenset({"claude-code", "hermes"})
 
 
 def _bearer_relay_url(server):
@@ -1800,7 +1806,7 @@ def _build_client_config_json(client, user=None, auth=None, mode="aggregate", pr
                     }
                 )
 
-    if client == "claude-code":
+    if client in ("claude-code", "hermes"):
         payload = render_fn(entries, header=_claude_code_uses_header(auth))
     else:
         payload = render_fn(entries)
@@ -1838,7 +1844,7 @@ def download(client):
 def view(client):
     mode = _config_mode(request.args.get("mode"))
     preset = request.args.get("preset")
-    models_json, groups = None, []
+    models_json, groups, llm_yaml = None, [], None
     with telemetry.span("catalog.generate_config", {"client_type": client}):
         config_json, filename, error_message = _build_client_config_json(
             client, auth=request.args.get("auth"), mode=mode, preset=preset
@@ -1848,7 +1854,14 @@ def view(client):
         return redirect(url_for("catalog.index"))
 
     commands = None
-    if client == "claude-code":
+    if client == "hermes":
+        servers = json.loads(config_json)["mcp_servers"]
+        commands = hermes_commands(
+            [{"name": name, "url": entry["url"]} for name, entry in servers.items()],
+            header=any("headers" in entry for entry in servers.values()),
+        )
+        llm_yaml = hermes_llm_yaml(recommended_llm(current_app.config, user=current_user))
+    elif client == "claude-code":
         servers = json.loads(config_json)["mcpServers"]
         commands = claude_code_commands(
             [{"name": name, "url": entry["url"]} for name, entry in servers.items()],
@@ -1871,5 +1884,5 @@ def view(client):
         groups = [{"id": g["id"], "name": g["name"]} for g in chat._presets_payload(current_user)]
     return render_template(
         "view_config.html", client=client, filename=filename, config_json=config_json, commands=commands, mode=mode,
-        models_json=models_json, groups=groups, preset=preset,
+        models_json=models_json, groups=groups, preset=preset, llm_yaml=llm_yaml,
     )

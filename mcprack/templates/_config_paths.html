@@ -1,5 +1,16 @@
-{# Expects `client` ('cline', 'claude', 'claude-code', 'copilot', 'cursor', or 'vscode') in context. #}
-{% if client == 'cline' %}
+{# Expects `client` ('hermes', 'cline', 'claude', 'claude-code', 'copilot', 'cursor', or 'vscode') in context. #}
+{% if client == 'hermes' %}
+<details class="config-paths">
+  <summary>📁 {{ _('Where to put this file') }}</summary>
+
+  <p class="text-sm text-muted">{{ _('Hermes Agent — merge the "mcp_servers" key into this file; secrets such as MCPRACK_TOKEN and MCPRACK_LLM_KEY go to ~/.hermes/.env:') }}</p>
+  <table>
+    <tbody>
+      <tr><td>{{ _('Linux / macOS') }}</td><td><code>~/.hermes/config.yaml</code></td></tr>
+    </tbody>
+  </table>
+</details>
+{% elif client == 'cline' %}
 <details class="config-paths">
   <summary>📁 {{ _('Where to put this file') }}</summary>
 

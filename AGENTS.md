@@ -131,7 +131,7 @@ the mcprack host.
 
 Config download (`/download/<client>`, `/view/<client>`,
 `/api/v1/me/config/<client>`) defaults to one aggregate `url` named `mcprack`
-(tokenless when OAuth is on, and always for `claude-code` — `BEARER_CLIENTS`).
+(tokenless when OAuth is on, and always for `claude-code` and `hermes` — `BEARER_CLIENTS`; `hermes` expands `${MCPRACK_TOKEN}` from `~/.hermes/.env`, see `render_hermes_config`).
 `config_formats.py` still has a stdio fallback for unit tests / direct calls
 with no url — production catalog paths never exercise it.
 

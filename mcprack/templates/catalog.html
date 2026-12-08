@@ -64,6 +64,21 @@
     </div>
 
     <div class="client-card">
+      <h4>Hermes Agent</h4>
+      <p class="text-sm text-muted">{{ _('Self-improving agent from Nous Research. Uses mcprack both for MCP servers and, through the LLM gateway, for models with pricing and usage tracking.') }}</p>
+      <div class="client-card-actions">
+        <a href="{{ url_for('catalog.download', client='hermes') }}" class="btn btn-secondary" download>
+          ⬇️ {{ _('Download Config') }}
+        </a>
+        <a href="{{ url_for('catalog.view', client='hermes') }}" class="btn btn-secondary">
+          👁️ {{ _('View & Copy') }}
+        </a>
+      </div>
+      {% set client = 'hermes' %}
+      {% include "_config_paths.html" %}
+    </div>
+
+    <div class="client-card">
       <h4>Claude Desktop</h4>
       <p class="text-sm text-muted">{{ _('Works with Claude for Desktop application.') }}</p>
       <div class="client-card-actions">
