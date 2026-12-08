@@ -11,6 +11,7 @@ from flask import current_app
 from flask.cli import AppGroup
 
 from . import llm_gateway, llm_pricing, llm_usage
+from .config_formats import parse_efforts
 from .extensions import db
 from .models import LlmModel, User, UserLlmModel
 
@@ -55,6 +56,10 @@ def _model_options(command):
         click.option("--price-cache-read", type=float, help="USD per 1M cached prompt tokens."),
         click.option("--sort", type=int),
         click.option("--vision/--no-vision", default=None),
+        click.option("--reasoning-efforts", help="reasoning_effort values the web chat offers, comma separated "
+                     "(e.g. low,medium,high); empty string = none."),
+        click.option("--thinking-toggle/--no-thinking-toggle", "thinking_toggle", default=None,
+                     help="The web chat may switch thinking off (chat_template_kwargs.enable_thinking)."),
         click.option("--enable/--disable", "enabled", default=None),
         click.option("--default", "make_default", is_flag=True, help="Offer it as the default model."),
     )):
@@ -68,6 +73,10 @@ def _apply(model, values):
             setattr(model, column, values[option])
     if values.get("vision") is not None:
         model.supports_vision = values["vision"]
+    if values.get("reasoning_efforts") is not None:
+        model.reasoning_efforts = ",".join(parse_efforts(values["reasoning_efforts"])) or None
+    if values.get("thinking_toggle") is not None:
+        model.thinking_toggle = values["thinking_toggle"]
     if values.get("enabled") is not None:
         model.enabled = values["enabled"]
     if values.get("make_default"):
@@ -85,7 +94,9 @@ def model_list(as_json):
     for m in models:
         flags = ("*" if m.is_default else " ") + (" " if m.enabled else "x")
         click.echo(f"{flags} {m.alias:24} -> {m.upstream_model:40} ctx={m.context_window or '-':>7} "
-                   f"in=${m.price_input:.4f} out=${m.price_output:.4f} cache=${m.price_cache_read:.4f} /1M")
+                   f"in=${m.price_input:.4f} out=${m.price_output:.4f} cache=${m.price_cache_read:.4f} /1M"
+                   + (f" reasoning={','.join(m.efforts()) or '-'}{'+off' if m.thinking_toggle else ''}"
+                      if m.efforts() or m.thinking_toggle else ""))
 
 
 @model_cli.command("add")

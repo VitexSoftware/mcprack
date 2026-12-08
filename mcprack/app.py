@@ -350,6 +350,15 @@ def create_app(config_object=Config):
     app.register_blueprint(management_mcp_bp)
     app.register_blueprint(chat_bp)
     app.register_blueprint(llm_gateway_bp)
+    # Named server groups (chat presets) are edited on /servers, which every
+    # signed-in user has - not only those allowed to chat. Same handlers as
+    # /chat/api/presets, a browser session only.
+    from . import chat as chat_module
+
+    app.add_url_rule("/servers/groups", endpoint="server_groups", view_func=chat_module.presets,
+                     methods=["GET", "POST"])
+    app.add_url_rule("/servers/groups/<int:preset_id>", endpoint="server_group", view_func=chat_module.preset,
+                     methods=["PUT", "DELETE"])
     # Bearer-token requests carry no ambient cookie for a forged cross-site
     # request to exploit, and no browser JS calls into /api/v1/* exist today
     # - see api.py's module docstring for the full rationale.

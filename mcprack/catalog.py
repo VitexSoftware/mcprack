@@ -41,6 +41,7 @@ from . import vaultwarden
 from .config_formats import (
     claude_code_commands,
     cline_commands,
+    cline_model_info,
     recommended_llm,
     render_claude_code_config,
     render_cline_config,
@@ -566,8 +567,11 @@ def servers():
     }
     requests = UserServerAccessRequest.query.filter_by(user_id=current_user.id).all()
     request_statuses = {item.server_id: item.status for item in requests}
+    from . import chat  # lazily: chat imports this module
+
     return render_template(
         "servers.html",
+        groups=chat._presets_payload(current_user),
         servers=available_servers,
         server_topics=server_topics,
         available_topics=available_topics,
@@ -1105,10 +1109,12 @@ def _usable_preset(user, preset_id):
 
 def _serve_user_composition(user, preset=None):
     """Serve `user`'s aggregate: every server they selected or, with `preset`,
-    only the selected servers that the preset names. A preset is a named,
-    smaller view (e.g. for a small local model or one agent's task); it never
-    reaches a server the user has not selected - the selection stays what the
-    user is subscribed to (vitex#197) - and never changes the selection."""
+    the servers the preset names that the user may use (enabled and permitted
+    by the ACL). A named group is a self-contained set (e.g. for a small local
+    model, one agent's task, or one an administrator predefined), so it does
+    not depend on what the user subscribed to on /servers - but it never
+    reaches a server the ACL denies, and it never changes the selection
+    (vitex#197)."""
     g.mcprack_relay_user_id = user.id
     _warn_if_single_threaded()
     try:
@@ -1116,12 +1122,13 @@ def _serve_user_composition(user, preset=None):
     except Exception:
         logger.exception("Idle composition cleanup failed; continuing with the request")
 
-    servers = _selected_enabled_allowed_servers(user)
     preset_id = None
     if preset is not None:
         preset_id = preset.id
         wanted = set(preset.server_ids)
-        servers = [server for server in servers if server.id in wanted]
+        servers = [server for server in _available_servers(user) if server.id in wanted]
+    else:
+        servers = _selected_enabled_allowed_servers(user)
     if not servers:
         abort(403)
     servers = sorted(servers, key=lambda server: server.id)
@@ -1698,7 +1705,18 @@ def _config_mode(value):
     return value if value in CONFIG_MODES else "aggregate"
 
 
-def _build_client_config_json(client, user=None, auth=None, mode="aggregate"):
+def _resolve_preset(user, ref):
+    """The group `ref` (id or name) if `user` may use it, else None."""
+    if ref in (None, ""):
+        return None
+    if str(ref).isdigit():
+        return _usable_preset(user, int(ref))
+    from . import chat
+
+    return next((g for g in chat._visible_presets(user) if g.name.lower() == str(ref).lower()), None)
+
+
+def _build_client_config_json(client, user=None, auth=None, mode="aggregate", preset=None):
     """Resolve `user`'s (default: the current user) selected+enabled servers
     into a rendered client config, as a pretty-printed JSON string. Returns
     (config_json, filename, error_message) — config_json is None and
@@ -1748,6 +1766,7 @@ def _build_client_config_json(client, user=None, auth=None, mode="aggregate"):
             for server in selected
         ]
     else:
+        chosen = _resolve_preset(user, preset)
         entries = [
             {
                 "name": "mcprack",
@@ -1756,8 +1775,30 @@ def _build_client_config_json(client, user=None, auth=None, mode="aggregate"):
                     user, bearer=client in BEARER_CLIENTS
                 ),
                 "env": {},
+                "disabled": chosen is not None,
             }
         ]
+        if client == "cline":
+            # every group the user may use is an entry of its own; exactly one
+            # entry is on, so switching a group in Cline is one switch
+            from . import chat
+
+            seen = {"mcprack"}
+            for group in chat._visible_presets(user):
+                slug = re.sub(r"[^a-z0-9]+", "-", group.name.lower()).strip("-") or f"group-{group.id}"
+                name = f"mcprack-{slug}"
+                if name in seen:
+                    name = f"{name}-{group.id}"
+                seen.add(name)
+                entries.append(
+                    {
+                        "name": name,
+                        "transport": "http",
+                        "url": _aggregate_relay_url(user, bearer=False, preset_id=group.id),
+                        "env": {},
+                        "disabled": chosen is None or chosen.id != group.id,
+                    }
+                )
 
     if client == "claude-code":
         payload = render_fn(entries, header=_claude_code_uses_header(auth))
@@ -1796,9 +1837,11 @@ def download(client):
 @login_required
 def view(client):
     mode = _config_mode(request.args.get("mode"))
+    preset = request.args.get("preset")
+    models_json, groups = None, []
     with telemetry.span("catalog.generate_config", {"client_type": client}):
         config_json, filename, error_message = _build_client_config_json(
-            client, auth=request.args.get("auth"), mode=mode
+            client, auth=request.args.get("auth"), mode=mode, preset=preset
         )
     if config_json is None:
         flash(error_message, "error")
@@ -1813,10 +1856,20 @@ def view(client):
         )
     elif client == "cline":
         servers = json.loads(config_json)["mcpServers"]
+        llm = recommended_llm(current_app.config, user=current_user)
+        efforts = (llm or {}).get("reasoning_efforts") or next(
+            (m.get("reasoning_efforts") for m in (llm or {}).get("models") or [] if m.get("id") == llm["model"]), None
+        )
         commands = cline_commands(
             [{"name": name, "url": entry["url"]} for name, entry in servers.items()],
-            llm=recommended_llm(current_app.config),
+            llm=llm,
+            thinking=efforts[-1] if efforts else None,
         )
+        models_json = json.dumps(cline_model_info(llm), indent=2) if cline_model_info(llm) else None
+        from . import chat
+
+        groups = [{"id": g["id"], "name": g["name"]} for g in chat._presets_payload(current_user)]
     return render_template(
-        "view_config.html", client=client, filename=filename, config_json=config_json, commands=commands, mode=mode
+        "view_config.html", client=client, filename=filename, config_json=config_json, commands=commands, mode=mode,
+        models_json=models_json, groups=groups, preset=preset,
     )

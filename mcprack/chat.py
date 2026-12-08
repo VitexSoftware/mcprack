@@ -177,14 +177,93 @@ def _fit_messages(messages, fixed_tokens, budget):
 # --- engines ----------------------------------------------------------------------------
 
 
-def _llm():
+def _llm(alias=None):
+    """The chat's LLM: the model the user picked (`alias`) or the default one.
+    None when the chat has no LLM or does not offer the user that model."""
     if not current_app.config.get("CHAT_ENABLED", True):
         return None
     from . import llm_gateway
 
     if llm_gateway.enabled(current_app.config):
-        return llm_gateway.chat_engine(current_app.config, current_user)
-    return recommended_llm(current_app.config)
+        return llm_gateway.chat_engine(current_app.config, current_user, alias)
+    llm = recommended_llm(current_app.config)
+    if llm and (alias or "").strip() and alias.strip() != llm["model"]:
+        return None
+    return llm
+
+
+def _chat_models():
+    """Models the user may pick in the chat, the default first, each with the
+    reasoning controls it offers and its prices (for the usage line)."""
+    from . import llm_gateway
+
+    cfg = current_app.config
+    if not cfg.get("CHAT_ENABLED", True):
+        return []
+    if llm_gateway.enabled(cfg):
+        up = llm_gateway.upstream(cfg)
+        models = llm_gateway.allowed_models(current_user)
+        default = llm_gateway.default_model(current_user)
+        models = sorted(models, key=lambda m: m is not default)
+        engines = [llm_gateway.engine_for(up, model) for model in models]
+    else:
+        llm = recommended_llm(cfg)
+        engines = [llm] if llm else []
+    views = []
+    for llm in engines:
+        price_input, price_output, _unit = _chat_prices(llm)
+        views.append({
+            "id": llm.get("alias") or llm["model"],
+            "name": llm.get("name") or llm.get("alias") or llm["model"],
+            "reasoning": _reasoning_choices(llm),
+            # the two controls of the page: a switch (thinking can be turned
+            # off) and an effort list; "reasoning" above stays the union
+            "thinking_toggle": bool(llm.get("thinking_toggle")),
+            "efforts": [e for e in llm.get("reasoning_efforts") or [] if e != REASONING_OFF],
+            "context_window": llm.get("context_window"),
+            "price_input": price_input,
+            "price_output": price_output,
+        })
+    return views
+
+
+REASONING_OFF = "off"
+
+
+def _reasoning_choices(llm):
+    """The reasoning values the chat offers for `llm` besides the model's own
+    default (""): "off" when thinking can be switched off, then the efforts."""
+    choices = [REASONING_OFF] if llm.get("thinking_toggle") else []
+    return choices + [e for e in llm.get("reasoning_efforts") or [] if e not in choices]
+
+
+def _reasoning_payload(llm, choice):
+    """Request fields for the user's reasoning choice: {} for the model's
+    default, chat_template_kwargs.enable_thinking=false for "off" (llama.cpp,
+    vLLM), reasoning_effort for an effort. ChatError for a value the model
+    does not offer."""
+    choice = str(choice or "").strip().lower()
+    if not choice:
+        return {}
+    if choice not in _reasoning_choices(llm):
+        raise ChatError(f"the model does not offer reasoning '{choice[:40]}'")
+    if choice == REASONING_OFF and llm.get("thinking_toggle"):
+        return {"chat_template_kwargs": {"enable_thinking": False}}
+    return {"reasoning_effort": choice}
+
+
+def _requested_llm(body):
+    """(llm, None) for the model the request names (`model`, or the default),
+    or (None, error response)."""
+    alias = body.get("model")
+    if alias is not None and not isinstance(alias, str):
+        return None, _error("model must be a string")
+    llm = _llm(alias)
+    if llm:
+        return llm, None
+    if alias and _llm():
+        return None, _error("this model is not available to you", 400)
+    return None, _error("no LLM is configured for the chat", 404)
 
 
 def _policy_agent():
@@ -212,6 +291,15 @@ def _policy_agent():
 def chat_available():
     """Is any chat engine configured (the nav link and the drawer use it)?"""
     return bool(_llm() or _policy_agent())
+
+
+def _session_only():
+    """None for a signed-in browser session, else the error response (403).
+    The guard of the server-group API, which the /servers page uses as well
+    and which therefore does not depend on `chat_allowed`."""
+    if getattr(g, "api_token", None) is not None:
+        return _error("server groups are managed from a signed-in browser session only", 403)
+    return None
 
 
 def _forbidden():
@@ -730,6 +818,20 @@ def _record_llm_usage(llm, answer, status, started):
     )
 
 
+def _usage_with_cost(llm, usage):
+    """`usage` plus the price of those tokens at the model that was actually
+    used (cost, currency) - only when that price is known. The page adds it
+    up, so a model switched in the middle of a chat is priced correctly."""
+    usage = dict(usage or {})
+    price_input, price_output, unit = _chat_prices(llm)
+    if price_input or price_output:
+        usage["cost"] = (
+            (usage.get("prompt_tokens") or 0) * price_input + (usage.get("completion_tokens") or 0) * price_output
+        ) / 1e6
+        usage["currency"] = unit
+    return usage
+
+
 def _error(message, status=400):
     return jsonify(error=message), status
 
@@ -780,8 +882,10 @@ def index():
     price_input, price_output, credit_unit = _chat_prices(context.get("llm"))
     return render_template(
         "chat.html",
+        chat_models=_chat_models(),
         has_servers=bool(subscribed),
         strip_servers=strip,
+        chat_presets=_presets_payload(current_user),
         price_input=price_input,
         price_output=price_output,
         credit_unit=credit_unit,
@@ -1128,10 +1232,10 @@ def context():
     denied = _forbidden()
     if denied:
         return denied
-    llm = _llm()
-    if not llm:
-        return _error("no LLM is configured for the chat", 404)
     body = request.get_json(silent=True) or {}
+    llm, failed = _requested_llm(body)
+    if failed:
+        return failed
     try:
         raw = body.get("messages")
         messages = [] if raw == [] else _clean_messages(raw)
@@ -1164,13 +1268,14 @@ def complete():
     denied = _forbidden()
     if denied:
         return denied
-    llm = _llm()
-    if not llm:
-        return _error("no LLM is configured for the chat", 404)
     body = request.get_json(silent=True) or {}
+    llm, failed = _requested_llm(body)
+    if failed:
+        return failed
     try:
         messages = _clean_messages(body.get("messages"))
         scope = _scope_servers(current_user, _requested_server_ids(body.get("servers")))
+        reasoning_fields = _reasoning_payload(llm, body.get("reasoning"))
     except ChatError as exc:
         return _error(str(exc))
 
@@ -1184,7 +1289,7 @@ def complete():
     except (ChatError, chat_artifacts.ChatArtifactError) as exc:
         return _error(str(exc))
     system += _artifact_prompt(artifacts)
-    payload = {"model": llm["model"], "stream": False}
+    payload = {"model": llm["model"], "stream": False, **reasoning_fields}
     if llm.get("max_output_tokens"):
         payload["max_tokens"] = llm["max_output_tokens"]
     budget = _input_budget(llm)
@@ -1331,8 +1436,8 @@ def complete():
         if c["function"]["name"] in entries
     }
     return jsonify(message=reply, content_html=_markdown_html(content), tools=meta, note=tools_note,
-                   model=llm.get("alias") or llm["model"], reasoning=reasoning[:20_000], usage=usage,
-                   tool_servers=tool_servers)
+                   model=llm.get("alias") or llm["model"], reasoning=reasoning[:20_000],
+                   usage=_usage_with_cost(llm, usage), tool_servers=tool_servers)
 
 
 @bp.route("/api/compact", methods=["POST"])
@@ -1344,12 +1449,13 @@ def compact():
     denied = _forbidden()
     if denied:
         return denied
-    llm = _llm()
-    if not llm:
-        return _error("no LLM is configured for the chat", 404)
     body = request.get_json(silent=True) or {}
+    llm, failed = _requested_llm(body)
+    if failed:
+        return failed
     try:
         messages = _clean_messages(body.get("messages"))
+        reasoning_fields = _reasoning_payload(llm, body.get("reasoning"))
     except ChatError as exc:
         return _error(str(exc))
     budget = _input_budget(llm) or 24_000
@@ -1358,6 +1464,7 @@ def compact():
     payload = {
         "model": llm["model"],
         "stream": False,
+        **reasoning_fields,
         "messages": [
             {"role": "system", "content": chat_context.COMPACT_PROMPT},
             {"role": "user", "content": transcript},
@@ -1382,8 +1489,8 @@ def compact():
     summary = summary.strip()
     if not summary:
         return _error("the LLM returned an empty summary", 502)
-    return jsonify(summary=summary, content_html=_markdown_html(summary), usage=usage,
-                   compacted=len(messages))
+    return jsonify(summary=summary, content_html=_markdown_html(summary),
+                   usage=_usage_with_cost(llm, usage), compacted=len(messages))
 
 
 def _artifact_view(item, chat_id):
@@ -1766,7 +1873,7 @@ def _can_edit(preset, user):
     return preset.owner_id == user.id or (bool(user.is_admin) and preset.scope == "all")
 
 
-def _preset_view(preset, user, available_ids):
+def _preset_view(preset, user, available_ids, names=None):
     ids = preset.server_ids
     usable = [server_id for server_id in ids if server_id in available_ids]
     view = {
@@ -1780,19 +1887,34 @@ def _preset_view(preset, user, available_ids):
         # servers of a shared preset the viewer may not use: only a count,
         # never their names
         "unavailable": len(ids) - len(usable),
-        # the preset as its own aggregate MCP endpoint (the selected servers
-        # among server_ids) for Claude, Cline or an agent; Bearer form, so no
-        # secret is put into the page
+        # the preset as its own aggregate MCP endpoint (the servers of the
+        # group the viewer may use) for Claude, Cline or an agent; Bearer form,
+        # so no secret is put into the page
         "aggregate_url": catalog._aggregate_relay_url(user, bearer=True, preset_id=preset.id),
+        # the same with the signed per-user token in the path, for a client
+        # that cannot send a Bearer header (with OAuth on it is the Bearer URL)
+        "aggregate_url_signed": catalog._aggregate_relay_url(user, preset_id=preset.id),
     }
+    if names is not None:
+        view["server_names"] = [names[server_id] for server_id in usable if server_id in names]
     if view["editable"]:
         view["shared_with"] = sorted(share.user.username for share in preset.shares if share.user)
     return view
 
 
 def _presets_payload(user):
-    available = {server.id for server in catalog._available_servers(user)}
-    return [_preset_view(preset, user, available) for preset in _visible_presets(user)]
+    servers = catalog._available_servers(user)
+    available = {server.id for server in servers}
+    names = {server.id: server.label or server.name for server in servers}
+    return [_preset_view(preset, user, available, names) for preset in _visible_presets(user)]
+
+
+def _one_preset_view(preset, user):
+    servers = catalog._available_servers(user)
+    return _preset_view(
+        preset, user, {server.id for server in servers},
+        {server.id: server.label or server.name for server in servers},
+    )
 
 
 def _preset_from_body(body, user, preset=None):
@@ -1872,7 +1994,7 @@ def _audit_preset(verb, preset):
 @bp.route("/api/presets", methods=["GET", "POST"])
 @login_required
 def presets():
-    denied = _forbidden()
+    denied = _session_only()
     if denied:
         return denied
     if request.method == "GET":
@@ -1890,14 +2012,13 @@ def presets():
     db.session.add(preset)
     db.session.commit()
     _audit_preset("created", preset)
-    available = {server.id for server in catalog._available_servers(current_user)}
-    return jsonify(preset=_preset_view(preset, current_user, available)), 201
+    return jsonify(preset=_one_preset_view(preset, current_user)), 201
 
 
 @bp.route("/api/presets/<int:preset_id>", methods=["PUT", "DELETE"])
 @login_required
 def preset(preset_id):
-    denied = _forbidden()
+    denied = _session_only()
     if denied:
         return denied
     item = db.session.get(ChatPreset, preset_id)
@@ -1923,5 +2044,4 @@ def preset(preset_id):
     _apply(item, data)
     db.session.commit()
     _audit_preset("updated", item)
-    available = {server.id for server in catalog._available_servers(current_user)}
-    return jsonify(preset=_preset_view(item, current_user, available))
+    return jsonify(preset=_one_preset_view(item, current_user))

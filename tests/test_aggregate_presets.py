@@ -1,5 +1,6 @@
-"""Aggregate presets: a named subset of a user's selected servers served at
-its own aggregate URL (/proxy/mcp/aggregate/p/<id>), e.g. for a small model."""
+"""Aggregate presets (named server groups): a named set of servers served at
+its own aggregate URL (/proxy/mcp/aggregate/p/<id>), e.g. for a small model.
+A group is limited by the user's ACL, not by what they subscribed to."""
 
 from unittest.mock import patch
 
@@ -14,6 +15,7 @@ from mcprack.models import (
     ChatPresetShare,
     McpServer,
     User,
+    UserServerPermission,
     UserServerSelection,
 )
 
@@ -71,7 +73,7 @@ def served(oauth_app):
         yield calls
 
 
-def test_preset_aggregate_serves_only_selected_servers_of_the_preset(oauth_app, oauth_client, served):
+def test_preset_aggregate_serves_the_servers_of_the_group_not_the_selection(oauth_app, oauth_client, served):
     alice = _user("alice")
     redmine = _server("redmine", selected_by=[alice])
     zabbix = _server("zabbix", selected_by=[alice])
@@ -85,13 +87,42 @@ def test_preset_aggregate_serves_only_selected_servers_of_the_preset(oauth_app, 
 
     preset_call, full_call = served
     assert preset_call["preset_id"] == preset.id
-    assert preset_call["labels"] == [redmine.tool_prefix, zabbix.tool_prefix]
+    # a group does not depend on the subscription: the unselected server is in it
+    assert preset_call["labels"] == [redmine.tool_prefix, zabbix.tool_prefix, unselected.tool_prefix]
     assert full_call["preset_id"] is None
     assert len(full_call["labels"]) == 3
+    assert unselected.tool_prefix not in full_call["labels"]
     # own process per preset: a different fingerprint than the full aggregate
     assert preset_call["fingerprint"] != full_call["fingerprint"]
-    # the preset never changes the selection
+    # the group never changes the selection
     assert UserServerSelection.query.filter_by(user_id=alice.id, server_id=unselected.id).count() == 0
+
+
+def test_preset_aggregate_never_reaches_a_server_the_acl_denies(oauth_app, oauth_client, served):
+    alice = _user("alice")
+    redmine = _server("redmine")
+    zabbix = _server("zabbix")
+    db.session.add(UserServerPermission(user_id=alice.id, server_id=redmine.id, is_allowed=True))
+    db.session.add(UserServerPermission(user_id=alice.id, server_id=zabbix.id, is_allowed=False))
+    db.session.commit()
+    preset = _preset(alice, "mixed", [redmine, zabbix])
+
+    assert oauth_client.post(f"/proxy/mcp/aggregate/p/{preset.id}", headers=_bearer(alice)).status_code == 200
+    assert served[0]["labels"] == [redmine.tool_prefix]
+
+
+def test_group_predefined_by_an_administrator_works_for_a_plain_user(oauth_app, oauth_client, served):
+    admin = _user("boss")
+    admin.is_admin = True
+    bob = _user("bob")
+    redmine = _server("redmine")
+    db.session.add(UserServerPermission(user_id=bob.id, server_id=redmine.id, is_allowed=True))
+    db.session.commit()
+    preset = _preset(admin, "starter", [redmine], scope="all")
+
+    assert oauth_client.post(f"/proxy/mcp/aggregate/p/{preset.id}", headers=_bearer(bob)).status_code == 200
+    assert served[0]["user_id"] == bob.id
+    assert served[0]["labels"] == [redmine.tool_prefix]
 
 
 def test_preset_of_someone_else_is_not_found(oauth_app, oauth_client, served):
@@ -109,9 +140,12 @@ def test_preset_of_someone_else_is_not_found(oauth_app, oauth_client, served):
     assert all(call["user_id"] == bob.id for call in served)
 
 
-def test_preset_without_any_selected_server_is_refused(oauth_app, oauth_client, served):
+def test_preset_without_any_usable_server_is_refused(oauth_app, oauth_client, served):
     alice = _user("alice")
-    preset = _preset(alice, "empty", [_server("nextcloud")])
+    denied = _server("nextcloud")
+    db.session.add(UserServerPermission(user_id=alice.id, server_id=denied.id, is_allowed=False))
+    db.session.commit()
+    preset = _preset(alice, "empty", [denied])
     resp = oauth_client.post(f"/proxy/mcp/aggregate/p/{preset.id}", headers=_bearer(alice))
     assert resp.status_code == 403
     assert served == []

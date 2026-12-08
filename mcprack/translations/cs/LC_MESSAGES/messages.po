@@ -2937,3 +2937,206 @@ msgstr "kliknutím jej do chatu vrátíte"
 
 msgid "Click a server to leave it out of this chat temporarily and free room in the context window."
 msgstr "Kliknutím na server jej dočasně vyřadíte z chatu a uvolníte místo v kontextovém okně."
+
+#: mcprack/templates/chat.html
+msgid "Model default"
+msgstr "Výchozí modelu"
+
+#: mcprack/templates/chat.html
+msgid "Off"
+msgstr "Vypnuto"
+
+#: mcprack/templates/chat.html
+msgid "None"
+msgstr "Žádné"
+
+#: mcprack/templates/chat.html
+msgid "Minimal"
+msgstr "Minimální"
+
+#: mcprack/templates/chat.html
+msgid "Low"
+msgstr "Nízké"
+
+#: mcprack/templates/chat.html
+msgid "Medium"
+msgstr "Střední"
+
+#: mcprack/templates/chat.html
+msgid "High"
+msgstr "Vysoké"
+
+#: mcprack/templates/chat.html
+msgid "Extra high"
+msgstr "Velmi vysoké"
+
+#: mcprack/templates/servers.html
+msgid "Server groups"
+msgstr "Skupiny serverů"
+
+#: mcprack/templates/servers.html
+msgid "A group is a named set of servers with its own aggregate URL. Use a small group for one kind of task, so the AI client starts with plenty of free context. Groups do not change your subscriptions below."
+msgstr "Skupina je pojmenovaná sada serverů s vlastním agregovaným URL. Malá skupina pro jeden druh práce nechá AI klienta začít s dostatkem volného kontextu. Skupiny nemění vaše odběry níže."
+
+#: mcprack/templates/servers.html
+msgid "Group"
+msgstr "Skupina"
+
+#: mcprack/templates/servers.html
+msgid "New group"
+msgstr "Nová skupina"
+
+#: mcprack/templates/servers.html
+msgid "Aggregate URL of the group"
+msgstr "Agregované URL skupiny"
+
+#: mcprack/templates/servers.html
+msgid "The URL carries your personal access token - do not share it."
+msgstr "URL obsahuje váš osobní přístupový token – nesdílejte ho."
+
+#: mcprack/templates/servers.html
+msgid "Edit in the table below"
+msgstr "Upravit v tabulce níže"
+
+#: mcprack/templates/servers.html
+msgid "Delete group"
+msgstr "Smazat skupinu"
+
+#: mcprack/templates/servers.html
+msgid "Group editor"
+msgstr "Editor skupiny"
+
+#: mcprack/templates/servers.html
+msgid "Editing a group:"
+msgstr "Úprava skupiny:"
+
+#: mcprack/templates/servers.html
+msgid "the checkboxes below now belong to the group, not to your subscriptions."
+msgstr "zaškrtávátka níže nyní patří skupině, ne vašim odběrům."
+
+#: mcprack/templates/servers.html
+msgid "Visible to"
+msgstr "Viditelná pro"
+
+#: mcprack/templates/servers.html
+msgid "Save group"
+msgstr "Uložit skupinu"
+
+#: mcprack/templates/servers.html
+msgid "Save as new group"
+msgstr "Uložit jako novou skupinu"
+
+#: mcprack/templates/servers.html
+msgid "Finish or cancel the group editor first."
+msgstr "Nejprve dokončete nebo zrušte editor skupiny."
+
+#: mcprack/templates/servers.html
+msgid "Mine"
+msgstr "Moje"
+
+#: mcprack/templates/servers.html
+msgid "Shared with me"
+msgstr "Sdílené se mnou"
+
+#: mcprack/templates/servers.html
+msgid "Predefined by an administrator"
+msgstr "Předdefinované administrátorem"
+
+#: mcprack/templates/servers.html
+msgid "%(count)s servers"
+msgstr "%(count)s serverů"
+
+#: mcprack/templates/servers.html
+msgid "%(count)s more that you cannot use"
+msgstr "dalších %(count)s, které nemůžete použít"
+
+#: mcprack/templates/servers.html
+msgid "%(count)s selected"
+msgstr "vybráno: %(count)s"
+
+#: mcprack/templates/servers.html
+msgid "Delete the group “%(name)s”?"
+msgstr "Smazat skupinu „%(name)s“?"
+
+#: mcprack/templates/servers.html
+msgid "Give the group a name."
+msgstr "Zadejte název skupiny."
+
+#: mcprack/templates/servers.html
+msgid "Tick at least one server for the group."
+msgstr "Zaškrtněte pro skupinu alespoň jeden server."
+
+#: mcprack/templates/servers.html
+msgid "Group saved."
+msgstr "Skupina uložena."
+
+#: mcprack/templates/servers.html
+msgid "Group deleted."
+msgstr "Skupina smazána."
+
+#: mcprack/templates/servers.html
+msgid "The group could not be saved:"
+msgstr "Skupinu se nepodařilo uložit:"
+
+#: mcprack/templates/servers.html
+msgid "Selected users (unchanged)"
+msgstr "Vybraní uživatelé (beze změny)"
+
+#: mcprack/templates/chat.html
+msgid "Chat settings"
+msgstr "Nastavení chatu"
+
+#: mcprack/templates/chat.html
+msgid "Server group"
+msgstr "Skupina serverů"
+
+#: mcprack/templates/chat.html
+msgid "Which MCP servers the assistant can use. A smaller group leaves more room in the context window. Switching the group in a running chat first summarizes the conversation."
+msgstr "Které MCP servery může asistent používat. Menší skupina nechá více místa v kontextovém okně. Přepnutí skupiny v rozběhnutém chatu nejdřív shrne konverzaci."
+
+#: mcprack/templates/chat.html
+msgid "All my servers"
+msgstr "Všechny moje servery"
+
+#: mcprack/templates/chat.html
+msgid "Let the model think before it answers: slower and dearer, but better on hard tasks."
+msgstr "Nechat model před odpovědí přemýšlet: pomalejší a dražší, ale lepší u těžkých úloh."
+
+#: mcprack/templates/chat.html
+msgid "Effort"
+msgstr "Úsilí"
+
+#: mcprack/templates/chat.html
+msgid "How much the model thinks. Less is faster and cheaper."
+msgstr "Kolik model přemýšlí. Méně je rychlejší a levnější."
+
+#: mcprack/templates/chat.html
+msgid "More"
+msgstr "Další"
+
+#: mcprack/templates/chat.html
+msgid "The conversation will be summarized (compact) and the assistant will then use the group “{name}”. Continue?"
+msgstr "Konverzace se shrne (compact) a asistent pak bude používat skupinu „{name}“. Pokračovat?"
+
+#: mcprack/templates/chat.html
+msgid "Server group changed to “{name}”. The conversation was summarized so the new tools start with a free context."
+msgstr "Skupina serverů změněna na „{name}“. Konverzace byla shrnuta, aby nové nástroje začaly s volným kontextem."
+
+#: mcprack/templates/chat.html
+msgid "Server group changed to “{name}”."
+msgstr "Skupina serverů změněna na „{name}“."
+
+msgid "Server group switched on in Cline"
+msgstr "Skupina serverů zapnutá v Cline"
+
+msgid "All my servers (mcprack)"
+msgstr "Všechny moje servery (mcprack)"
+
+msgid "Every group is its own mcprack-* entry; only the chosen one is on. To change the group in Cline, switch the entries in its MCP servers and run /compact (or start a new task), so the new tools load into an empty context."
+msgstr "Každá skupina je samostatná položka mcprack-*; zapnutá je jen vybraná. Skupinu v Cline změníte přepnutím položek v jeho MCP serverech a příkazem /compact (nebo novým úkolem), aby se nové nástroje načetly do prázdného kontextu."
+
+msgid "Prices and context budget for Cline"
+msgstr "Ceny a kontextový rozpočet pro Cline"
+
+msgid "Save as ~/.cline/data/settings/models.json (merge with an existing file). Cline then shows the real cost of a task instead of $0.00 and compacts in time."
+msgstr "Uložte jako ~/.cline/data/settings/models.json (u existujícího souboru sloučte). Cline pak ukáže skutečnou cenu úkolu místo $0.00 a včas zkomprimuje kontext."

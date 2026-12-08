@@ -60,6 +60,14 @@ BLOCKED_ENDPOINTS = frozenset(
         # the demo login is shared: saving them is not for a public demo
         "chat.presets",
         "chat.preset",
+        "server_groups",
+        "server_group",
+        # the LLM price list is shared by everybody on the demo, and a minted
+        # gateway key outlives the visit
+        "api.admin_llm_model_create",
+        "api.admin_llm_model_update",
+        "api.admin_llm_model_delete",
+        "api.me_llm_key",
         "chat.history_item",
         "chat.history_settings",
     }
@@ -70,6 +78,9 @@ BLOCKED_ENDPOINTS = frozenset(
 # and fails for any mutating route that is in neither set, so a new route
 # cannot silently skip the review (default-deny, not a name-substring match).
 REVIEWED_SAFE = {
+    "llm_gateway.passthrough_chat_completions": "bearer-only proxy to the upstream LLM; stores usage counters only",
+    "llm_gateway.passthrough_completions": "bearer-only proxy to the upstream LLM; stores usage counters only",
+    "llm_gateway.passthrough_embeddings": "bearer-only proxy to the upstream LLM; stores usage counters only",
     # authentication / own account
     "auth.login": "authentication",
     "chat.artifact_upload": "bounded private file upload to the caller's ephemeral chat",

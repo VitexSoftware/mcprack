@@ -285,3 +285,41 @@ def test_appstream_metadata_extraction():
     assert meta["description"] == ["Para one.", ["a", "b"]]
     assert meta["urls"] == {"homepage": "https://h.example"}
     assert meta["latest_release"]["version"] == "2.0"
+
+
+def test_servers_page_renders_group_editor_with_the_users_groups(client, app):
+    import html
+    import json
+    import re
+
+    from mcprack.models import ChatPreset, ChatPresetServer
+
+    user_id = _login(client)
+    sid, _ = _server(app)
+    with app.app_context():
+        preset = ChatPreset(owner_id=user_id, name="briefing", scope="private")
+        preset.entries = [ChatPresetServer(server_id=sid)]
+        db.session.add(preset)
+        db.session.commit()
+    body = client.get("/servers").get_data(as_text=True)
+    assert 'id="group-picker"' in body and "server-groups.js" in body
+    raw = re.search(r'data-groups="([^"]*)"', body).group(1)
+    groups = json.loads(html.unescape(raw))
+    assert [g["name"] for g in groups] == ["briefing"]
+    assert groups[0]["server_names"] == ["Semaphore"]
+
+
+def test_group_api_on_servers_page_works_without_chat_permission(client, app):
+    user_id = _login(client)
+    with app.app_context():
+        user = db.session.get(User, user_id)
+        user.chat_allowed = False
+        db.session.commit()
+    sid, _ = _server(app)
+    created = client.post("/servers/groups", json={"name": "mine", "server_ids": [sid]})
+    assert created.status_code == 201, created.get_data(as_text=True)
+    preset = created.get_json()["preset"]
+    assert preset["server_names"] == ["Semaphore"] and preset["aggregate_url_signed"]
+    renamed = client.put(f"/servers/groups/{preset['id']}", json={"name": "renamed"})
+    assert renamed.status_code == 200 and renamed.get_json()["preset"]["server_names"] == ["Semaphore"]
+    assert client.delete(f"/servers/groups/{preset['id']}").status_code in (200, 204)

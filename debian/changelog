@@ -12,6 +12,18 @@ mcprack (1.11.0-1) UNRELEASED; urgency=medium
     key; usage API /api/v1/me/llm/usage and /api/v1/admin/llm/usage;
     admin price list /api/v1/admin/llm/models.
   * Web chat calls are recorded in the usage ledger (client web-chat).
+  * Web chat: model picker when the user may use several models, and a
+    reasoning picker (effort level, or thinking off) for models that
+    declare reasoning_efforts / thinking_toggle; per-call cost.
+  * Admin LLM model API no longer fails on an unknown audit action.
+  * Named server groups: editor on /servers, predefined groups for
+    everybody (scope all), a group is limited by the ACL (not the
+    subscription), group selector in the chat with compact on switch,
+    separate reasoning switch and effort, redesigned chat header, token
+    cost priced at the model that answered.
+  * Cline: /view/cline and /api/v1/me/config/cline?preset= with one
+    mcprack-<group> entry per group, models.json with prices; sync client
+    --preset.
 
  -- Vítězslav Dvořák <info@vitexsoftware.cz>  Mon, 07 Dec 2026 17:48:53 +0100
 

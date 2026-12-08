@@ -146,12 +146,42 @@ def render_cline_config(servers):
         result[server["name"]] = {
             "type": "streamableHttp",
             "url": _normalized_url(server.get("url")),
-            "disabled": False,
+            "disabled": bool(server.get("disabled")),
         }
     return {"mcpServers": result}
 
 
-def cline_commands(servers, llm=None):
+def cline_model_info(llm):
+    """The `~/.cline/data/settings/models.json` content for the advertised
+    models: context budget and price (what Cline shows instead of $0.00).
+    Mirrors mcprack-sync-cline, so a hand-made setup gets the same file."""
+    if not llm:
+        return None
+    def entry(model):
+        wanted = {}
+        window = model.get("context_window")
+        if window:
+            wanted["contextWindow"] = window
+        for key, name in (("max_input_tokens", "maxInputTokens"), ("max_output_tokens", "maxTokens")):
+            if model.get(key):
+                wanted[name] = model[key]
+        price = model.get("pricing")
+        if price:
+            wanted["pricing"] = {k: float(price.get(k) or 0) for k in ("input", "output", "cacheRead", "cacheWrite")}
+        return wanted
+
+    models = {}
+    for model in llm.get("models") or []:
+        if entry(model):
+            models[model.get("id") or model.get("alias")] = entry(model)
+    if llm.get("model") not in models and entry(llm):
+        models[llm["model"]] = entry(llm)
+    if not models:
+        return None
+    return {"version": 1, "providers": {llm["provider"]: {"models": models}}}
+
+
+def cline_commands(servers, llm=None, thinking=None):
     """`cline mcp add` lines equivalent to render_cline_config, plus one
     `cline auth` line for the advertised LLM (see recommended_llm). Every value
     is shell-quoted. A real API key is never printed: it is left as
@@ -174,6 +204,8 @@ def cline_commands(servers, llm=None):
                  "-m", shlex.quote(llm["model"]), "-k", key_arg]
             )
         )
+    if thinking:
+        lines.append(f"# reasoning: cline --thinking {shlex.quote(thinking)}")
     return lines
 
 
@@ -241,6 +273,18 @@ def _gateway_llm(cfg, user):
     }
 
 
+def parse_efforts(value):
+    """A comma separated string or a list of reasoning efforts as a clean list:
+    lower case, no blanks, no duplicates, order kept."""
+    items = value if isinstance(value, (list, tuple)) else str(value or "").split(",")
+    seen = []
+    for item in items:
+        item = str(item).strip().lower()
+        if item and item not in seen:
+            seen.append(item)
+    return seen
+
+
 def recommended_llm(cfg, user=None):
     """The LLM advertised to `user`, as a plain dict: the LLM gateway (see
     _gateway_llm) when it is configured and offers a model, otherwise the
@@ -273,6 +317,12 @@ def recommended_llm(cfg, user=None):
         "max_output_tokens": max_output,
         "api_key": (cfg.get("RECOMMENDED_LLM_API_KEY") or "").strip() or "none",
     }
+    # reasoning controls the web chat offers - only when configured
+    efforts = parse_efforts(cfg.get("RECOMMENDED_LLM_REASONING_EFFORTS"))
+    if efforts:
+        llm["reasoning_efforts"] = efforts
+    if str(cfg.get("RECOMMENDED_LLM_THINKING_TOGGLE") or "").strip().lower() in ("1", "true", "yes", "on"):
+        llm["thinking_toggle"] = True
     price_input = float(cfg.get("CHAT_PRICE_INPUT_PER_MTOK") or 0)
     price_output = float(cfg.get("CHAT_PRICE_OUTPUT_PER_MTOK") or 0)
     if price_input or price_output:

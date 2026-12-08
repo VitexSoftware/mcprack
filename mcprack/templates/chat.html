@@ -4,21 +4,54 @@
 
 <section class="section chat-page">
   <div class="chat-head">
-    <div>
-      <h1 class="mb-0">{{ _('Chat') }}</h1>
-      {% if llm %}
-      <p class="text-sm text-muted mb-0">{{ _('Model') }} <code>{{ llm.model }}</code> · <span id="chat-tool-count">{{ _('Loading available tools…') }}</span></p>
-      {% endif %}
-    </div>
+    <h1 class="mb-0">{{ _('Chat') }}</h1>
     {% if llm %}
-    <div class="chat-controls">
-      <label class="text-sm"><input type="checkbox" id="chat-auto-readonly"> {{ _('Auto-approve read-only tools') }}</label>
-      <button type="button" id="chat-download-md" class="btn btn-secondary">{{ _('Download Markdown') }}</button>
-      <button type="button" id="chat-download-json" class="btn btn-secondary">{{ _('Download JSON') }}</button>
-      <button type="button" id="chat-save" class="btn btn-secondary">{{ _('Save chat') }}</button>
-      <button type="button" id="chat-compact" class="btn btn-secondary" title="{{ _('Replace the conversation with its summary to free the context window (/compact)') }}">{{ _('Compact') }}</button>
-      <button type="button" id="chat-new" class="btn btn-secondary" title="{{ _('Start a new chat (/clear)') }}">{{ _('New chat') }}</button>
+    <div class="chat-session" role="group" aria-label="{{ _('Chat settings') }}">
+      <div class="chat-field">
+        <label for="chat-preset">{{ _('Server group') }}</label>
+        <select id="chat-preset" class="form-control"
+                title="{{ _('Which MCP servers the assistant can use. A smaller group leaves more room in the context window. Switching the group in a running chat first summarizes the conversation.') }}">
+          <option value="">{{ _('All my servers') }}</option>
+          {% for group in chat_presets %}
+          <option value="{{ group.id }}">{{ group.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="chat-field">
+        <label for="chat-model">{{ _('Model') }}</label>
+        {% if chat_models|length > 1 %}
+        <select id="chat-model" class="form-control chat-model-select">
+          {% for model in chat_models %}
+          <option value="{{ model.id }}">{{ model.name }}</option>
+          {% endfor %}
+        </select>
+        {% else %}
+        <code id="chat-model-name" class="chat-model-fixed">{{ chat_models[0].name if chat_models else llm.model }}</code>
+        {% endif %}
+      </div>
+      <div id="chat-reasoning-box" class="chat-field chat-field-inline" hidden>
+        <label class="chat-switch" title="{{ _('Let the model think before it answers: slower and dearer, but better on hard tasks.') }}">
+          <input type="checkbox" id="chat-thinking" checked> {{ _('Reasoning') }}
+        </label>
+      </div>
+      <div id="chat-effort-box" class="chat-field" hidden>
+        <label for="chat-effort">{{ _('Effort') }}</label>
+        <select id="chat-effort" class="form-control chat-model-select"
+                title="{{ _('How much the model thinks. Less is faster and cheaper.') }}"></select>
+      </div>
+      <button type="button" id="chat-new" class="btn btn-primary chat-new" title="{{ _('Start a new chat (/clear)') }}">{{ _('New chat') }}</button>
+      <details class="chat-more">
+        <summary class="btn btn-secondary">{{ _('More') }}</summary>
+        <div class="chat-more-menu">
+          <label class="text-sm"><input type="checkbox" id="chat-auto-readonly"> {{ _('Auto-approve read-only tools') }}</label>
+          <button type="button" id="chat-compact" class="btn btn-secondary" title="{{ _('Replace the conversation with its summary to free the context window (/compact)') }}">{{ _('Compact') }}</button>
+          <button type="button" id="chat-save" class="btn btn-secondary">{{ _('Save chat') }}</button>
+          <button type="button" id="chat-download-md" class="btn btn-secondary">{{ _('Download Markdown') }}</button>
+          <button type="button" id="chat-download-json" class="btn btn-secondary">{{ _('Download JSON') }}</button>
+        </div>
+      </details>
     </div>
+    <p class="text-sm text-muted mb-0 chat-tool-line"><span id="chat-tool-count">{{ _('Loading available tools…') }}</span></p>
     {% endif %}
   </div>
 
@@ -105,6 +138,20 @@
        data-t-context-incomplete="{{ _('Some tools could not be included in this estimate.') }}"
        data-t-storage-value="{{ _('Storage: {used} / {limit} ({percent})') }}"
        data-t-storage-unavailable="{{ _('Storage: quota unavailable') }}"
+       data-models='{{ chat_models|tojson }}'
+       data-presets='{{ chat_presets|tojson }}'
+       data-t-reasoning-default="{{ _('Model default') }}"
+       data-t-switch-confirm="{{ _('The conversation will be summarized (compact) and the assistant will then use the group “{name}”. Continue?') }}"
+       data-t-switched="{{ _('Server group changed to “{name}”. The conversation was summarized so the new tools start with a free context.') }}"
+       data-t-switched-empty="{{ _('Server group changed to “{name}”.') }}"
+       data-t-all-servers="{{ _('All my servers') }}"
+       data-t-reasoning-off="{{ _('Off') }}"
+       data-t-effort-none="{{ _('None') }}"
+       data-t-effort-minimal="{{ _('Minimal') }}"
+       data-t-effort-low="{{ _('Low') }}"
+       data-t-effort-medium="{{ _('Medium') }}"
+       data-t-effort-high="{{ _('High') }}"
+       data-t-effort-xhigh="{{ _('Extra high') }}"
        data-servers-url="{{ url_for('chat.servers') }}"
        data-compact-url="{{ url_for('chat.compact') }}"
        data-price-input="{{ price_input }}"

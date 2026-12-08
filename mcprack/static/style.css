@@ -2575,6 +2575,65 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
   gap: var(--space-sm);
 }
 
+/* session bar: group, model, reasoning, effort, new chat, "More" menu */
+.chat-head { display: grid; gap: var(--space-sm); }
+.chat-session {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-md);
+  padding: var(--space-md); border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 8px); background: var(--color-bg-secondary);
+}
+.chat-field { display: grid; gap: 2px; min-width: 0; }
+.chat-field > label, .chat-switch { font-size: var(--font-size-sm, 0.85rem); color: var(--color-text-secondary); }
+.chat-field .form-control { min-width: 11rem; max-width: 22rem; }
+.chat-field-inline { align-self: end; padding-bottom: 0.45rem; }
+.chat-switch { display: inline-flex; align-items: center; gap: var(--space-xs); cursor: pointer; }
+.chat-field[hidden] { display: none; }
+.chat-model-fixed { padding: 0.35rem 0; }
+.chat-new { margin-left: auto; }
+.chat-more { position: relative; }
+.chat-more > summary { list-style: none; cursor: pointer; }
+.chat-more > summary::-webkit-details-marker { display: none; }
+.chat-more-menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 14rem;
+  display: grid; gap: var(--space-sm); padding: var(--space-md);
+  background: var(--color-surface); border: 1px solid var(--color-border-secondary);
+  border-radius: var(--radius-md, 8px); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+}
+.chat-tool-line { padding-left: var(--space-xs); }
+
+.chat-model-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs, 0.25rem) var(--space-sm);
+}
+
+.chat-reasoning-box {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs, 0.25rem);
+}
+
+.chat-reasoning-box[hidden] {
+  display: none;
+}
+
+.chat-model-select {
+  width: auto;
+  display: inline-block;
+  padding-top: 0.1rem;
+  padding-bottom: 0.1rem;
+  font-size: inherit;
+}
+
+/* a <select> always matches :read-only - keep the picker looking active */
+.chat-model-select.form-control:read-only:not(:disabled) {
+  background-color: var(--color-bg-tertiary);
+  color: inherit;
+  cursor: pointer;
+  opacity: 1;
+}
+
 .chat-approvals {
   margin-bottom: var(--space-md);
 }
@@ -3170,7 +3229,10 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
   .chat-form-actions { flex-basis: auto; }
   .chat-meters-row { grid-template-columns: 1fr; width: 100%; }
   .chat-context-meter { min-height: var(--chat-input-height, 0px); }
-  .chat-controls .btn { width: 100%; }
+  .chat-session { align-items: stretch; }
+  .chat-field { flex: 1 1 100%; }
+  .chat-field .form-control { width: 100%; }
+  .chat-new { flex: 1 1 100%; }
   .chat-msg, .chat-tool { max-width: 100%; width: 100%; }
 }
 
@@ -3241,3 +3303,18 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 .markdown-body th { background: var(--color-bg-secondary); font-weight: var(--font-weight-semibold); }
 .markdown-body hr { border: none; border-top: 1px solid var(--color-border); margin: var(--space-md) 0; }
 .markdown-body a { overflow-wrap: anywhere; }
+
+/* Server groups on /servers */
+.group-panel { display: grid; gap: var(--space-md); }
+.group-picker-row, .group-url-row, .group-edit-fields {
+  display: flex; gap: var(--space-md); align-items: center; flex-wrap: wrap;
+}
+.group-picker-row .form-control { flex: 0 1 22rem; min-width: 12rem; }
+.group-url-row .form-control { flex: 1 1 24rem; font-family: var(--font-mono, monospace); }
+.group-card, .group-edit-bar {
+  display: grid; gap: var(--space-sm); padding: var(--space-md);
+  border: 1px solid var(--color-border); border-radius: var(--radius-md, 8px);
+  background: var(--color-bg-secondary);
+}
+.group-edit-bar { border-color: var(--color-accent); }
+.group-edit-fields .form-control { width: auto; min-width: 12rem; }

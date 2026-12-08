@@ -34,6 +34,27 @@
   // free room in a small context window; kept for the tab, not per chat.
   var EXCLUDED_KEY = STORE + '-excluded';
   var excluded = {};
+  // Named server groups: the chat starts with one of them (or with all the
+  // user's servers); the choice is kept for the browser.
+  var presets = [];
+  try { presets = JSON.parse(d.presets || '[]') || []; } catch (e) { presets = []; }
+  var presetSelect = document.getElementById('chat-preset');
+  var PRESET_KEY = STORE + '-preset';
+  var activePreset = '';
+  function findPreset(id) {
+    for (var i = 0; i < presets.length; i++) if (String(presets[i].id) === String(id)) return presets[i];
+    return null;
+  }
+  try {
+    var storedPreset = window.localStorage.getItem(PRESET_KEY);
+    if (storedPreset && findPreset(storedPreset)) activePreset = storedPreset;
+  } catch (e) { activePreset = ''; }
+  if (presetSelect) presetSelect.value = activePreset;
+  // ids of the active group, or null when all the user's servers are in play
+  function scopeIds() {
+    var preset = activePreset ? findPreset(activePreset) : null;
+    return preset ? preset.server_ids : null;
+  }
   var chatId = load(CHAT_KEY);
   if (!chatId) {
     chatId = window.crypto && crypto.randomUUID ? crypto.randomUUID() :
@@ -59,6 +80,95 @@
   autoRo.checked = load(STORE + '-auto') === '1';
   autoRo.addEventListener('change', function () { save(STORE + '-auto', autoRo.checked ? '1' : '0'); });
   function persist() { save(STORE, JSON.stringify(messages)); scheduleContext(); }
+
+  // Model and reasoning the user picked; kept across tabs and chats
+  // (localStorage) and sent with every LLM request. An unknown stored value
+  // falls back to the default model / the model's own reasoning default.
+  var models = [];
+  try { models = JSON.parse(d.models || '[]') || []; } catch (e) { models = []; }
+  var modelSelect = document.getElementById('chat-model');
+  var reasoningBox = document.getElementById('chat-reasoning-box');
+  var thinkingBox = document.getElementById('chat-thinking');
+  var effortBox = document.getElementById('chat-effort-box');
+  var effortSelect = document.getElementById('chat-effort');
+  var MODEL_KEY = STORE + '-model';
+  var THINKING_KEY = STORE + '-thinking';
+  var EFFORT_KEY = STORE + '-effort';
+  function loadPref(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
+  function savePref(key, value) { try { window.localStorage.setItem(key, value); } catch (e) { /* private mode */ } }
+  function findModel(id) {
+    for (var i = 0; i < models.length; i++) if (models[i].id === id) return models[i];
+    return null;
+  }
+  var currentModel = findModel(loadPref(MODEL_KEY)) || models[0] || null;
+  function effortLabel(value) {
+    if (value === '') return d.tReasoningDefault;
+    var key = 'tEffort' + value.charAt(0).toUpperCase() + value.slice(1);
+    return d[key] || value;
+  }
+  // Two controls: a switch (only for a model whose thinking can be turned
+  // off) and an effort list (only for a model with efforts, and only while
+  // thinking is on). Kept per model.
+  function renderReasoning() {
+    if (!reasoningBox) return;
+    var id = currentModel ? currentModel.id : '';
+    var toggle = !!(currentModel && currentModel.thinking_toggle);
+    var efforts = (currentModel && currentModel.efforts) || [];
+    reasoningBox.hidden = !toggle;
+    thinkingBox.checked = loadPref(THINKING_KEY + '-' + id) !== '0';
+    var stored = loadPref(EFFORT_KEY + '-' + id) || '';
+    effortSelect.textContent = '';
+    [''].concat(efforts).forEach(function (value) {
+      var option = el('option', null, effortLabel(value));
+      option.value = value;
+      effortSelect.appendChild(option);
+    });
+    effortSelect.value = efforts.indexOf(stored) >= 0 ? stored : '';
+    updateEffortVisibility();
+  }
+  function updateEffortVisibility() {
+    var efforts = (currentModel && currentModel.efforts) || [];
+    var thinking = !(currentModel && currentModel.thinking_toggle) || thinkingBox.checked;
+    effortBox.hidden = !efforts.length || !thinking;
+  }
+  function applyModelPrices() {
+    if (!currentModel) return;
+    d.priceInput = String(currentModel.price_input || 0);
+    d.priceOutput = String(currentModel.price_output || 0);
+  }
+  if (modelSelect && currentModel) modelSelect.value = currentModel.id;
+  applyModelPrices();
+  renderReasoning();
+  if (modelSelect) {
+    modelSelect.addEventListener('change', function () {
+      currentModel = findModel(modelSelect.value) || models[0] || null;
+      savePref(MODEL_KEY, currentModel ? currentModel.id : '');
+      applyModelPrices();
+      renderReasoning();
+      renderUsage();
+      // another model may have another context window and tool budget
+      toolServers = null;
+      scheduleContext();
+    });
+  }
+  if (thinkingBox) {
+    thinkingBox.addEventListener('change', function () {
+      if (currentModel) savePref(THINKING_KEY + '-' + currentModel.id, thinkingBox.checked ? '1' : '0');
+      updateEffortVisibility();
+    });
+    effortSelect.addEventListener('change', function () {
+      if (currentModel) savePref(EFFORT_KEY + '-' + currentModel.id, effortSelect.value);
+    });
+  }
+  // model + reasoning for a request body
+  function withModel(body) {
+    if (currentModel) body.model = currentModel.id;
+    if (currentModel && thinkingBox) {
+      if (currentModel.thinking_toggle && !thinkingBox.checked) body.reasoning = 'off';
+      else if (!effortBox.hidden && effortSelect.value) body.reasoning = effortSelect.value;
+    }
+    return body;
+  }
 
   function el(tag, cls, text) {
     var node = document.createElement(tag);
@@ -154,6 +264,11 @@
   // null = the user's whole selection (the server's default); else the ids
   // of the strip's servers the user did not leave out.
   function requestedServers() {
+    var scope = scopeIds();
+    if (scope) {
+      var kept = scope.filter(function (id) { return !excluded[String(id)]; });
+      return kept;
+    }
     if (!Object.keys(excluded).length) return null;
     var strip = document.getElementById('chat-server-strip');
     if (!strip) return null;
@@ -182,29 +297,41 @@
       .replace('{input}', usage.input.toLocaleString()).replace('{output}', usage.output.toLocaleString());
     var priceIn = parseFloat(d.priceInput) || 0;
     var priceOut = parseFloat(d.priceOutput) || 0;
-    if (priceIn || priceOut) {
-      var cost = (usage.input * priceIn + usage.output * priceOut) / 1e6;
+    // each call at the price of the model it used (the user may switch)
+    var cost = typeof usage.cost === 'number' ? usage.cost : (usage.input * priceIn + usage.output * priceOut) / 1e6;
+    // shown only when a price is known: never a misleading 0.00
+    if (cost || priceIn || priceOut) {
       text += ' · ' + d.tUsageCost.replace('{cost}', cost.toLocaleString(undefined, {
         minimumFractionDigits: 2, maximumFractionDigits: cost < 1 ? 4 : 2
-      })).replace('{unit}', d.creditUnit);
+      })).replace('{unit}', usage.currency || d.creditUnit);
     }
     if (usage.estimated) text += ' ' + d.tUsageEstimated;
     label.textContent = text;
   }
   function addUsage(reported, fallbackInput) {
-    if (usage.chat !== chatId) usage = { chat: chatId, input: 0, output: 0, estimated: false };
+    if (usage.chat !== chatId) usage = { chat: chatId, input: 0, output: 0, cost: 0, estimated: false };
+    var addIn = 0, addOut = 0;
     if (reported && (reported.prompt_tokens || reported.completion_tokens)) {
-      usage.input += reported.prompt_tokens || 0;
-      usage.output += reported.completion_tokens || 0;
+      addIn = reported.prompt_tokens || 0;
+      addOut = reported.completion_tokens || 0;
     } else if (fallbackInput) {
-      usage.input += fallbackInput;
+      addIn = fallbackInput;
       usage.estimated = true;
     }
+    if (typeof usage.cost === 'number') {
+      // the server priced this call at the model that answered; the page's
+      // current prices are only a fallback for an estimate
+      usage.cost += reported && typeof reported.cost === 'number' ? reported.cost :
+        (addIn * (parseFloat(d.priceInput) || 0) + addOut * (parseFloat(d.priceOutput) || 0)) / 1e6;
+      if (reported && reported.currency) usage.currency = reported.currency;
+    }
+    usage.input += addIn;
+    usage.output += addOut;
     save(USAGE_KEY, JSON.stringify(usage));
     renderUsage();
   }
   function resetUsage() {
-    usage = { chat: chatId, input: 0, output: 0, estimated: false };
+    usage = { chat: chatId, input: 0, output: 0, cost: 0, estimated: false };
     save(USAGE_KEY, JSON.stringify(usage));
     renderUsage();
   }
@@ -439,10 +566,10 @@
       var pending = messages.slice();
       var draft = input.value.trim();
       if (draft) pending.push({ role: 'user', content: draft });
-      post(d.contextUrl, withServers({
+      post(d.contextUrl, withModel(withServers({
         messages: pending, chat_id: chatId,
         artifact_ids: artifacts.map(function (item) { return item.id; })
-      })).then(function (res) {
+      }))).then(function (res) {
         if (version !== contextVersion) return;
         var used = res.used.toLocaleString();
         var container = contextMeter.parentNode;
@@ -688,7 +815,7 @@
       artifact_ids: artifacts.map(function (item) { return item.id; })
     };
     if (toolServers) body.tool_servers = toolServers;
-    withServers(body);
+    withModel(withServers(body));
     return post(d.completeUrl, body).then(function (res) {
       if (window.pixelCaterpillar) window.pixelCaterpillar.complete();
       if (res.tool_servers) toolServers = res.tool_servers;
@@ -738,11 +865,11 @@
 
   function compactChat() {
     var conversation = messages.filter(function (m) { return m.role !== 'note'; });
-    if (!conversation.length) { bubble('note', d.tCompactNothing); return Promise.resolve(); }
+    if (!conversation.length) { bubble('note', d.tCompactNothing); return Promise.resolve(false); }
     busy(true);
     var status = bubble('note', d.tCompacting);
     if (window.pixelCaterpillar) window.pixelCaterpillar.start();
-    return post(d.compactUrl, { messages: conversation, chat_id: chatId }).then(function (res) {
+    return post(d.compactUrl, withModel({ messages: conversation, chat_id: chatId })).then(function (res) {
       if (window.pixelCaterpillar) window.pixelCaterpillar.complete();
       addUsage(res.usage);
       var now = new Date().toISOString();
@@ -755,12 +882,13 @@
       render();
       bubble('note', d.tCompacted.replace('{count}', res.compacted));
       var update = savedChats[chatId] ? saveHistory() : Promise.resolve();
-      return update;
+      return update.then(function () { return true; });
     }).catch(function (err) {
       if (window.pixelCaterpillar) window.pixelCaterpillar.stop();
       status.remove();
       bubble('error', err.message, new Date().toISOString());
-    }).then(function () { busy(false); input.focus(); });
+      return false;
+    }).then(function (ok) { busy(false); input.focus(); return ok; });
   }
 
   function runCommand(text) {
@@ -807,7 +935,10 @@
     var strip = document.getElementById('chat-server-strip');
     if (!strip) return;
     var shown = {};
-    (data.servers || []).filter(function (server) { return server.selected; }).forEach(function (server) {
+    var scope = scopeIds();
+    (data.servers || []).filter(function (server) {
+      return scope ? scope.indexOf(server.id) >= 0 : server.selected;
+    }).forEach(function (server) {
       var id = String(server.id);
       shown[id] = true;
       var link = strip.querySelector('.chat-server-item[data-server-id="' + id + '"]');
@@ -980,6 +1111,39 @@
     input.focus();
   }
   document.getElementById('chat-new').addEventListener('click', newChat);
+
+  // Switching the group: the old group's tools are summarized away first
+  // (compact), so the new group's tools start in a nearly empty context.
+  function applyPreset(value, summarized) {
+    activePreset = value;
+    try { window.localStorage.setItem(PRESET_KEY, value); } catch (e) { /* private mode */ }
+    excluded = {};
+    save(EXCLUDED_KEY, '[]');
+    toolServers = null;
+    var preset = value ? findPreset(value) : null;
+    var name = preset ? preset.name : d.tAllServers;
+    bubble('note', (summarized ? d.tSwitched : d.tSwitchedEmpty).replace('{name}', name));
+    loadServerData();
+    scheduleContext();
+  }
+  if (presetSelect) {
+    presetSelect.addEventListener('change', function () {
+      var next = presetSelect.value;
+      if (next === activePreset) return;
+      var hasConversation = messages.some(function (m) { return m.role !== 'note'; });
+      if (!hasConversation) { applyPreset(next, false); return; }
+      var target = findPreset(next);
+      if (send.disabled || !window.confirm(d.tSwitchConfirm.replace('{name}', target ? target.name : d.tAllServers))) {
+        presetSelect.value = activePreset;
+        return;
+      }
+      presetSelect.disabled = true;
+      compactChat().then(function (ok) {
+        presetSelect.disabled = false;
+        if (ok) applyPreset(next, true); else presetSelect.value = activePreset;
+      });
+    });
+  }
   var compactButton = document.getElementById('chat-compact');
   if (compactButton) compactButton.addEventListener('click', function () {
     if (!send.disabled) compactChat();

@@ -134,6 +134,8 @@ def model_view(model, owned_by="mcprack"):
         "max_input_tokens": model.max_input_tokens,
         "max_output_tokens": model.max_output_tokens,
         "supports_vision": bool(model.supports_vision),
+        "reasoning_efforts": model.efforts(),
+        "thinking_toggle": bool(model.thinking_toggle),
         "default": bool(model.is_default),
         "pricing": model.pricing(),
     }
@@ -169,27 +171,38 @@ def seed_from_recommended(cfg):
     return row
 
 
-def chat_engine(cfg, user):
+def chat_engine(cfg, user, alias=None):
     """The web chat's LLM when the gateway is on: the upstream address and key
-    (the chat runs server-side, it does not need a client key), the user's
-    default model by its upstream id, and the LlmModel for the ledger.
-    None when the gateway is off or offers this user no model."""
-    from .config_formats import llm_token_budget
-
+    (the chat runs server-side, it does not need a client key), the model the
+    user picked (`alias`, see find_model) or his default model, by its upstream
+    id, and the LlmModel for the ledger. None when the gateway is off or does
+    not offer this user that model."""
     up = upstream(cfg)
-    model = default_model(user) if up else None
+    if up is None:
+        return None
+    model = find_model(user, alias) if (alias or "").strip() else default_model(user)
     if model is None:
         return None
+    return engine_for(up, model)
+
+
+def engine_for(up, model):
+    """chat_engine() for one LlmModel."""
+    from .config_formats import llm_token_budget
+
     max_input, max_output = llm_token_budget(model.context_window, model.max_input_tokens, model.max_output_tokens)
     return {
         "provider": "openai-compatible",
         "base_url": up["base_url"],
         "model": model.upstream_model,
         "alias": model.alias,
+        "name": model.display_name or model.alias,
         "context_window": model.context_window,
         "max_input_tokens": max_input,
         "max_output_tokens": max_output,
         "api_key": up["api_key"] or "none",
+        "reasoning_efforts": model.efforts(),
+        "thinking_toggle": bool(model.thinking_toggle),
         "ledger_model": model,
     }
 

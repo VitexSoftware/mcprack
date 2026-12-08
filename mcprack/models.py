@@ -15,6 +15,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from sqlalchemy import event, select
 
 from . import tool_prefix as tool_prefix_rules
+from .config_formats import parse_efforts
 from .extensions import db
 
 
@@ -874,6 +875,12 @@ class LlmModel(db.Model):
     max_input_tokens = db.Column(db.Integer, nullable=True)
     max_output_tokens = db.Column(db.Integer, nullable=True)
     supports_vision = db.Column(db.Boolean, nullable=False, default=False)
+    # Reasoning controls the web chat offers: `reasoning_efforts` is a comma
+    # separated list of `reasoning_effort` values the upstream accepts (e.g.
+    # "low,medium,high"); `thinking_toggle` means thinking can be switched off
+    # (chat_template_kwargs.enable_thinking=false, llama.cpp / vLLM).
+    reasoning_efforts = db.Column(db.String(150), nullable=True)
+    thinking_toggle = db.Column(db.Boolean, nullable=False, default=False)
     price_input = db.Column(db.Float, nullable=False, default=0.0)
     price_output = db.Column(db.Float, nullable=False, default=0.0)
     price_cache_read = db.Column(db.Float, nullable=False, default=0.0)
@@ -881,6 +888,10 @@ class LlmModel(db.Model):
     is_default = db.Column(db.Boolean, nullable=False, default=False)
     sort = db.Column(db.Integer, nullable=False, default=0)
     updated_at = db.Column(db.DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+    def efforts(self):
+        """The reasoning_effort values offered, in the admin's order."""
+        return parse_efforts(self.reasoning_efforts)
 
     def pricing(self):
         return {

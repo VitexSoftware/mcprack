@@ -15,6 +15,17 @@
     {% endif %}
   </p>
 
+  {% if client == 'cline' and groups %}
+  <form method="get" class="flex-gap-wrap mb-lg" aria-label="{{ _('Server group') }}">
+    <label for="cline-preset">{{ _('Server group switched on in Cline') }}</label>
+    <select id="cline-preset" name="preset" class="form-control" onchange="this.form.submit()">
+      <option value="">{{ _('All my servers (mcprack)') }}</option>
+      {% for group in groups %}<option value="{{ group.id }}" {{ 'selected' if preset == group.id|string or preset == group.name else '' }}>{{ group.name }}</option>{% endfor %}
+    </select>
+  </form>
+  <p class="text-sm text-muted">{{ _('Every group is its own mcprack-* entry; only the chosen one is on. To change the group in Cline, switch the entries in its MCP servers and run /compact (or start a new task), so the new tools load into an empty context.') }}</p>
+  {% endif %}
+
   {% include "_proxy_auth_note.html" %}
   {% include "_config_paths.html" %}
 
@@ -30,6 +41,13 @@
     </p>
     <textarea id="claude-commands" rows="{{ commands|length + 1 }}" readonly>{{ commands|join('\n') }}</textarea>
   </div>
+  {% if models_json %}
+  <div class="card mt-lg mb-lg">
+    <h2>{{ _('Prices and context budget for Cline') }}</h2>
+    <p class="text-sm text-muted">{{ _('Save as ~/.cline/data/settings/models.json (merge with an existing file). Cline then shows the real cost of a task instead of $0.00 and compacts in time.') }}</p>
+    <textarea id="cline-models-json" rows="14" readonly>{{ models_json }}</textarea>
+  </div>
+  {% endif %}
   {% elif commands %}
   <div class="card mt-lg mb-lg">
     <h2>{{ _('Or add the servers with the Claude Code CLI') }}</h2>

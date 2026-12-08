@@ -176,3 +176,37 @@ def test_management_tool_maps_to_config_read():
 
     tool = next(t for t in management_mcp.TOOLS if t["name"] == "mcprack_get_recommended_agent")
     assert management_mcp._tool_scopes(tool) == ("config:read",)
+
+
+def test_cline_config_has_one_entry_per_group_and_one_is_on(app, client, dana):
+    from mcprack.models import ChatPreset, ChatPresetServer
+
+    with app.app_context():
+        group = ChatPreset(owner_id=dana["user"], name="Síť & Monitoring", scope="private")
+        group.entries = [ChatPresetServer(server_id=dana["server"])]
+        db.session.add(group)
+        db.session.commit()
+        group_id = group.id
+    _login(client)
+
+    servers = client.get("/api/v1/me/config/cline").get_json()["data"]["config"]["mcpServers"]
+    assert servers["mcprack"]["disabled"] is False
+    assert servers["mcprack-s-monitoring"]["disabled"] is True
+    assert servers["mcprack-s-monitoring"]["url"].endswith(f"/p/{group_id}")
+
+    for ref in (str(group_id), "síť & monitoring"):
+        servers = client.get("/api/v1/me/config/cline", query_string={"preset": ref}).get_json()["data"]["config"]["mcpServers"]
+        assert servers["mcprack"]["disabled"] is True
+        assert servers["mcprack-s-monitoring"]["disabled"] is False
+
+    html = client.get(f"/view/cline?preset={group_id}").get_data(as_text=True)
+    assert 'id="cline-preset"' in html and "Síť &amp; Monitoring" in html
+
+
+def test_cline_model_info_carries_the_price():
+    llm = {"provider": "p", "model": "m", "context_window": 1000, "max_input_tokens": 500, "max_output_tokens": 100,
+           "pricing": {"input": 1.0, "output": 2.0}}
+    info = config_formats.cline_model_info(llm)
+    assert info["providers"]["p"]["models"]["m"]["pricing"] == {
+        "input": 1.0, "output": 2.0, "cacheRead": 0.0, "cacheWrite": 0.0}
+    assert config_formats.cline_model_info(None) is None

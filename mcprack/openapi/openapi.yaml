@@ -360,6 +360,13 @@ paths:
       summary: Generate the current user's client config
       parameters:
         - $ref: "#/components/parameters/Client"
+        - name: preset
+          in: query
+          required: false
+          schema: {type: string}
+          description: >
+            Server group (id or name) to switch on. Cline gets one
+            mcprack-<group> entry per group; only this one is enabled.
       responses:
         "200":
           description: OK
@@ -1690,6 +1697,11 @@ components:
         max_input_tokens: {type: integer, nullable: true}
         max_output_tokens: {type: integer, nullable: true}
         supports_vision: {type: boolean}
+        reasoning_efforts:
+          type: array
+          items: {type: string}
+          description: reasoning_effort values a client may send (the web chat offers them)
+        thinking_toggle: {type: boolean, description: "thinking can be switched off (chat_template_kwargs.enable_thinking=false)"}
         default: {type: boolean}
         pricing: {$ref: "#/components/schemas/LlmPricing"}
         upstream_model: {type: string, description: admin views only}
@@ -1704,6 +1716,12 @@ components:
         max_input_tokens: {type: integer}
         max_output_tokens: {type: integer}
         supports_vision: {type: boolean}
+        reasoning_efforts:
+          description: reasoning_effort values the web chat offers, a list or a comma separated string; empty = none
+          oneOf:
+            - {type: array, items: {type: string}}
+            - {type: string, example: "low,medium,high"}
+        thinking_toggle: {type: boolean, description: the web chat may switch thinking off}
         price_input: {type: number, description: USD per 1M prompt tokens}
         price_output: {type: number, description: USD per 1M generated tokens}
         price_cache_read: {type: number, description: USD per 1M cached prompt tokens}

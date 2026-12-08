@@ -25,6 +25,7 @@ from flask import Blueprint, abort, current_app, g, jsonify, request
 from flask_login import current_user
 
 from . import accounts
+from .config_formats import parse_efforts
 from . import admin
 from . import audit
 from . import catalog
@@ -1161,7 +1162,8 @@ def admin_user_override_delete(user_id, server_id):
 @api_scope_required("config:read")
 def me_config(client):
     config_json, filename, error_message = catalog._build_client_config_json(
-        client, user=current_user, auth=request.args.get("auth"), mode=request.args.get("mode")
+        client, user=current_user, auth=request.args.get("auth"), mode=request.args.get("mode"),
+        preset=request.args.get("preset"),
     )
     if config_json is None:
         audit.log_audit_event(
@@ -1321,7 +1323,7 @@ def admin_llm_usage():
 _LLM_MODEL_FIELDS = {
     "upstream_model": str, "display_name": str, "context_window": int, "max_input_tokens": int,
     "max_output_tokens": int, "supports_vision": bool, "price_input": float, "price_output": float,
-    "price_cache_read": float, "enabled": bool, "sort": int,
+    "price_cache_read": float, "enabled": bool, "sort": int, "thinking_toggle": bool,
 }
 
 
@@ -1333,11 +1335,19 @@ def _llm_model_admin_view(model):
 
 
 def _apply_llm_model(model, data):
+    if "reasoning_efforts" in data:
+        efforts = data["reasoning_efforts"]
+        if efforts is not None and not isinstance(efforts, (str, list)):
+            return api_error(400, "invalid_request", "reasoning_efforts must be a list or a comma separated string")
+        efforts = parse_efforts(efforts)
+        if any(len(effort) > 30 for effort in efforts) or len(",".join(efforts)) > 150:
+            return api_error(400, "invalid_request", "reasoning_efforts is too long")
+        model.reasoning_efforts = ",".join(efforts) or None
     for field, kind in _LLM_MODEL_FIELDS.items():
         if field not in data:
             continue
         value = data[field]
-        if value is None and field not in ("upstream_model", "supports_vision", "enabled", "sort"):
+        if value is None and field not in ("upstream_model", "supports_vision", "enabled", "sort", "thinking_toggle"):
             setattr(model, field, None if kind is not float else 0.0)
             continue
         try:
@@ -1377,7 +1387,7 @@ def admin_llm_model_create():
         return error
     db.session.add(model)
     db.session.commit()
-    audit.log_audit_event("config_change", "success", user=current_user, error_message=f"LLM model '{alias}' created")
+    audit.log_audit_event("admin_change", "success", user=current_user, error_message=f"LLM model '{alias}' created")
     return api_ok(_llm_model_admin_view(model), status=201)
 
 
@@ -1391,7 +1401,7 @@ def admin_llm_model_update(alias):
     if error:
         return error
     db.session.commit()
-    audit.log_audit_event("config_change", "success", user=current_user, error_message=f"LLM model '{alias}' updated")
+    audit.log_audit_event("admin_change", "success", user=current_user, error_message=f"LLM model '{alias}' updated")
     return api_ok(_llm_model_admin_view(model))
 
 
@@ -1403,7 +1413,7 @@ def admin_llm_model_delete(alias):
         return api_error(404, "not_found", "Model not found")
     db.session.delete(model)
     db.session.commit()
-    audit.log_audit_event("config_change", "success", user=current_user, error_message=f"LLM model '{alias}' removed")
+    audit.log_audit_event("admin_change", "success", user=current_user, error_message=f"LLM model '{alias}' removed")
     return api_ok({"deleted": alias})
 
 

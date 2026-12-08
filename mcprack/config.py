@@ -178,6 +178,12 @@ class Config:
     RECOMMENDED_LLM_MAX_INPUT_TOKENS = os.environ.get("RECOMMENDED_LLM_MAX_INPUT_TOKENS", "")
     RECOMMENDED_LLM_MAX_OUTPUT_TOKENS = os.environ.get("RECOMMENDED_LLM_MAX_OUTPUT_TOKENS", "")
     RECOMMENDED_LLM_API_KEY = os.environ.get("RECOMMENDED_LLM_API_KEY", "")
+    # Reasoning controls the web chat offers for this model (without the LLM
+    # gateway; with it they are set per model): reasoning_effort values the
+    # server accepts, e.g. "low,medium,high", and whether thinking can be
+    # switched off (chat_template_kwargs.enable_thinking=false).
+    RECOMMENDED_LLM_REASONING_EFFORTS = os.environ.get("RECOMMENDED_LLM_REASONING_EFFORTS", "")
+    RECOMMENDED_LLM_THINKING_TOGGLE = os.environ.get("RECOMMENDED_LLM_THINKING_TOGGLE", "false")
     # LLM gateway (/llm/v1, llm_gateway.py): mcprack sits between every client
     # and the LLM server, lets each user pick from the models in `llm_models`
     # and records every call with its tokens and price (`llm_usage`). Set the

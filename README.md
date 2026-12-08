@@ -1119,9 +1119,10 @@ also an aggregate endpoint of its own:
 /proxy/mcp/aggregate/<token>/p/<preset_id>  # signed path token, as the full aggregate
 ```
 
-- It serves the preset's servers **that the user has subscribed to**; the
-  others are left out (a preset never reaches an unsubscribed server and
-  never changes the subscription). No subscribed server in it → `403`.
+- It serves the preset's servers **that the user may use** (ACL, enabled),
+  whether or not they are subscribed: a group is limited by the ACL, not by
+  the subscription, and never changes the subscription. No usable server in
+  it → `403`.
 - A preset someone else owns is usable when it is shared with the user
   (`users`) or with everybody (`all`); otherwise `404`.
 - Tool names are the same `<tool_prefix>__<tool>` as in the full aggregate,
@@ -1132,6 +1133,15 @@ also an aggregate endpoint of its own:
 - The chat's preset list (`GET /chat/api/presets`) carries each preset's
   `aggregate_url`. Administrators manage presets of any user with
   `mcprack user preset list|set|delete`:
+
+- On **/servers** a group is loaded into the table of checkboxes, edited and
+  saved (the subscription is put back untouched); an administrator can make
+  a group predefined for everybody (`scope=all`). The web chat starts with
+  one group and, when it is switched, compacts the conversation so the new
+  group's tools load into an empty context. `/view/cline?preset=<id|name>`
+  (and `GET /api/v1/me/config/cline?preset=`, `mcprack-sync-cline sync
+  --preset`) writes one `mcprack-<group>` entry per group with only the
+  chosen one switched on, plus the prices for Cline's `models.json`.
 
 ```bash
 mcprack user preset set vitex "Ranni prehled" --server mcp-server-redmine --server mcp-server-zabbix
@@ -1336,6 +1346,8 @@ RECOMMENDED_LLM_CONTEXT_WINDOW=131072                   # the server's real -c; 
 #RECOMMENDED_LLM_MAX_OUTPUT_TOKENS=16384                # default: min(16384, window / 8)
 #RECOMMENDED_LLM_PROVIDER=openai-compatible             # default
 #RECOMMENDED_LLM_API_KEY=none                           # handed to every user!
+#RECOMMENDED_LLM_REASONING_EFFORTS=low,medium,high      # web chat: effort picker
+#RECOMMENDED_LLM_THINKING_TOGGLE=true                   # web chat: "Off" (enable_thinking=false)
 ```
 
 **Context budget.** Set `RECOMMENDED_LLM_CONTEXT_WINDOW` to exactly what the
@@ -1515,6 +1527,24 @@ the LLM gateway, the cost uses the price list of the user's model (USD).
 Thinking models (Qwen3.x on llama.cpp) sometimes leave the answer in
 `reasoning_content` when tools are offered; the chat shows it as the answer,
 and otherwise shows the reasoning collapsed next to it.
+
+**Model and reasoning.** When the user may use more than one model (the LLM
+gateway with several granted `llm_models`), the chat header shows a model
+picker; the choice is kept in the browser and sent with every request
+(`model`, refused with `400` when the model is not available to the user).
+The cost then adds up each call at the price of the model that answered it.
+A model can also offer reasoning control, shown as a second picker:
+
+- `reasoning_efforts` (e.g. `low,medium,high`) - the choice is sent as
+  `reasoning_effort`;
+- `thinking_toggle` - adds "Off", sent as
+  `chat_template_kwargs: {"enable_thinking": false}` (llama.cpp, vLLM).
+
+"Model default" sends neither. Set them with `mcprack llm model add|set
+--reasoning-efforts low,medium,high --thinking-toggle`, the admin API
+`/api/v1/admin/llm/models` (`reasoning_efforts` as a list or a comma-separated
+string), or, without the gateway, `RECOMMENDED_LLM_REASONING_EFFORTS` and
+`RECOMMENDED_LLM_THINKING_TOGGLE=true`.
 
 ### Claude Code
 

@@ -7,6 +7,68 @@
   <p class="text-muted">{{ _('Choose which permitted servers are available through your aggregate endpoint. Ask an administrator for access to other servers.') }}</p>
 </section>
 
+{% if servers %}
+<section class="section group-panel" id="group-panel"
+         data-groups-url="{{ url_for('server_groups') }}"
+         data-csrf="{{ csrf_token() }}"
+         data-admin="{{ 1 if current_user.is_admin else 0 }}"
+         data-groups="{{ groups | tojson | forceescape }}"
+         data-t-mine="{{ _('Mine') }}" data-t-shared="{{ _('Shared with me') }}"
+         data-t-predefined="{{ _('Predefined by an administrator') }}"
+         data-t-servers="{{ _('%(count)s servers', count='{count}') }}"
+         data-t-unavailable="{{ _('%(count)s more that you cannot use', count='{count}') }}"
+         data-t-selected="{{ _('%(count)s selected', count='{count}') }}"
+         data-t-confirm-delete="{{ _('Delete the group “%(name)s”?', name='{name}') }}"
+         data-t-need-name="{{ _('Give the group a name.') }}"
+         data-t-need-server="{{ _('Tick at least one server for the group.') }}"
+         data-t-saved="{{ _('Group saved.') }}" data-t-deleted="{{ _('Group deleted.') }}"
+         data-t-failed="{{ _('The group could not be saved:') }}"
+         data-t-scope-users="{{ _('Selected users (unchanged)') }}">
+  <h2>{{ _('Server groups') }}</h2>
+  <p class="text-muted text-sm">{{ _('A group is a named set of servers with its own aggregate URL. Use a small group for one kind of task, so the AI client starts with plenty of free context. Groups do not change your subscriptions below.') }}</p>
+
+  <div class="group-picker-row">
+    <label for="group-picker">{{ _('Group') }}</label>
+    <select id="group-picker" class="form-control"></select>
+    <button type="button" id="group-new" class="btn btn-secondary">{{ _('New group') }}</button>
+  </div>
+
+  <div id="group-card" class="group-card" hidden>
+    <p id="group-card-servers" class="mb-0"></p>
+    <p id="group-card-meta" class="text-sm text-muted mb-0"></p>
+    <div class="group-url-row">
+      <input type="text" id="group-url" class="form-control" readonly aria-label="{{ _('Aggregate URL of the group') }}">
+      <button type="button" id="group-url-copy" class="btn btn-secondary">{{ _('Copy URL') }}</button>
+    </div>
+    <p id="group-url-note" class="text-sm text-muted mb-0" hidden>{{ _('The URL carries your personal access token - do not share it.') }}</p>
+    <div class="flex-gap-wrap">
+      <button type="button" id="group-edit" class="btn btn-primary">{{ _('Edit in the table below') }}</button>
+      <button type="button" id="group-delete" class="btn btn-danger" hidden>{{ _('Delete group') }}</button>
+    </div>
+  </div>
+
+  <div id="group-edit-bar" class="group-edit-bar" hidden role="group" aria-label="{{ _('Group editor') }}">
+    <p class="mb-0"><strong>{{ _('Editing a group:') }}</strong>
+      {{ _('the checkboxes below now belong to the group, not to your subscriptions.') }}</p>
+    <div class="group-edit-fields">
+      <label for="group-name">{{ _('Name') }}</label>
+      <input type="text" id="group-name" class="form-control" maxlength="100" autocomplete="off">
+      <span id="group-scope-box" hidden>
+        <label for="group-scope">{{ _('Visible to') }}</label>
+        <select id="group-scope" class="form-control"></select>
+      </span>
+      <span id="group-count" class="text-muted" role="status"></span>
+    </div>
+    <div class="flex-gap-wrap">
+      <button type="button" id="group-save" class="btn btn-primary">{{ _('Save group') }}</button>
+      <button type="button" id="group-save-new" class="btn btn-secondary">{{ _('Save as new group') }}</button>
+      <button type="button" id="group-cancel" class="btn btn-secondary">{{ _('Cancel') }}</button>
+    </div>
+  </div>
+  <p id="group-message" class="text-sm" role="alert" hidden></p>
+</section>
+{% endif %}
+
 <section class="section">
   <form id="server-selection-form" method="post" action="{{ url_for('catalog.selection') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -59,6 +121,7 @@
               data-server-topics="{{ server_topics[server.id] | tojson | forceescape }}">
             <td>
               <input type="checkbox" class="server-checkbox" name="server_id" value="{{ server.id }}"
+                     data-selectable="{{ 1 if selectable else 0 }}"
                      {{ "checked" if server.id in selected_ids else "" }} {{ "disabled" if not selectable and server.id not in selected_ids else "" }}
                      id="server-{{ server.id }}" aria-label="{{ _('Select %(label)s', label=server.label) }}">
             </td>
@@ -108,7 +171,8 @@
       </table>
     </div>
     <div class="mt-lg">
-      <button type="submit" class="btn btn-primary">{{ _('Save subscriptions') }}</button>
+      <button type="submit" id="save-subscriptions" class="btn btn-primary">{{ _('Save subscriptions') }}</button>
+      <small id="save-subscriptions-note" class="text-muted" hidden>{{ _('Finish or cancel the group editor first.') }}</small>
     </div>
     {% else %}
     <p class="text-muted">{{ _('No MCP servers are registered yet.') }}</p>
@@ -117,5 +181,6 @@
 </section>
 
 <script src="{{ url_for('static', filename='catalog-selection.js') }}"></script>
+<script src="{{ url_for('static', filename='server-groups.js') }}"></script>
 
 {% endblock %}

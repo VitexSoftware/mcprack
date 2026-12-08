@@ -29,6 +29,8 @@ HARDENING_MIGRATIONS = [
     ("add_chat_artifacts_history", "add_server_request_timeout", "users", "chat_history_retention_days"),
     ("add_llm_gateway", "add_user_server_preferences", "llm_usage", "cost_usd"),
     ("add_llm_gateway", "add_user_server_preferences", "llm_models", "price_output"),
+    ("add_llm_reasoning_options", "add_llm_gateway", "llm_models", "reasoning_efforts"),
+    ("add_llm_reasoning_options", "add_llm_gateway", "llm_models", "thinking_toggle"),
 ]
 
 
