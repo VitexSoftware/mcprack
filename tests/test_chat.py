@@ -863,7 +863,7 @@ def test_context_estimate_matches_complete_request_and_includes_tools(app, clien
     client.post("/chat/api/complete", json={"messages": messages})
     payload = erin["calls"]["llm"][-1]
     expected = (
-        chat._fixed_context_tokens(chat.DEFAULT_SYSTEM_PROMPT, payload["tools"])
+        chat._fixed_context_tokens(payload["messages"][0]["content"], payload["tools"])
         + sum(chat._estimate_tokens(message) for message in payload["messages"][1:])
     )
     assert estimate["used"] == expected
@@ -1090,3 +1090,20 @@ def test_chat_js_sends_server_scope_with_tool_calls():
     from pathlib import Path
     source = (Path(chat.__file__).parent / "static" / "chat.js").read_text()
     assert "post(d.toolUrl, withServers(" in source
+
+
+def test_system_prompt_lists_servers_in_scope(app, client, erin):
+    _login(client)
+    client.post("/chat/api/complete", json={"messages": [{"role": "user", "content": "Jaké máš MCP servery?"}]})
+    system = erin["calls"]["llm"][-1]["messages"][0]["content"]
+    assert "MCP servers in this chat" in system
+    assert "zabbix" in system.lower()
+
+
+def test_servers_endpoint_limits_listing_to_requested_group(app, client, erin):
+    _login(client)
+    everything = client.get("/chat/api/servers").get_json()
+    assert everything["tools"]
+    only = everything["tools"][0]["server_id"]
+    scoped = client.get(f"/chat/api/servers?servers={only}").get_json()
+    assert {t["server_id"] for t in scoped["tools"]} == {only}

@@ -536,8 +536,10 @@ def _server_view(server, selected, state):
     }
 
 
-def _chat_servers(user):
-    """Server metadata plus configuration/health state for the chat strip."""
+def _chat_servers(user, only=None):
+    """Server metadata plus configuration/health state for the chat strip.
+    `only` (server ids of the active group) limits which servers are listed,
+    so the note is not about servers the group does not use."""
     available = catalog._available_servers(user)
     selected_ids = {
         server.id for server in catalog._selected_enabled_allowed_servers(user)
@@ -562,6 +564,8 @@ def _chat_servers(user):
             continue
         configured.append(server)
 
+    if only is not None:
+        configured = [server for server in configured if server.id in only]
     entries, errors, incomplete = _user_tools(user, configured) if configured else ({}, {}, False)
     for server in configured:
         states[server.id] = "error" if server.name in errors else "ready"
@@ -916,7 +920,11 @@ def servers():
     denied = _forbidden()
     if denied:
         return denied
-    views, tools, errors, incomplete = _chat_servers(current_user)
+    try:
+        only = _requested_server_ids(request.args.get("servers"))
+    except ChatError as exc:
+        return _error(str(exc))
+    views, tools, errors, incomplete = _chat_servers(current_user, None if only is None else set(only))
     return jsonify(
         servers=views,
         tools=tools,
@@ -948,6 +956,27 @@ def _requested_artifacts(body, require_chat=False):
     if missing:
         raise ChatError("one or more requested artifacts are not available in this chat")
     return chat_id, [available[artifact_id] for artifact_id in requested]
+
+
+def _servers_prompt(scope, entries, errors):
+    """Tell the model which MCP servers this chat is scoped to, so it can answer
+    "what servers/tools do you have" without a tool for it. Names only, plus
+    tool counts and the servers that failed to list."""
+    if not scope:
+        return "\n\nNo MCP servers are selected for this chat, so no tools are available."
+    counts = {}
+    for entry in entries.values():
+        counts[entry["server_id"]] = counts.get(entry["server_id"], 0) + 1
+    lines = ["", "", "MCP servers in this chat (answer questions about available servers from this list):"]
+    for server in scope:
+        label = server.label or server.name
+        if server.name in errors:
+            state = "unavailable right now"
+        else:
+            state = f"{counts.get(server.id, 0)} tools available"
+        desc = " ".join((server.description or "").split())[:120]
+        lines.append(f"- {label} ({server.name}): {state}" + (f" - {desc}" if desc else ""))
+    return "\n".join(lines)
 
 
 def _artifact_prompt(items):
@@ -1249,7 +1278,7 @@ def context():
         _chat_id, artifacts = _requested_artifacts(body)
     except (ChatError, chat_artifacts.ChatArtifactError) as exc:
         return _error(str(exc))
-    system += _artifact_prompt(artifacts)
+    system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts)
     budget = _input_budget(llm)
     tools, left_out = _llm_tools(entries), []
     if budget is not None and entries:
@@ -1289,7 +1318,7 @@ def complete():
         _chat_id, artifacts = _requested_artifacts(body)
     except (ChatError, chat_artifacts.ChatArtifactError) as exc:
         return _error(str(exc))
-    system += _artifact_prompt(artifacts)
+    system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts)
     payload = {"model": llm["model"], "stream": False, **reasoning_fields}
     if llm.get("max_output_tokens"):
         payload["max_tokens"] = llm["max_output_tokens"]

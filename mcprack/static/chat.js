@@ -1025,7 +1025,9 @@
 
   function loadServerData() {
     if (!d.serversUrl) return;
-    fetch(d.serversUrl, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+    var scope = scopeIds();
+    var url = d.serversUrl + (scope ? (d.serversUrl.indexOf('?') < 0 ? '?' : '&') + 'servers=' + scope.join(',') : '');
+    fetch(url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
