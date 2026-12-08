@@ -3140,3 +3140,23 @@ msgstr "Ceny a kontextový rozpočet pro Cline"
 
 msgid "Save as ~/.cline/data/settings/models.json (merge with an existing file). Cline then shows the real cost of a task instead of $0.00 and compacts in time."
 msgstr "Uložte jako ~/.cline/data/settings/models.json (u existujícího souboru sloučte). Cline pak ukáže skutečnou cenu úkolu místo $0.00 a včas zkomprimuje kontext."
+
+#: mcprack/templates/groups.html
+msgid "Private"
+msgstr "Soukromá"
+
+#: mcprack/templates/groups.html
+msgid "Shared"
+msgstr "Sdílená"
+
+#: mcprack/templates/groups.html
+msgid "%(count)s not available to you"
+msgstr "%(count)s pro vás nedostupných"
+
+#: mcprack/templates/groups.html
+msgid "No server groups yet."
+msgstr "Zatím nemáte žádné skupiny serverů."
+
+#: mcprack/templates/groups.html
+msgid "Create one on the MCP servers page."
+msgstr "Vytvořte ji na stránce MCP servery."

@@ -253,5 +253,13 @@
     });
 
     renderPicker();
+
+    // A link from the groups page (/servers?group=ID) preselects that group.
+    var wanted = new URLSearchParams(window.location.search).get('group');
+    if (wanted && picker.querySelector('option[value="' + wanted.replace(/[^0-9]/g, '') + '"]')) {
+      picker.value = wanted.replace(/[^0-9]/g, '');
+      renderCard();
+      picker.scrollIntoView({ block: 'center' });
+    }
   });
 })();

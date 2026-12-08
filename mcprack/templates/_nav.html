@@ -13,6 +13,7 @@
     <div class="nav-group-title">{{ _('Workspace') }}</div>
     {{ nav_item('catalog.index', _('Overview'), 'M3 4h18v16H3zM7 8h10M7 12h6M7 16h10') }}
     {{ nav_item('catalog.servers', _('MCP servers'), 'M4 5h16M4 12h16M4 19h16M8 5v14', 'catalog.server') }}
+    {{ nav_item('catalog.groups', _('Server groups'), 'M12 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5 14a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM19 14a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z') }}
     {% if current_user.chat_allowed and chat_available() %}
     {{ nav_item('chat.index', _('Chat'), 'M4 5h16v11H9l-5 4z', 'chat.') }}
     {% endif %}

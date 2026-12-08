@@ -556,6 +556,24 @@ def index():
     )
 
 
+@bp.route("/groups")
+@login_required
+def groups():
+    """Overview of the server groups the user can see, with round member icons."""
+    from . import chat  # lazily: chat imports this module
+
+    available = {server.id: server for server in _available_servers(current_user)}
+    overview = []
+    for group in chat._presets_payload(current_user):
+        members = [available[server_id] for server_id in group["server_ids"] if server_id in available]
+        overview.append({**group, "members": members})
+    return render_template(
+        "groups.html",
+        groups=overview,
+        chat_enabled=bool(current_user.chat_allowed and chat.chat_available()),
+    )
+
+
 @bp.route("/servers")
 @login_required
 def servers():

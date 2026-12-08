@@ -49,6 +49,18 @@
     var storedPreset = window.localStorage.getItem(PRESET_KEY);
     if (storedPreset && findPreset(storedPreset)) activePreset = storedPreset;
   } catch (e) { activePreset = ''; }
+  // A link from the groups page (/chat/?group=ID) opens that group.
+  if (d.initialPreset && findPreset(d.initialPreset)) {
+    activePreset = String(d.initialPreset);
+    try { window.localStorage.setItem(PRESET_KEY, activePreset); } catch (e) { /* private mode */ }
+  }
+  if (d.initialPreset && window.history && history.replaceState) {
+    try {
+      var cleaned = new URL(window.location.href);
+      cleaned.searchParams.delete('group');
+      history.replaceState(null, '', cleaned.pathname + cleaned.search + cleaned.hash);
+    } catch (e) { /* keep the URL */ }
+  }
   if (presetSelect) presetSelect.value = activePreset;
   // ids of the active group, or null when all the user's servers are in play
   function scopeIds() {

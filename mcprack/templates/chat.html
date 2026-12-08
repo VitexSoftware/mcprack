@@ -142,6 +142,7 @@
        data-t-storage-unavailable="{{ _('Storage: quota unavailable') }}"
        data-models='{{ chat_models|tojson }}'
        data-presets='{{ chat_presets|tojson }}'
+       data-initial-preset="{{ initial_preset if initial_preset else '' }}"
        data-t-reasoning-default="{{ _('Model default') }}"
        data-t-switch-confirm="{{ _('The conversation will be summarized (compact) and the assistant will then use the group “{name}”. Continue?') }}"
        data-t-switched="{{ _('Server group changed to “{name}”. The conversation was summarized so the new tools start with a free context.') }}"

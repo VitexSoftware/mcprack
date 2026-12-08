@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Server groups') }}{% endblock %}
+{% block content %}
+<div class="section">
+  <h1>{{ _('Server groups') }}</h1>
+  {% if groups %}
+  <div class="groups-grid">
+    {% for group in groups %}
+    <article class="group-card">
+      <div class="group-card-head">
+        <h2>{{ group.name }}</h2>
+        <span class="text-muted">
+          {% if group.scope == 'all' %}{{ _('Predefined by an administrator') }}{% elif group.scope == 'users' %}{{ _('Shared') }}{% else %}{{ _('Private') }}{% endif %}
+        </span>
+      </div>
+      {% if not group.mine and group.owner %}<div class="text-muted">{{ group.owner }}</div>{% endif %}
+      <div class="group-members">
+        {% for server in group.members %}
+        <a class="group-member" href="{{ url_for('catalog.server_page', server_uuid=server.uuid) }}" title="{{ server.label or server.name }}">
+          <img src="{{ url_for('catalog.server_icon', server_id=server.id) }}" alt="{{ server.label or server.name }}" loading="lazy" width="28" height="28">
+        </a>
+        {% endfor %}
+      </div>
+      {% if group.unavailable %}
+      <div class="text-muted">{{ _('%(count)s not available to you', count=group.unavailable) }}</div>
+      {% endif %}
+      <div class="group-actions">
+        {% if group.editable %}
+        <a class="btn btn-secondary" href="{{ url_for('catalog.servers', group=group.id) }}">{{ _('Edit') }}</a>
+        {% endif %}
+        {% if chat_enabled and group.members %}
+        <a class="btn btn-primary" href="{{ url_for('chat.index', group=group.id) }}">{{ _('Chat') }}</a>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="text-muted">{{ _('No server groups yet.') }} <a href="{{ url_for('catalog.servers') }}">{{ _('Create one on the MCP servers page.') }}</a></p>
+  {% endif %}
+</div>
+{% endblock %}

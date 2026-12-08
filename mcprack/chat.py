@@ -886,6 +886,7 @@ def index():
         has_servers=bool(subscribed),
         strip_servers=strip,
         chat_presets=_presets_payload(current_user),
+        initial_preset=request.args.get("group", type=int),
         price_input=price_input,
         price_output=price_output,
         credit_unit=credit_unit,

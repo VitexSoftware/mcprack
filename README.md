@@ -1143,6 +1143,10 @@ also an aggregate endpoint of its own:
   (and `GET /api/v1/me/config/cline?preset=`, `mcprack-sync-cline sync
   --preset`) writes one `mcprack-<group>` entry per group with only the
   chosen one switched on, plus the prices for Cline's `models.json`.
+- **/groups** is the overview of every group the user can see, with the member
+  servers as round icons (servers the user may not use are only counted) and
+  links to edit the group (`/servers?group=<id>`, only for groups the user may
+  edit) and to chat with it (`/chat/?group=<id>`, when chat is available).
 
 ```bash
 mcprack user preset set vitex "Ranni prehled" --server mcp-server-redmine --server mcp-server-zabbix

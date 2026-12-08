@@ -3371,3 +3371,19 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 
 /* `display` on these panels would otherwise beat the [hidden] attribute */
 .group-card[hidden], .group-edit-bar[hidden], .group-panel [hidden] { display: none; }
+
+/* Server groups overview (/groups) */
+.groups-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: var(--space-md); }
+.groups-grid .group-card { align-content: start; }
+.group-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-sm); }
+.group-card-head h2 { margin: 0; font-size: var(--font-size-lg, 1.1rem); overflow-wrap: anywhere; }
+.group-members { display: flex; flex-wrap: wrap; gap: var(--space-xs); min-height: 40px; }
+.group-member {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; border: 2px solid transparent; border-radius: 50%;
+  background: var(--color-surface); box-shadow: var(--shadow-sm);
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+.group-member img { display: block; width: 28px; height: 28px; border-radius: 50%; object-fit: contain; }
+.group-member:hover, .group-member:focus-visible { transform: scale(1.2); box-shadow: var(--shadow-md, var(--shadow-sm)); outline: 2px solid var(--color-accent); }
+.group-actions { display: flex; gap: var(--space-sm); flex-wrap: wrap; }
