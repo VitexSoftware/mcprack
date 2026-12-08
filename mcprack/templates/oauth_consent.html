@@ -1,9 +1,11 @@
 {% extends "base.html" %}
 {% block title %}{{ _('Authorize application') }} — mcprack{% endblock %}
+{% from "_mascot.html" import mascot %}
 {% block content %}
 
 <div class="auth-card auth-card-wide">
   <div class="auth-card-header">
+    {{ mascot('small', 'auth-mascot') }}
     <h1 class="mb-md">{{ _('Authorize application') }}</h1>
     {% if management_scopes %}
     <p class="text-muted">

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ _('MCP Servers') }} — {{ _('Admin') }} — mcprack{% endblock %}
+{% from "_mascot.html" import empty_state %}
 {% block content %}
 
 <section class="section">
@@ -101,7 +102,7 @@
         {% else %}
         <tr>
           <td colspan="7" class="text-center p-lg">
-            <p class="text-muted">{{ _('No servers registered yet. Use the buttons above to register new servers or autodetect existing ones.') }}</p>
+            {% call empty_state() %}{{ _('No servers registered yet. Use the buttons above to register new servers or autodetect existing ones.') }}{% endcall %}
           </td>
         </tr>
         {% endfor %}

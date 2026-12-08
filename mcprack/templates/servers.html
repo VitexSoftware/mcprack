@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ _('MCP servers') }} — mcprack{% endblock %}
+{% from "_mascot.html" import empty_state %}
 {% block content %}
 
 <section class="section">
@@ -156,7 +157,7 @@
       <small id="save-subscriptions-note" class="text-muted" hidden>{{ _('Finish or cancel the group editor first.') }}</small>
     </div>
     {% else %}
-    <p class="text-muted">{{ _('No MCP servers are registered yet.') }}</p>
+    {% call empty_state() %}{{ _('No MCP servers are registered yet.') }}{% endcall %}
     {% endif %}
   </form>
 

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ _('Proxy instances & subscriptions') }} — mcprack{% endblock %}
+{% from "_mascot.html" import empty_state %}
 {% block content %}
 
 <section class="section">
@@ -35,7 +36,7 @@
         {% else %}
         <tr>
           <td colspan="4" class="text-center p-lg">
-            <p class="text-muted">{{ _('No users have selected any servers yet.') }}</p>
+            {% call empty_state() %}{{ _('No users have selected any servers yet.') }}{% endcall %}
           </td>
         </tr>
         {% endfor %}

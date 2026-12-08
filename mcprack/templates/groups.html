@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ _('Server groups') }}{% endblock %}
+{% from "_mascot.html" import empty_state %}
 {% block content %}
 <div class="section">
   <h1>{{ _('Server groups') }}</h1>
@@ -36,7 +37,7 @@
     {% endfor %}
   </div>
   {% else %}
-  <p class="text-muted">{{ _('No server groups yet.') }} <a href="{{ url_for('catalog.servers') }}">{{ _('Create one on the MCP servers page.') }}</a></p>
+  {% call empty_state() %}{{ _('No server groups yet.') }} <a href="{{ url_for('catalog.servers') }}">{{ _('Create one on the MCP servers page.') }}</a>{% endcall %}
   {% endif %}
 </div>
 {% endblock %}

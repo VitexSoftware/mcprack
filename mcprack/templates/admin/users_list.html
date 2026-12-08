@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ _('Users') }} — mcprack{% endblock %}
+{% from "_mascot.html" import empty_state %}
 {% block content %}
 <h1>{{ _('Users') }}</h1>
 <p><a href="{{ url_for('admin.user_new') }}">+ {{ _('Create local account') }}</a></p>
@@ -18,7 +19,7 @@
       <td><a href="{{ url_for('admin.user_edit', user_id=user.id) }}">{{ _('Edit') }}</a></td>
     </tr>
     {% else %}
-    <tr><td colspan="6">{{ _('No users yet.') }}</td></tr>
+    <tr><td colspan="6">{% call empty_state() %}{{ _('No users yet.') }}{% endcall %}</td></tr>
     {% endfor %}
   </tbody>
 </table>

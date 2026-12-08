@@ -634,6 +634,8 @@ def forgot_password():
                     minutes=max_age_minutes,
                     url=reset_url,
                 ),
+                button_url=reset_url,
+                button_label=_("Reset password"),
             )
 
         flash(

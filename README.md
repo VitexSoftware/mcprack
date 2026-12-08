@@ -4,6 +4,8 @@
 
 ![mcprack logo](social-preview.png?raw=true)
 
+<img src="mcprack/static/caterpillar-hero.png" alt="mcprack mascot: a caterpillar hero raising a sword" width="480">
+
 **Model Context Protocol (MCP) Self-Service Catalog & Config Generator**
 
 ![OpenTelemetry-enabled](https://img.shields.io/badge/OpenTelemetry-enabled-blueviolet?logo=opentelemetry)

@@ -1,0 +1,14 @@
+{# Caterpillar mascot helpers. Usage:
+   {% from "_mascot.html" import mascot, empty_state %}
+   {{ mascot('hero') }} / {{ mascot('small') }} / {% call empty_state() %}text{% endcall %} #}
+{% macro mascot(size='small', cls='') -%}
+<img src="{{ url_for('static', filename='caterpillar-hero.png' if size == 'hero' else 'caterpillar-small.png') }}"
+     alt="" class="mascot mascot-{{ size }} {{ cls }}" {% if size == 'hero' %}width="800" height="450"{% else %}width="320" height="180"{% endif %} decoding="async" loading="lazy">
+{%- endmacro %}
+
+{% macro empty_state(cls='') -%}
+<div class="empty-state {{ cls }}">
+  {{ mascot('small') }}
+  <div class="empty-state-text text-muted">{{ caller() }}</div>
+</div>
+{%- endmacro %}
