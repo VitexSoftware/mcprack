@@ -133,6 +133,7 @@ REVIEWED_SAFE = {
     # admin plane that does not define what gets executed
     "admin.server_test_stdio": "starts an already registered command, registers nothing",
     "admin.proxy_instance_stop": "stops a running proxy",
+    "admin.llm_models_sync": "adds the upstream's models disabled and hides vanished ones; exposes nothing",
     "admin.otel_wizard_test": "sends a test telemetry signal",
     "admin.template_new": "ACL/selection preset",
     "admin.template_edit": "ACL/selection preset",
