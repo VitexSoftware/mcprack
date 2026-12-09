@@ -306,10 +306,9 @@ make sync-models   # discover the models the LLM upstream offers
 change presets in `/etc/llama-server/models.ini`, run it to bring the preview
 catalog in step. It first applies `flask db upgrade` to the preview database,
 then runs `llm sync`: new models arrive **disabled** with no price, models the
-upstream no longer lists are marked unavailable. Enable and price a model with
-`flask --app mcprack.app:create_app llm model set <alias> --enable --price-input … --price-output …`
-(the same environment as the targets above is needed; see `PREVIEW_ENV` in
-the `Makefile`).
+upstream no longer lists are marked unavailable. Enable and price a model in the web UI (**Admin → LLM models → Edit**; needs a
+fresh password like other sensitive admin changes), or on the command line with
+`mcprack llm model set <alias> --enable --price-input … --price-output …`.
 
 | Variable | Role |
 |---|---|
@@ -1375,6 +1374,10 @@ mcprack recommends [Cline CLI](https://github.com/cline/cline) (Debian package
 `cline-client`, command `cline`) together with a self-hosted LLM as the agent
 for its users. The catalog page lists it first, marked *Recommended*
 (`RECOMMENDED_AGENT`, default `cline`; set another client name to change it).
+
+The web page `/view/cline` shows a ready-to-copy `mcprack-sync-cline` example
+(`apt install`, `configure --url <this instance>`, `sync --set-default`, timer)
+above the JSON and the manual `cline mcp add` commands.
 
 Server side, advertise the LLM in `/etc/mcprack/env`:
 

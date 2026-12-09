@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Edit LLM model') }} {{ model.alias }} — mcprack{% endblock %}
+{% block content %}
+
+<section class="section">
+  <h1>{{ _('Edit LLM model') }}: <code>{{ model.alias }}</code></h1>
+  <p class="text-muted">
+    {{ _('Provider') }}: {{ model.provider or 'local' }} · {{ _('Upstream id') }}: <code>{{ model.upstream_model }}</code>
+    {% if not model.available %}· <span class="badge badge-warning">{{ _('gone upstream') }}</span>{% endif %}
+  </p>
+
+  <form method="post" action="{{ url_for('admin.llm_model_edit', model_id=model.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <fieldset class="mb-md">
+      <legend>{{ _('Availability') }}</legend>
+      <label><input type="checkbox" name="enabled" {% if model.enabled %}checked{% endif %}> {{ _('Enabled (offered to users)') }}</label><br>
+      <label><input type="checkbox" name="is_default" {% if model.is_default %}checked{% endif %}> {{ _('Default model') }}</label>
+    </fieldset>
+
+    <fieldset class="mb-md">
+      <legend>{{ _('Prices (USD per 1M tokens)') }}</legend>
+      <label>{{ _('Input') }} <input type="number" step="any" min="0" name="price_input" value="{{ '%g' % model.price_input }}"></label>
+      <label>{{ _('Output') }} <input type="number" step="any" min="0" name="price_output" value="{{ '%g' % model.price_output }}"></label>
+      <label>{{ _('Cache read') }} <input type="number" step="any" min="0" name="price_cache_read" value="{{ '%g' % model.price_cache_read }}"></label><br>
+      <label><input type="checkbox" name="price_auto" {% if model.price_auto %}checked{% endif %}>
+        {{ _('Keep prices in step with the provider (llm sync). Changing a price above turns this off.') }}</label>
+    </fieldset>
+
+    <fieldset class="mb-md">
+      <legend>{{ _('Limits and capabilities') }}</legend>
+      <label>{{ _('Display name') }} <input type="text" name="display_name" value="{{ model.display_name or '' }}"></label><br>
+      <label>{{ _('Context window') }} <input type="number" min="0" name="context_window" value="{{ model.context_window or '' }}"></label>
+      <label>{{ _('Max input tokens') }} <input type="number" min="0" name="max_input_tokens" value="{{ model.max_input_tokens or '' }}"></label>
+      <label>{{ _('Max output tokens') }} <input type="number" min="0" name="max_output_tokens" value="{{ model.max_output_tokens or '' }}"></label><br>
+      <label><input type="checkbox" name="supports_vision" {% if model.supports_vision %}checked{% endif %}> {{ _('Understands images') }}</label><br>
+      <label>{{ _('Reasoning efforts (comma separated, e.g. low,medium,high)') }}
+        <input type="text" name="reasoning_efforts" value="{{ model.efforts()|join(',') }}"></label><br>
+      <label><input type="checkbox" name="thinking_toggle" {% if model.thinking_toggle %}checked{% endif %}> {{ _('Chat may switch thinking off') }}</label><br>
+      <label>{{ _('Sort') }} <input type="number" name="sort" value="{{ model.sort }}"></label>
+    </fieldset>
+
+    <button type="submit" class="btn btn-primary">{{ _('Save') }}</button>
+    <a href="{{ url_for('admin.llm_models') }}" class="btn btn-secondary">{{ _('Cancel') }}</a>
+  </form>
+</section>
+{% endblock %}

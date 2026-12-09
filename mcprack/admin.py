@@ -1548,6 +1548,77 @@ def llm_models_sync():
     return redirect(url_for("admin.llm_models"))
 
 
+def _form_number(name, cast, errors, label, minimum=0):
+    """A numeric form field: None when blank, else cast(value); errors collects messages."""
+    raw = (request.form.get(name) or "").strip().replace(",", ".")
+    if not raw:
+        return None
+    try:
+        value = cast(raw)
+    except ValueError:
+        errors.append(_("%(field)s must be a number.", field=label))
+        return None
+    if value < minimum:
+        errors.append(_("%(field)s must not be negative.", field=label))
+        return None
+    return value
+
+
+@bp.route("/llm/<int:model_id>/edit", methods=["GET", "POST"])
+@admin_required
+def llm_model_edit(model_id):
+    """Enable, price and describe a model of the LLM gateway (what
+    `mcprack llm model set` does on the command line)."""
+    from .llm_cli import _apply
+    from .models import LlmModel
+
+    model = db.get_or_404(LlmModel, model_id)
+    if request.method == "POST":
+        errors = []
+        values = {
+            "name": (request.form.get("display_name") or "").strip() or None,
+            "context_window": _form_number("context_window", int, errors, _("Context window")),
+            "max_input_tokens": _form_number("max_input_tokens", int, errors, _("Max input tokens")),
+            "max_output_tokens": _form_number("max_output_tokens", int, errors, _("Max output tokens")),
+            "sort": _form_number("sort", int, errors, _("Sort"), minimum=-10**6),
+            "vision": "supports_vision" in request.form,
+            "thinking_toggle": "thinking_toggle" in request.form,
+            "reasoning_efforts": request.form.get("reasoning_efforts") or "",
+            "enabled": "enabled" in request.form,
+            "make_default": "is_default" in request.form,
+        }
+        prices_changed = False
+        for key, label in (("price_input", _("Input price")), ("price_output", _("Output price")),
+                           ("price_cache_read", _("Cache-read price"))):
+            price = _form_number(key, float, errors, label)
+            if price is not None and price != getattr(model, key):
+                values[key] = price
+                prices_changed = True
+        # A manual price takes the model off automatic pricing (llm sync).
+        values["price_auto"] = "price_auto" in request.form and not prices_changed
+        if values["enabled"] and not model.available:
+            errors.append(_("The upstream no longer lists this model; it cannot be enabled."))
+        if errors:
+            for message in errors:
+                flash(message, "error")
+            return render_template("admin/llm_model_edit.html", model=model), 400
+        was_enabled = model.enabled
+        _apply(model, values)
+        db.session.commit()
+        audit.log_audit_event(
+            "admin_change",
+            "success",
+            user=current_user,
+            error_message=f"updated LLM model '{model.alias}'"
+            + (" (enabled)" if model.enabled and not was_enabled else "")
+            + (" (disabled)" if was_enabled and not model.enabled else "")
+            + (" (prices changed)" if prices_changed else ""),
+        )
+        flash(_("Model %(alias)s saved.", alias=model.alias), "success")
+        return redirect(url_for("admin.llm_models"))
+    return render_template("admin/llm_model_edit.html", model=model)
+
+
 @bp.route("/proxy-instances/stop/<int:user_id>/<int:server_id>", methods=["POST"])
 @admin_required
 def proxy_instance_stop(user_id, server_id):

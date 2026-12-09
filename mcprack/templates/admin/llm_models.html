@@ -4,7 +4,7 @@
 
 <section class="section">
   <h1>{{ _('LLM models') }}</h1>
-  <p class="text-muted">{{ _('Models the LLM gateway offers. Models found on the upstream are added disabled; enable them and set prices with "mcprack llm model set".') }}</p>
+  <p class="text-muted">{{ _('Models the LLM gateway offers. Models found on the upstream are added disabled; enable them and set their prices with Edit (or "mcprack llm model set").') }}</p>
 
   {% if upstreams %}
   {% for name, up in upstreams.items() %}
@@ -27,7 +27,10 @@
           <th>{{ _('Provider') }}</th>
           <th>{{ _('Upstream id') }}</th>
           <th>{{ _('Status') }}</th>
+          <th>{{ _('Context') }}</th>
+          <th>{{ _('Price in / out per 1M') }}</th>
           <th>{{ _('Last seen upstream') }}</th>
+          <th></th>
         </tr>
       </thead>
       <tbody>
@@ -41,10 +44,13 @@
             {% elif m.enabled %}<span class="badge badge-success">{{ _('enabled') }}</span>
             {% else %}<span class="badge">{{ _('disabled') }}</span>{% endif %}
           </td>
+          <td>{{ m.context_window or '—' }}</td>
+          <td>${{ '%g' % m.price_input }} / ${{ '%g' % m.price_output }}{% if m.price_auto %} <span class="badge">{{ _('auto') }}</span>{% endif %}</td>
           <td>{{ m.upstream_seen_at.strftime('%Y-%m-%d %H:%M') if m.upstream_seen_at else '—' }}</td>
+          <td><a class="btn btn-secondary btn-sm" href="{{ url_for('admin.llm_model_edit', model_id=m.id) }}">{{ _('Edit') }}</a></td>
         </tr>
         {% else %}
-        <tr><td colspan="5" class="text-center p-lg">{{ _('No models yet.') }}</td></tr>
+        <tr><td colspan="8" class="text-center p-lg">{{ _('No models yet.') }}</td></tr>
         {% endfor %}
       </tbody>
     </table>

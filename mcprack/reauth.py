@@ -34,6 +34,7 @@ SENSITIVE_ENDPOINTS = frozenset(
         # what the service user runs, and what gets installed for it
         "admin.server_new",
         "admin.server_edit",
+        "admin.llm_model_edit",
         "admin.server_delete",
         "admin.servers_autodetect",
         "admin.install_pip",

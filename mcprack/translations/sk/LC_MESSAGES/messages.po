@@ -3364,3 +3364,131 @@ msgstr "Skupina je pomenovaná sada serverov s vlastnou agregačnou URL. Malú s
 #: mcprack/templates/chat.html:182
 msgid "Retry"
 msgstr "Skúsiť znova"
+
+#: mcprack/templates/view_config.html
+msgid "Easiest: mcprack-sync-cline"
+msgstr "Najjednoduchšie: mcprack-sync-cline"
+
+#: mcprack/templates/view_config.html
+msgid "Needs a personal API token (create one on the tokens page); configure asks for it. The tool keeps your servers and the recommended LLM up to date."
+msgstr "Potrebuje osobný API token (vytvoríte ho na stránke tokenov); configure sa naň opýta. Nástroj udržiava vaše servery aj odporúčané LLM aktuálne."
+
+#: mcprack/templates/view_config.html
+msgid "This address is plain http: add --allow-insecure to configure (trusted private network only)."
+msgstr "Adresa je obyčajné http: ku configure pridajte --allow-insecure (len dôveryhodná privátna sieť)."
+
+#: mcprack/templates/view_config.html
+msgid "Or set up Cline manually with its own commands"
+msgstr "Alebo nastavte Cline ručne jeho vlastnými príkazmi"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "%(field)s must be a number."
+msgstr "Pole %(field)s musí byť číslo."
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "%(field)s must not be negative."
+msgstr "Pole %(field)s nesmie byť záporné."
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Context window"
+msgstr "Kontextové okno"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Max input tokens"
+msgstr "Max. vstupných tokenov"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Max output tokens"
+msgstr "Max. výstupných tokenov"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Sort"
+msgstr "Poradie"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Input price"
+msgstr "Cena vstupu"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Output price"
+msgstr "Cena výstupu"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Cache-read price"
+msgstr "Cena čítania z cache"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "The upstream no longer lists this model; it cannot be enabled."
+msgstr "Upstream tento model už neponúka, nemožno ho zapnúť."
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Model %(alias)s saved."
+msgstr "Model %(alias)s uložený."
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Models the LLM gateway offers. Models found on the upstream are added disabled; enable them and set their prices with Edit (or \"mcprack llm model set\")."
+msgstr "Modely, ktoré LLM gateway ponúka. Modely nájdené na upstreame sa pridajú vypnuté; zapnite ich a nastavte ich ceny tlačidlom Upraviť (alebo príkazom „mcprack llm model set“)."
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Price in / out per 1M"
+msgstr "Cena vstup / výstup za 1M"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "auto"
+msgstr "auto"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Edit LLM model"
+msgstr "Úprava LLM modelu"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Availability"
+msgstr "Dostupnosť"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Enabled (offered to users)"
+msgstr "Zapnutý (ponúkaný používateľom)"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Default model"
+msgstr "Predvolený model"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Prices (USD per 1M tokens)"
+msgstr "Ceny (USD za 1M tokenov)"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Input"
+msgstr "Vstup"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Output"
+msgstr "Výstup"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Cache read"
+msgstr "Čítanie z cache"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Keep prices in step with the provider (llm sync). Changing a price above turns this off."
+msgstr "Udržiavať ceny podľa poskytovateľa (llm sync). Ručná zmena ceny vyššie to vypne."
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Limits and capabilities"
+msgstr "Limity a schopnosti"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Display name"
+msgstr "Zobrazovaný názov"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Understands images"
+msgstr "Rozumie obrázkom"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Reasoning efforts (comma separated, e.g. low,medium,high)"
+msgstr "Úrovne uvažovania (oddelené čiarkou, napr. low,medium,high)"
+
+#: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
+msgid "Chat may switch thinking off"
+msgstr "Chat smie vypnúť thinking"

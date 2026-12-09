@@ -24,6 +24,7 @@ BLOCKED_ENDPOINTS = frozenset(
     {
         "admin.server_new",
         "admin.server_edit",
+        "admin.llm_model_edit",
         "admin.servers_autodetect",
         "admin.server_delete",
         "admin.install_pip",
