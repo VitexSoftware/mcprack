@@ -148,9 +148,19 @@ Suggests:
  mcprack-mcp-server-wazuh,
  mcprack-mcp-server-webdriver,
  mcprack-mcp-server-zabbix
-Description: Self-service MCP server catalog and client config generator
- mcprack lets an admin register MCP (Model Context Protocol) servers once;
- users log in (local account or Active Directory), pick which servers they
- need and which client they use (Claude or GitHub Copilot), and download a
- ready-to-use client configuration file. Credentials are never stored by
- mcprack itself — they live in Vaultwarden, fetched at download time.
+Description: MCP and LLM gateway with server catalog, per-user access and client configuration
+ mcprack lets an admin register MCP (Model Context Protocol) servers once.
+ Users log in (local account, Active Directory, optional two-factor
+ authentication), browse the catalog, subscribe to the servers they are
+ permitted to use and get one aggregate MCP endpoint, served by mcprack's
+ built-in per-user proxy, together with a ready-made configuration for
+ Cline, Claude Code/Desktop, Cursor, VS Code / GitHub Copilot or Hermes.
+ .
+ mcprack also runs an OpenAI-compatible LLM gateway (/llm/v1) in front of
+ local models: per-user keys, model grants, usage and cost accounting, plus
+ a web chat that uses the user's MCP servers as tools.
+ .
+ Backend credentials stay on the server (Vaultwarden or an encrypted local
+ store) and are injected per request. Further features: access requests and
+ server groups, optional MCP OAuth, an MCP endpoint for managing mcprack
+ itself, a REST API and CLI, and a tamper-evident audit log.

@@ -1767,7 +1767,7 @@ msgid "Welcome to mcprack"
 msgstr ""
 
 #: mcprack/templates/login.html:8
-msgid "MCP Self-Service Catalog & Config Generator"
+msgid "MCP & LLM Gateway, Server Catalog & Client Configuration"
 msgstr ""
 
 #: mcprack/templates/admin/user_form.html:46 mcprack/templates/login.html:23

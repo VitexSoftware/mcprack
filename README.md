@@ -6,7 +6,7 @@
 
 <img src="mcprack/static/caterpillar-hero.png" alt="mcprack mascot: a caterpillar hero raising a sword" width="480">
 
-**Model Context Protocol (MCP) Self-Service Catalog & Config Generator**
+**MCP & LLM Gateway, Server Catalog & Client Configuration**
 
 ![OpenTelemetry-enabled](https://img.shields.io/badge/OpenTelemetry-enabled-blueviolet?logo=opentelemetry)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
@@ -18,7 +18,7 @@
 
 </div>
 
-mcprack is a centralized platform for managing and distributing MCP (Model Context Protocol) server configurations across your organization. It solves the problem of how to securely provision AI clients (Claude Desktop, GitHub Copilot, and other MCP-compatible tools) with access to multiple backend services — without hardcoding secrets or requiring manual configuration on each machine.
+mcprack is a self-hosted MCP (Model Context Protocol) gateway and server catalog for your organization. Administrators register MCP servers once; every user gets one aggregate MCP endpoint, relayed through mcprack's built-in per-user proxy, plus a ready-made configuration for their AI client (Cline, Claude Code / Desktop, Cursor, VS Code / GitHub Copilot, Hermes and other MCP-compatible tools). Backend credentials never leave the server — no secrets in client files and no manual setup on each machine.
 
 🔗 **[Try the live demo](https://mcprack.vitexsoftware.com/login?username=demo&password=demo)** (username/password prefilled: `demo` / `demo`)
 
@@ -39,8 +39,11 @@ mcprack provides:
 1. **Admin UI** — Register MCP servers once, define environment variables and defaults, store secrets in Vaultwarden
 2. **User Catalog** — See one aggregate MCP URL and its available servers, browse the server registry, subscribe to permitted servers, or request access from an administrator
 3. **Config Generator** — Automatically builds a `.json` or `.env` config file with one aggregate MCP endpoint for each user
-4. **Credential Management** — Credentials never stored in mcprack's DB; every secret lives in Vaultwarden (optional override per user)
-5. **HTTP Proxy** — Every stdio-based MCP server is exposed over HTTP by default, so remote clients can reach it; there's no local-spawn mode and no separate proxy service to deploy
+4. **Credential Management** — Sensitive values live in Vaultwarden (or a locally encrypted store), never in client configs; optional per-user override
+5. **HTTP Proxy / MCP Gateway** — Every stdio-based MCP server is exposed over HTTP by default, so remote clients can reach it; there's no local-spawn mode and no separate proxy service to deploy. Optional MCP OAuth for clients such as Claude
+6. **LLM Gateway** — OpenAI-compatible `/llm/v1` in front of your local models: personal gateway keys, per-user model grants, usage and cost ledger, plus a web chat with tool-call approval that uses your MCP servers as tools
+7. **Access Control & Audit** — Per-user permissions, access requests, named server groups, two-factor authentication, API tokens, command/URL policies and a tamper-evident audit log
+8. **AI-agent management** — A management MCP server lets agents manage subscriptions and, for admins, the catalog
 
 ### Typical Workflow
 

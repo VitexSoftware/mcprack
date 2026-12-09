@@ -24,8 +24,8 @@
   <text x="430" y="45" text-anchor="middle" class="title">mcprack Web App (Flask)</text>
   <text x="210" y="70" class="bullet">• Admin UI (register servers, manage credentials)</text>
   <text x="210" y="92" class="bullet">• User Catalog (browse, select, download config)</text>
-  <text x="210" y="114" class="bullet">• Config Generator (build Claude / Copilot JSON)</text>
-  <text x="210" y="136" class="bullet">• Per-user proxy (spawns stdio servers on demand)</text>
+  <text x="210" y="114" class="bullet">• Config Generator (Cline, Claude, Cursor, VS Code, Hermes)</text>
+  <text x="210" y="136" class="bullet">• Per-user aggregate MCP proxy, OAuth, LLM gateway, chat</text>
 
   <!-- Database box -->
   <rect x="90" y="230" width="290" height="150" class="box db-box"/>

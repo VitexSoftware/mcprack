@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mcprack"
 version = "1.11.0"
-description = "Self-service MCP (Model Context Protocol) server catalog and client config generator"
+description = "MCP (Model Context Protocol) and LLM gateway with a server catalog, per-user access, credentials and client configuration"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Vitex Software", email = "info@vitexsoftware.cz" }]

@@ -4,8 +4,8 @@
   <metadata_license>FSFAP</metadata_license>
   <project_license>Apache-2.0</project_license>
   <name>mcprack</name>
-  <summary>MCP Self-Service Server Catalog &amp; Config Generator</summary>
-  <summary xml:lang="cs">Samoobslužný katalog MCP serverů a generátor konfigurací</summary>
+  <summary>MCP &amp; LLM Gateway, Server Catalog &amp; Client Configuration</summary>
+  <summary xml:lang="cs">MCP a LLM brána, katalog serverů a konfigurace klientů</summary>
   <description>
     <p>
       mcprack is a centralized platform for managing and distributing Model Context Protocol (MCP) server configurations across your organization. It solves the problem of how to securely provision AI clients with access to multiple backend services without hardcoding secrets or requiring manual configuration on each machine.
@@ -21,25 +21,29 @@
     </p>
     <ul>
       <li>Admin UI for registering MCP servers and managing credentials</li>
-      <li>User self-service catalog to browse and select available servers</li>
-      <li>Automatic config generation for Claude Desktop, GitHub Copilot, and other MCP-compatible clients</li>
+      <li>User catalog to browse servers, subscribe to permitted ones and request access to the rest; named server groups</li>
+      <li>One aggregate MCP endpoint per user, relayed through mcprack's built-in proxy, with optional MCP OAuth</li>
+      <li>Automatic config generation for Cline, Claude Code and Desktop, Cursor, VS Code / GitHub Copilot, Hermes and other MCP-compatible clients</li>
       <li>Secure credential management via Vaultwarden — secrets never stored in mcprack's database</li>
       <li>Per-user credential overrides for personalized access control</li>
-      <li>Optional HTTP proxy (FastMCP) for exposing stdio servers to remote clients</li>
-      <li>LDAP/Active Directory support for enterprise deployments</li>
+      <li>HTTP proxy (FastMCP) exposing stdio servers to remote clients, one isolated instance per user and server</li>
+      <li>LDAP/Active Directory, two-factor authentication, API tokens, tamper-evident audit log</li>
+      <li>Management MCP server, web chat and OpenAI-compatible LLM gateway with usage accounting</li>
       <li xml:lang="cs">Administrační rozhraní pro registraci MCP serverů a správu přihlašovacích údajů</li>
-      <li xml:lang="cs">Samoobslužný katalog pro uživatele k procházení a výběru dostupných serverů</li>
-      <li xml:lang="cs">Automatické generování konfigurace pro Claude Desktop, GitHub Copilot a další klienty kompatibilní s MCP</li>
+      <li xml:lang="cs">Katalog pro uživatele: procházení serverů, odběr povolených, žádosti o přístup a pojmenované skupiny serverů</li>
+      <li xml:lang="cs">Jeden agregovaný MCP endpoint na uživatele přes vestavěnou proxy mcprack, volitelně s MCP OAuth</li>
+      <li xml:lang="cs">Automatické generování konfigurace pro Cline, Claude Code a Desktop, Cursor, VS Code / GitHub Copilot, Hermes a další klienty kompatibilní s MCP</li>
       <li xml:lang="cs">Bezpečná správa přihlašovacích údajů přes Vaultwarden — tajemství se nikdy neukládají do databáze mcprack</li>
       <li xml:lang="cs">Přepisy přihlašovacích údajů pro jednotlivé uživatele pro individuální řízení přístupu</li>
-      <li xml:lang="cs">Volitelná HTTP proxy (FastMCP) pro zpřístupnění stdio serverů vzdáleným klientům</li>
-      <li xml:lang="cs">Podpora LDAP/Active Directory pro firemní nasazení</li>
+      <li xml:lang="cs">HTTP proxy (FastMCP) zpřístupňující stdio servery vzdáleným klientům, izolovaná instance pro každého uživatele a server</li>
+      <li xml:lang="cs">LDAP/Active Directory, dvoufaktorové ověření, API tokeny, auditní záznam odolný proti manipulaci</li>
+      <li xml:lang="cs">Řídicí MCP server, webový chat a LLM brána kompatibilní s OpenAI s evidencí spotřeby</li>
     </ul>
     <p>
-      Users log in with local account or Active Directory credentials, select which servers they need, choose their target client, and download a ready-to-use configuration. Credentials are managed centrally in Vaultwarden using the same secure pattern as the mcp_rack Ansible role.
+      Users log in with local account or Active Directory credentials, subscribe to the servers they are permitted to use, choose their target client, and download or sync a ready-to-use configuration pointing at one aggregate endpoint. Credentials are managed centrally in Vaultwarden using the same secure pattern as the mcp_rack Ansible role.
     </p>
     <p xml:lang="cs">
-      Uživatelé se přihlašují lokálním účtem nebo přes Active Directory, vyberou si potřebné servery, zvolí cílového klienta a stáhnou si připravenou konfiguraci. Přihlašovací údaje jsou centrálně spravovány ve Vaultwarden stejným bezpečným způsobem jako v Ansible roli mcp_rack.
+      Uživatelé se přihlašují lokálním účtem nebo přes Active Directory, odebírají povolené servery, zvolí cílového klienta a stáhnou nebo synchronizují připravenou konfiguraci, která míří na jeden agregovaný endpoint. Přihlašovací údaje jsou centrálně spravovány ve Vaultwarden stejným bezpečným způsobem jako v Ansible roli mcp_rack.
     </p>
   </description>
   <launchable type="url">http://localhost:5000</launchable>

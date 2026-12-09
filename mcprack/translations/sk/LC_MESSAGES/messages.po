@@ -1676,8 +1676,8 @@ msgid "Welcome to mcprack"
 msgstr "Vitajte v mcprack"
 
 #: mcprack/templates/login.html:8
-msgid "MCP Self-Service Catalog & Config Generator"
-msgstr "MCP samoobslužný katalóg & generátor konfigurácie"
+msgid "MCP & LLM Gateway, Server Catalog & Client Configuration"
+msgstr "MCP a LLM brána, katalóg serverov a konfigurácia klientov"
 
 #: mcprack/templates/admin/user_form.html:46 mcprack/templates/login.html:23
 msgid "Password"

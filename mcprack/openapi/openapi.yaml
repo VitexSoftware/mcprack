@@ -2,8 +2,8 @@ openapi: 3.0.3
 info:
   title: mcprack API
   description: >
-    Self-service MCP (Model Context Protocol) server catalog and client
-    config generator. This API lets an admin manage the server catalog,
+    MCP (Model Context Protocol) and LLM gateway, server catalog and client
+    configuration generator. This API lets an admin manage the server catalog,
     users, configuration templates, and any user's server selections and
     credentials, and lets any user manage their own server selections,
     personal credential overrides, API tokens, and generated client
