@@ -6,14 +6,17 @@
   <h1>{{ _('LLM models') }}</h1>
   <p class="text-muted">{{ _('Models the LLM gateway offers. Models found on the upstream are added disabled; enable them and set prices with "mcprack llm model set".') }}</p>
 
-  {% if upstream %}
+  {% if upstreams %}
+  {% for name, up in upstreams.items() %}
   <form method="post" action="{{ url_for('admin.llm_models_sync') }}" class="mb-md">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit" class="btn btn-primary">{{ _('Load models from upstream') }}</button>
-    <span class="text-muted"><code>{{ upstream.base_url }}</code></span>
+    <input type="hidden" name="provider" value="{{ name }}">
+    <button type="submit" class="btn btn-primary">{{ _('Load models from upstream') }}: {{ name }}</button>
+    <span class="text-muted"><code>{{ up.base_url }}</code></span>
   </form>
+  {% endfor %}
   {% else %}
-  <p class="text-muted">{{ _('The LLM gateway has no upstream configured (LLM_UPSTREAM_BASE_URL).') }}</p>
+  <p class="text-muted">{{ _('The LLM gateway has no upstream configured (LLM_UPSTREAM_BASE_URL, LLM_OPENROUTER_API_KEY).') }}</p>
   {% endif %}
 
   <div class="table-scroll">
@@ -21,6 +24,7 @@
       <thead>
         <tr>
           <th>{{ _('Alias') }}</th>
+          <th>{{ _('Provider') }}</th>
           <th>{{ _('Upstream id') }}</th>
           <th>{{ _('Status') }}</th>
           <th>{{ _('Last seen upstream') }}</th>
@@ -30,6 +34,7 @@
         {% for m in models %}
         <tr>
           <td><code>{{ m.alias }}</code>{% if m.is_default %} ★{% endif %}</td>
+          <td>{{ m.provider or 'local' }}{% if m.provider and m.provider not in upstreams %} <span class="badge badge-warning">{{ _('not configured') }}</span>{% endif %}</td>
           <td><code>{{ m.upstream_model }}</code></td>
           <td>
             {% if not m.available %}<span class="badge badge-warning">{{ _('gone upstream') }}</span>
@@ -39,7 +44,7 @@
           <td>{{ m.upstream_seen_at.strftime('%Y-%m-%d %H:%M') if m.upstream_seen_at else '—' }}</td>
         </tr>
         {% else %}
-        <tr><td colspan="4" class="text-center p-lg">{{ _('No models yet.') }}</td></tr>
+        <tr><td colspan="5" class="text-center p-lg">{{ _('No models yet.') }}</td></tr>
         {% endfor %}
       </tbody>
     </table>

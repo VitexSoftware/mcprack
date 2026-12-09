@@ -38,6 +38,8 @@ bp = Blueprint("llm_gateway", __name__, url_prefix="/llm/v1")
 
 LLM_SCOPE = "llm:access"
 CLIENT_HEADER = "X-MCPRack-Client"
+PROVIDERS = ("local", "openrouter")
+OPENROUTER_ROUTING_FIELDS = ("models", "route", "provider", "plugins", "transforms", "preset")
 # Upstream endpoints the gateway passes through (path under /v1).
 PASSTHROUGH = ("chat/completions", "completions", "embeddings")
 
@@ -45,25 +47,67 @@ PASSTHROUGH = ("chat/completions", "completions", "embeddings")
 # --- configuration -----------------------------------------------------------------------
 
 
-def upstream(cfg=None):
-    """{base_url, api_key, timeout} of the LLM server, or None when the gateway
-    is off (LLM_UPSTREAM_BASE_URL empty)."""
-    cfg = cfg if cfg is not None else current_app.config
-    base_url = (cfg.get("LLM_UPSTREAM_BASE_URL") or "").strip().rstrip("/")
-    if not base_url:
-        return None
-    key = (cfg.get("LLM_UPSTREAM_API_KEY") or "").strip()
-    key_file = (cfg.get("LLM_UPSTREAM_API_KEY_FILE") or "").strip()
+def _read_key(key, key_file, label):
+    key = (key or "").strip()
+    key_file = (key_file or "").strip()
     if not key and key_file:
         try:
             key = Path(key_file).read_text(encoding="utf-8").strip().splitlines()[0].strip()
         except (OSError, IndexError):
-            logger.warning("llm gateway: cannot read LLM_UPSTREAM_API_KEY_FILE %s", key_file)
-    return {"base_url": base_url, "api_key": key, "timeout": float(cfg.get("LLM_UPSTREAM_TIMEOUT") or 600)}
+            logger.warning("llm gateway: cannot read %s %s", label, key_file)
+    return key
+
+
+def upstreams(cfg=None):
+    """{provider: {name, base_url, api_key, timeout, headers}} of every
+    configured upstream: "local" (LLM_UPSTREAM_BASE_URL) and "openrouter"
+    (LLM_OPENROUTER_API_KEY[_FILE])."""
+    cfg = cfg if cfg is not None else current_app.config
+    result = {}
+    base_url = (cfg.get("LLM_UPSTREAM_BASE_URL") or "").strip().rstrip("/")
+    if base_url:
+        result["local"] = {
+            "name": "local",
+            "base_url": base_url,
+            "api_key": _read_key(cfg.get("LLM_UPSTREAM_API_KEY"), cfg.get("LLM_UPSTREAM_API_KEY_FILE"),
+                                 "LLM_UPSTREAM_API_KEY_FILE"),
+            "timeout": float(cfg.get("LLM_UPSTREAM_TIMEOUT") or 600),
+            "headers": {},
+        }
+    key = _read_key(cfg.get("LLM_OPENROUTER_API_KEY"), cfg.get("LLM_OPENROUTER_API_KEY_FILE"),
+                    "LLM_OPENROUTER_API_KEY_FILE")
+    if key:
+        headers = {}
+        app_url = (cfg.get("LLM_OPENROUTER_APP_URL") or cfg.get("PUBLIC_BASE_URL") or "").strip()
+        if app_url:
+            headers["HTTP-Referer"] = app_url
+        title = (cfg.get("LLM_OPENROUTER_APP_TITLE") or "").strip()
+        if title:
+            headers["X-Title"] = title
+        result["openrouter"] = {
+            "name": "openrouter",
+            "base_url": (cfg.get("LLM_OPENROUTER_BASE_URL") or "https://openrouter.ai/api/v1").strip().rstrip("/"),
+            "api_key": key,
+            "timeout": float(cfg.get("LLM_OPENROUTER_TIMEOUT") or 120),
+            "headers": headers,
+        }
+    return result
+
+
+def upstream(cfg=None):
+    """The local LLM server's {base_url, api_key, timeout, ...}, or None when
+    LLM_UPSTREAM_BASE_URL is empty."""
+    return upstreams(cfg).get("local")
+
+
+def upstream_for(model, cfg=None):
+    """The upstream serving `model`, or None when its provider is not configured."""
+    return upstreams(cfg).get(getattr(model, "provider", None) or "local")
 
 
 def enabled(cfg=None):
-    return upstream(cfg) is not None
+    """Is the gateway on: at least one upstream is configured."""
+    return bool(upstreams(cfg))
 
 
 def llm_key_name(client, host=None):
@@ -117,7 +161,12 @@ def all_models(include_disabled=False):
     query = LlmModel.query
     if not include_disabled:
         query = query.filter_by(enabled=True, available=True)
-    return query.order_by(LlmModel.sort, LlmModel.alias).all()
+    models = query.order_by(LlmModel.sort, LlmModel.alias).all()
+    if include_disabled:
+        return models
+    # a provider that is not configured offers nothing (its key was removed)
+    configured = upstreams()
+    return [model for model in models if (model.provider or "local") in configured]
 
 
 def allowed_models(user):
@@ -205,7 +254,7 @@ def seed_from_recommended(cfg):
 
 
 def _upstream_get(up, path):
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", **up.get("headers", {})}
     if up["api_key"]:
         headers["Authorization"] = f"Bearer {up['api_key']}"
     req = urllib.request.Request(f"{up['base_url']}/{path}", headers=headers, method="GET")
@@ -213,46 +262,68 @@ def _upstream_get(up, path):
         return json.loads(response.read().decode("utf-8"))
 
 
-def sync_upstream_models(cfg=None):
-    """Reconcile the models table with what the upstream lists on `GET /models`.
+def _openrouter_meta(entry, margin):
+    """LlmModel column values from one OpenRouter `/models` entry: prices in USD
+    per million tokens with `margin` added (0.3 = +30 %), context, vision,
+    reasoning. Only what the entry states is returned (OpenRouter's routers
+    list negative prices: skipped)."""
+    meta = {}
+    pricing = entry.get("pricing") if isinstance(entry.get("pricing"), dict) else {}
+    for column, key in (("price_input", "prompt"), ("price_output", "completion"),
+                        ("price_cache_read", "input_cache_read")):
+        try:
+            value = float(pricing.get(key))
+        except (TypeError, ValueError):
+            continue
+        if value >= 0:
+            meta[column] = round(value * 1_000_000 * (1 + margin), 6)
+    context = entry.get("context_length")
+    if isinstance(context, int) and context > 0:
+        meta["context_window"] = context
+    top = entry.get("top_provider") if isinstance(entry.get("top_provider"), dict) else {}
+    out = top.get("max_completion_tokens")
+    if isinstance(out, int) and out > 0:
+        meta["max_output_tokens"] = out
+    arch = entry.get("architecture") if isinstance(entry.get("architecture"), dict) else {}
+    meta["supports_vision"] = "image" in (arch.get("input_modalities") or [])
+    if "reasoning" in (entry.get("supported_parameters") or []):
+        meta["reasoning_efforts"] = "low,medium,high"
+        meta["thinking_toggle"] = True
+    name = entry.get("name")
+    if isinstance(name, str) and name.strip():
+        meta["display_name"] = name.strip()[:255]
+    return meta
 
-    * ids the upstream offers that we do not know are created **disabled**
-      (alias = upstream id) so nothing is exposed before an admin prices them;
-    * known models keep everything an admin set; they only get
-      `upstream_seen_at` refreshed and `available` set again;
-    * models the upstream no longer lists get `available = False` (hidden, not
-      deleted: the usage ledger refers to them).
 
-    Returns {"created": [...], "missing": [...], "restored": [...], "total": n}.
-    Raises RuntimeError when the upstream is off or unreachable; the database
-    is left untouched then."""
-    up = upstream(cfg)
-    if up is None:
-        raise RuntimeError("the LLM gateway has no upstream configured")
+def _sync_provider(provider, up, cfg, now):
+    """Reconcile the models of one provider with its `GET /models` (see
+    sync_upstream_models). Does not commit."""
     try:
         payload = _upstream_get(up, "models")
     except (OSError, ValueError) as exc:
         raise RuntimeError(f"cannot read {up['base_url']}/models: {exc}") from exc
     entries = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(entries, list):
-        raise RuntimeError("the upstream /models answer has no 'data' list")
-    ids = []
+        raise RuntimeError(f"the {provider} upstream /models answer has no 'data' list")
+    ids, listed = [], {}
     for entry in entries:
         value = entry.get("id") if isinstance(entry, dict) else None
         if isinstance(value, str) and value.strip() and value.strip() not in ids:
             ids.append(value.strip())
+            listed[value.strip()] = entry
     if not ids:
         # An empty list is far more likely a restarting router than "all models
         # removed"; do not hide everything because of it.
-        raise RuntimeError("the upstream lists no models; keeping the current state")
+        raise RuntimeError(f"the {provider} upstream lists no models; keeping the current state")
+    margin = float(cfg.get("LLM_OPENROUTER_MARGIN") or 0) if provider == "openrouter" else 0.0
 
-    now = datetime.now(timezone.utc)
     by_upstream = {}
-    for row in LlmModel.query.all():
+    for row in LlmModel.query.filter_by(provider=provider).all():
         by_upstream.setdefault(row.upstream_model, []).append(row)
-    taken = {row.alias for rows in by_upstream.values() for row in rows}
-    result = {"created": [], "missing": [], "restored": [], "total": len(ids)}
+    taken = {row.alias for row in LlmModel.query.all()}
+    result = {"created": [], "missing": [], "restored": [], "repriced": [], "total": len(ids)}
     for model_id in ids:
+        meta = _openrouter_meta(listed[model_id], margin) if provider == "openrouter" else {}
         rows = by_upstream.get(model_id)
         if rows:
             for row in rows:
@@ -260,13 +331,24 @@ def sync_upstream_models(cfg=None):
                     result["restored"].append(row.alias)
                 row.available = True
                 row.upstream_seen_at = now
+                if row.price_auto and any(
+                    getattr(row, key) != meta[key] for key in ("price_input", "price_output", "price_cache_read")
+                    if key in meta
+                ):
+                    for key in ("price_input", "price_output", "price_cache_read"):
+                        if key in meta:
+                            setattr(row, key, meta[key])
+                    result["repriced"].append(row.alias)
             continue
         alias = model_id
         if alias in taken:  # an alias already points elsewhere
-            alias = f"{model_id}-upstream"
+            alias = f"{model_id}-{provider}" if provider != "local" else f"{model_id}-upstream"
         taken.add(alias)
-        db.session.add(LlmModel(alias=alias, upstream_model=model_id, display_name=model_id,
-                                enabled=False, available=True, upstream_seen_at=now))
+        columns = {"display_name": model_id, **meta}
+        if provider == "openrouter":
+            columns["price_auto"] = "price_input" in meta and "price_output" in meta
+        db.session.add(LlmModel(alias=alias, upstream_model=model_id, provider=provider, enabled=False,
+                                available=True, upstream_seen_at=now, **columns))
         result["created"].append(alias)
     seen = set(ids)
     for upstream_id, rows in by_upstream.items():
@@ -276,6 +358,54 @@ def sync_upstream_models(cfg=None):
             if row.available:
                 row.available = False
                 result["missing"].append(row.alias)
+    return result
+
+
+def sync_upstream_models(cfg=None, provider=None):
+    """Reconcile the models table with what the upstream(s) list on `GET /models`
+    (`provider` = one of PROVIDERS, default every configured one).
+
+    * ids an upstream offers that we do not know are created **disabled**
+      (alias = upstream id) so nothing is exposed before an admin prices them;
+      OpenRouter models arrive with its prices + LLM_OPENROUTER_MARGIN, context,
+      vision and reasoning, and `price_auto` set;
+    * known models keep everything an admin set; they only get
+      `upstream_seen_at` refreshed and `available` set again - except
+      `price_auto` models, whose prices follow the provider's list;
+    * models an upstream no longer lists get `available = False` (hidden, not
+      deleted: the usage ledger refers to them) - per provider, so an OpenRouter
+      outage never hides the local models.
+
+    Returns {"created", "missing", "restored", "repriced", "total"} (lists of
+    aliases, summed over providers) plus "providers" ({name: the same}) and
+    "errors" ({name: message}) of providers that failed. Raises RuntimeError
+    when the gateway is off or every asked provider failed; the database is
+    left untouched for a failed provider."""
+    cfg = cfg if cfg is not None else current_app.config
+    configured = upstreams(cfg)
+    if not configured:
+        raise RuntimeError("the LLM gateway has no upstream configured")
+    if provider is not None:
+        if provider not in PROVIDERS:
+            raise RuntimeError(f"unknown provider '{provider}' (one of: {', '.join(PROVIDERS)})")
+        if provider not in configured:
+            raise RuntimeError(f"the '{provider}' upstream is not configured")
+    now = datetime.now(timezone.utc)
+    result = {"created": [], "missing": [], "restored": [], "repriced": [], "total": 0, "providers": {}, "errors": {}}
+    for name, up in configured.items():
+        if provider is not None and name != provider:
+            continue
+        try:
+            part = _sync_provider(name, up, cfg, now)
+        except RuntimeError as exc:
+            result["errors"][name] = str(exc)
+            continue
+        result["providers"][name] = part
+        for key in ("created", "missing", "restored", "repriced"):
+            result[key].extend(part[key])
+        result["total"] += part["total"]
+    if not result["providers"]:
+        raise RuntimeError("; ".join(result["errors"].values()))
     db.session.commit()
     return result
 
@@ -286,17 +416,16 @@ def chat_engine(cfg, user, alias=None):
     user picked (`alias`, see find_model) or his default model, by its upstream
     id, and the LlmModel for the ledger. None when the gateway is off or does
     not offer this user that model."""
-    up = upstream(cfg)
-    if up is None:
+    if not enabled(cfg):
         return None
     model = find_model(user, alias) if (alias or "").strip() else default_model(user)
     if model is None:
         return None
-    return engine_for(up, model)
+    return engine_for(upstream_for(model, cfg), model)
 
 
 def engine_for(up, model):
-    """chat_engine() for one LlmModel."""
+    """chat_engine() for one LlmModel; `up` is its upstream (upstream_for)."""
     from .config_formats import llm_token_budget
 
     max_input, max_output = llm_token_budget(model.context_window, model.max_input_tokens, model.max_output_tokens)
@@ -310,6 +439,8 @@ def engine_for(up, model):
         "max_input_tokens": max_input,
         "max_output_tokens": max_output,
         "api_key": up["api_key"] or "none",
+        "headers": dict(up.get("headers") or {}),
+        "upstream_provider": model.provider or "local",
         "reasoning_efforts": model.efforts(),
         "thinking_toggle": bool(model.thinking_toggle),
         "ledger_model": model,
@@ -351,6 +482,8 @@ def parse_usage(answer):
         "completion_tokens": completion,
         "prompt_ms": _float(timings.get("prompt_ms")),
         "predicted_ms": _float(timings.get("predicted_ms")),
+        # what OpenRouter charged (request field usage.include), USD
+        "upstream_cost_usd": _float(usage.get("cost")),
     }
 
 
@@ -406,6 +539,8 @@ def record_usage(*, model, usage, user_id=None, api_token_id=None, client=None,
             completion_tokens=usage.get("completion_tokens", 0),
             prompt_ms=usage.get("prompt_ms"),
             predicted_ms=usage.get("predicted_ms"),
+            upstream_cost_usd=usage.get("upstream_cost_usd"),
+            provider=(model.provider or "local") if isinstance(model, LlmModel) else None,
             duration_ms=duration_ms,
             cost_usd=compute_cost(prices, usage),
             **prices,
@@ -447,7 +582,8 @@ def _client_label(token):
 
 
 def _upstream_request(up, path, payload, stream):
-    headers = {"Content-Type": "application/json", "Accept": "text/event-stream" if stream else "application/json"}
+    headers = {"Content-Type": "application/json", "Accept": "text/event-stream" if stream else "application/json",
+               **up.get("headers", {})}
     if up["api_key"]:
         headers["Authorization"] = f"Bearer {up['api_key']}"
     req = urllib.request.Request(
@@ -491,8 +627,7 @@ def _passthrough(path):
     token, error = _authorized()
     if error:
         return error
-    up = upstream()
-    if up is None:
+    if not enabled():
         return _error(503, "the LLM gateway has no upstream configured", "server_error")
     if (request.content_length or 0) > int(current_app.config.get("LLM_GATEWAY_MAX_REQUEST_BYTES") or 0):
         return _error(413, "request too large")
@@ -502,7 +637,19 @@ def _passthrough(path):
     model = find_model(current_user, payload.get("model")) if payload.get("model") else default_model(current_user)
     if model is None:
         return _error(404, f"model '{payload.get('model')}' not available for this user", code="model_not_found")
+    up = upstream_for(model)
+    if up is None:
+        return _error(503, f"the '{model.provider}' upstream is not configured", "server_error")
     payload["model"] = model.upstream_model
+    if up["name"] == "openrouter":
+        # OpenRouter-only body fields that choose other models, providers or paid
+        # plugins would bypass the user's model grants and our prices
+        for field in OPENROUTER_ROUTING_FIELDS:
+            payload.pop(field, None)
+    if up["name"] == "openrouter" and path != "embeddings":
+        # ask OpenRouter to report the cost of the call in `usage.cost`
+        options = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+        payload["usage"] = {**options, "include": True}
     stream = bool(payload.get("stream"))
     if stream and path != "embeddings":
         options = payload.get("stream_options") if isinstance(payload.get("stream_options"), dict) else {}

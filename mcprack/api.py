@@ -1305,6 +1305,7 @@ _LLM_MODEL_FIELDS = {
     "upstream_model": str, "display_name": str, "context_window": int, "max_input_tokens": int,
     "max_output_tokens": int, "supports_vision": bool, "price_input": float, "price_output": float,
     "price_cache_read": float, "enabled": bool, "sort": int, "thinking_toggle": bool,
+    "price_auto": bool,
 }
 
 
@@ -1312,10 +1313,19 @@ def _llm_model_admin_view(model):
     from . import llm_gateway
 
     return {**llm_gateway.model_view(model), "upstream_model": model.upstream_model, "enabled": model.enabled,
-            "sort": model.sort}
+            "sort": model.sort, "provider": model.provider or "local", "price_auto": bool(model.price_auto)}
 
 
 def _apply_llm_model(model, data):
+    from . import llm_gateway
+
+    if "provider" in data:
+        provider = str(data["provider"] or "").strip().lower()
+        if provider not in llm_gateway.PROVIDERS:
+            return api_error(400, "invalid_request", f"provider must be one of: {', '.join(llm_gateway.PROVIDERS)}")
+        model.provider = provider
+    if "price_auto" not in data and any(k in data for k in ("price_input", "price_output", "price_cache_read")):
+        model.price_auto = False  # a manual price: `llm sync` must not overwrite it
     if "reasoning_efforts" in data:
         efforts = data["reasoning_efforts"]
         if efforts is not None and not isinstance(efforts, (str, list)):

@@ -201,11 +201,10 @@ def _chat_models():
     if not cfg.get("CHAT_ENABLED", True):
         return []
     if llm_gateway.enabled(cfg):
-        up = llm_gateway.upstream(cfg)
         models = llm_gateway.allowed_models(current_user)
         default = llm_gateway.default_model(current_user)
         models = sorted(models, key=lambda m: m is not default)
-        engines = [llm_gateway.engine_for(up, model) for model in models]
+        engines = [llm_gateway.engine_for(llm_gateway.upstream_for(model, cfg), model) for model in models]
     else:
         llm = recommended_llm(cfg)
         engines = [llm] if llm else []
@@ -247,6 +246,11 @@ def _reasoning_payload(llm, choice):
         return {}
     if choice not in _reasoning_choices(llm):
         raise ChatError(f"the model does not offer reasoning '{choice[:40]}'")
+    if llm.get("upstream_provider") == "openrouter":
+        # OpenRouter's unified reasoning parameter
+        if choice == REASONING_OFF:
+            return {"reasoning": {"enabled": False}}
+        return {"reasoning": {"effort": choice}}
     if choice == REASONING_OFF and llm.get("thinking_toggle"):
         return {"chat_template_kwargs": {"enable_thinking": False}}
     return {"reasoning_effort": choice}
@@ -773,7 +777,9 @@ def _completed_tool_signatures(messages):
 def _llm_request(llm, payload, timeout):
     """POST /chat/completions on the LLM. Returns the decoded JSON."""
     url = llm["base_url"].rstrip("/") + "/chat/completions"
-    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    headers = {"Content-Type": "application/json", "Accept": "application/json", **(llm.get("headers") or {})}
+    if llm.get("upstream_provider") == "openrouter":
+        payload = {**payload, "usage": {"include": True}}  # OpenRouter reports its cost in usage.cost
     if llm.get("api_key") and llm["api_key"] != "none":
         headers["Authorization"] = f"Bearer {llm['api_key']}"
     req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")

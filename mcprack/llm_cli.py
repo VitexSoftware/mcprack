@@ -29,6 +29,7 @@ _FIELDS = {
     "price_output": "price_output",
     "price_cache_read": "price_cache_read",
     "sort": "sort",
+    "provider": "provider",
 }
 
 
@@ -47,6 +48,10 @@ def _set_default(model):
 def _model_options(command):
     for option in reversed((
         click.option("--upstream", help="Model id the upstream knows (llama-server preset name)."),
+        click.option("--provider", type=click.Choice(llm_gateway.PROVIDERS),
+                     help="Which upstream serves it: local (default) or openrouter."),
+        click.option("--price-auto/--no-price-auto", "price_auto", default=None,
+                     help="`llm sync` keeps the prices in step with the provider's list (+ margin)."),
         click.option("--name", help="Display name."),
         click.option("--context-window", type=int),
         click.option("--max-input-tokens", type=int),
@@ -71,6 +76,10 @@ def _apply(model, values):
     for option, column in _FIELDS.items():
         if values.get(option) is not None:
             setattr(model, column, values[option])
+    if values.get("price_auto") is not None:
+        model.price_auto = values["price_auto"]
+    elif any(values.get(k) is not None for k in ("price_input", "price_output", "price_cache_read")):
+        model.price_auto = False  # a manual price: sync must not overwrite it
     if values.get("vision") is not None:
         model.supports_vision = values["vision"]
     if values.get("reasoning_efforts") is not None:
@@ -89,11 +98,12 @@ def model_list(as_json):
     models = llm_gateway.all_models(include_disabled=True)
     if as_json:
         click.echo(json.dumps([{**llm_gateway.model_view(m), "upstream_model": m.upstream_model,
-                                "enabled": m.enabled, "available": m.available} for m in models], indent=2))
+                                "enabled": m.enabled, "available": m.available, "provider": m.provider,
+                                "price_auto": m.price_auto} for m in models], indent=2))
         return
     for m in models:
         flags = ("*" if m.is_default else " ") + (" " if m.enabled else "x") + (" " if m.available else "!")
-        click.echo(f"{flags} {m.alias:24} -> {m.upstream_model:40} ctx={m.context_window or '-':>7} "
+        click.echo(f"{flags} {m.provider or 'local':10} {m.alias:24} -> {m.upstream_model:40} ctx={m.context_window or '-':>7} "
                    f"in=${m.price_input:.4f} out=${m.price_output:.4f} cache=${m.price_cache_read:.4f} /1M"
                    + (f" reasoning={','.join(m.efforts()) or '-'}{'+off' if m.thinking_toggle else ''}"
                       if m.efforts() or m.thinking_toggle else ""))
@@ -148,20 +158,23 @@ def model_grant(username, aliases):
 
 @llm_cli.command("sync")
 @click.option("--quiet", is_flag=True, help="Print only when something changed (for timers).")
-def sync(quiet):
+@click.option("--provider", type=click.Choice(llm_gateway.PROVIDERS), help="Sync only this upstream.")
+def sync(quiet, provider):
     """Reconcile the models with the upstream `GET /models`: new models are
     added disabled, vanished ones are hidden (available=false), nothing else of
     an existing model is touched."""
     try:
-        result = llm_gateway.sync_upstream_models(current_app.config)
+        result = llm_gateway.sync_upstream_models(current_app.config, provider=provider)
     except RuntimeError as exc:
         raise click.ClickException(str(exc))
-    changed = result["created"] or result["missing"] or result["restored"]
+    for name, message in result["errors"].items():
+        click.echo(f"{name}: {message}", err=True)
+    changed = result["created"] or result["missing"] or result["restored"] or result["repriced"]
     if quiet and not changed:
         return
     click.echo(f"Upstream lists {result['total']} model(s).")
     for label, key in (("Added (disabled)", "created"), ("Hidden, gone upstream", "missing"),
-                       ("Available again", "restored")):
+                       ("Available again", "restored"), ("Repriced", "repriced")):
         if result[key]:
             click.echo(f"{label}: {', '.join(result[key])}")
     if result["created"]:
@@ -240,4 +253,5 @@ def usage(month, group_by, usd_czk):
         czk = f"  {row['cost_usd'] * usd_czk:10.2f} CZK" if usd_czk else ""
         click.echo(f"{str(row['key']):30} calls={row['calls']:6} in={row['prompt_tokens']:10} "
                    f"cached={row['cached_tokens']:10} out={row['completion_tokens']:9} "
-                   f"${row['cost_usd']:10.4f}{czk}")
+                   f"${row['cost_usd']:10.4f}{czk}"
+                   + (f"  (upstream ${row['upstream_cost_usd']:.4f})" if row["upstream_cost_usd"] else ""))

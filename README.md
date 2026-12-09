@@ -41,7 +41,7 @@ mcprack provides:
 3. **Config Generator** — Automatically builds a `.json` or `.env` config file with one aggregate MCP endpoint for each user
 4. **Credential Management** — Sensitive values live in Vaultwarden (or a locally encrypted store), never in client configs; optional per-user override
 5. **HTTP Proxy / MCP Gateway** — Every stdio-based MCP server is exposed over HTTP by default, so remote clients can reach it; there's no local-spawn mode and no separate proxy service to deploy. Optional MCP OAuth for clients such as Claude
-6. **LLM Gateway** — OpenAI-compatible `/llm/v1` in front of your local models: personal gateway keys, per-user model grants, usage and cost ledger, plus a web chat with tool-call approval that uses your MCP servers as tools
+6. **LLM Gateway** — OpenAI-compatible `/llm/v1` in front of your local models and, optionally, OpenRouter.ai (`LLM_OPENROUTER_API_KEY`, per-model `provider`, prices from its list + margin): personal gateway keys, per-user model grants, usage and cost ledger, plus a web chat with tool-call approval that uses your MCP servers as tools
 7. **Access Control & Audit** — Per-user permissions, access requests, named server groups, two-factor authentication, API tokens, command/URL policies and a tamper-evident audit log
 8. **AI-agent management** — A management MCP server lets agents manage subscriptions and, for admins, the catalog
 

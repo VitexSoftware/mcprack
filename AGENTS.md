@@ -230,6 +230,18 @@ the July 2026 incident (client got `ECONNREFUSED` on a dead `:3100`). Leave
 The same command-policy check runs again when a process is started, so a row
 written straight into the database cannot bypass it.
 
+## LLM gateway upstreams
+
+`llm_gateway.upstreams()` knows two providers: `local` (`LLM_UPSTREAM_*`) and
+`openrouter` (`LLM_OPENROUTER_*`; the key stays server-side). Each `LlmModel`
+has a `provider`; `upstream_for(model)` picks its upstream, and a provider
+without configuration offers no models. `llm sync` works per provider (an
+OpenRouter outage never hides local models); OpenRouter models arrive disabled
+with prices = its list + `LLM_OPENROUTER_MARGIN` and `price_auto=True` (any
+manual price turns it off). OpenRouter requests carry `usage.include`, so the
+ledger keeps `usage.cost` as `upstream_cost_usd` next to our `cost_usd`; the
+web chat uses OpenRouter's `reasoning` parameter instead of `chat_template_kwargs`.
+
 ## Admin routes and reauth
 
 Sensitive mutating admin/API endpoints require a fresh password (+ MFA code if

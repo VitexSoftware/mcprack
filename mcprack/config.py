@@ -195,6 +195,20 @@ class Config:
     LLM_UPSTREAM_API_KEY_FILE = os.environ.get("LLM_UPSTREAM_API_KEY_FILE", "")
     # Long: a model switch in the router loads ~20 GB before the first token.
     LLM_UPSTREAM_TIMEOUT = float(os.environ.get("LLM_UPSTREAM_TIMEOUT", "600"))
+    # OpenRouter.ai as a second upstream of the gateway (llm_models.provider =
+    # "openrouter"). Empty key = off, its models vanish from the offer. The key
+    # never leaves the server. `llm sync` prices its models from OpenRouter's
+    # list plus this margin (0.3 = +30 %); the ledger also keeps the cost
+    # OpenRouter reports (usage.cost). APP_URL / APP_TITLE are sent as the
+    # HTTP-Referer / X-Title attribution headers (APP_URL defaults to
+    # PUBLIC_BASE_URL).
+    LLM_OPENROUTER_API_KEY = os.environ.get("LLM_OPENROUTER_API_KEY", "")
+    LLM_OPENROUTER_API_KEY_FILE = os.environ.get("LLM_OPENROUTER_API_KEY_FILE", "")
+    LLM_OPENROUTER_BASE_URL = os.environ.get("LLM_OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
+    LLM_OPENROUTER_TIMEOUT = float(os.environ.get("LLM_OPENROUTER_TIMEOUT", "120"))
+    LLM_OPENROUTER_MARGIN = float(os.environ.get("LLM_OPENROUTER_MARGIN", "0.3"))
+    LLM_OPENROUTER_APP_URL = os.environ.get("LLM_OPENROUTER_APP_URL", "")
+    LLM_OPENROUTER_APP_TITLE = os.environ.get("LLM_OPENROUTER_APP_TITLE", "mcprack")
     LLM_GATEWAY_MAX_REQUEST_BYTES = int(os.environ.get("LLM_GATEWAY_MAX_REQUEST_BYTES", str(32 * 1024 * 1024)))
     # Cost model for `flask llm price-calc` / `flask llm calibrate`
     # (llm_pricing.py): the hourly cost of the LLM server divided by the

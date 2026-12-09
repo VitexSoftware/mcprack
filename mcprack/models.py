@@ -870,6 +870,11 @@ class LlmModel(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     alias = db.Column(db.String(150), nullable=False, unique=True, index=True)
     upstream_model = db.Column(db.String(255), nullable=False)
+    # Which upstream serves it: "local" (LLM_UPSTREAM_*) or "openrouter".
+    provider = db.Column(db.String(30), nullable=False, default="local", server_default="local")
+    # True: `llm sync` keeps the prices in step with the provider's list (+ margin);
+    # any manual price change turns it off.
+    price_auto = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     display_name = db.Column(db.String(255), nullable=True)
     context_window = db.Column(db.Integer, nullable=True)
     max_input_tokens = db.Column(db.Integer, nullable=True)
@@ -942,3 +947,7 @@ class LlmUsage(db.Model):
     price_output = db.Column(db.Float, nullable=False, default=0.0)
     price_cache_read = db.Column(db.Float, nullable=False, default=0.0)
     cost_usd = db.Column(db.Float, nullable=False, default=0.0)
+    # Which upstream served the call and what it reported charging (OpenRouter
+    # usage.cost, USD) - to check our margin against.
+    provider = db.Column(db.String(30), nullable=True)
+    upstream_cost_usd = db.Column(db.Float, nullable=True)

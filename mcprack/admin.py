@@ -1522,7 +1522,7 @@ def llm_models():
     return render_template(
         "admin/llm_models.html",
         models=llm_gateway.all_models(include_disabled=True),
-        upstream=llm_gateway.upstream(),
+        upstreams=llm_gateway.upstreams(),
     )
 
 
@@ -1531,16 +1531,20 @@ def llm_models():
 def llm_models_sync():
     from . import llm_gateway
 
+    provider = (request.form.get("provider") or "").strip() or None
     try:
-        result = llm_gateway.sync_upstream_models()
+        result = llm_gateway.sync_upstream_models(provider=provider)
     except RuntimeError as exc:
         flash(str(exc), "error")
     else:
         flash(
             f"Upstream lists {result['total']} model(s): {len(result['created'])} added (disabled), "
-            f"{len(result['missing'])} hidden, {len(result['restored'])} available again.",
+            f"{len(result['missing'])} hidden, {len(result['restored'])} available again, "
+            f"{len(result['repriced'])} repriced.",
             "success",
         )
+        for name, message in result["errors"].items():
+            flash(f"{name}: {message}", "error")
     return redirect(url_for("admin.llm_models"))
 
 

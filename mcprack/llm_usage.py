@@ -60,6 +60,7 @@ def summary(start, end, group_by="model", user_id=None):
         func.coalesce(func.sum(LlmUsage.cached_tokens), 0),
         func.coalesce(func.sum(LlmUsage.completion_tokens), 0),
         func.coalesce(func.sum(LlmUsage.cost_usd), 0.0),
+        func.coalesce(func.sum(LlmUsage.upstream_cost_usd), 0.0),
     ).filter(LlmUsage.created_at >= start, LlmUsage.created_at < end)
     if group_by == "user":
         query = query.outerjoin(User, User.id == LlmUsage.user_id)
@@ -74,15 +75,19 @@ def summary(start, end, group_by="model", user_id=None):
             "cached_tokens": int(row[3]),
             "completion_tokens": int(row[4]),
             "cost_usd": round(float(row[5]), 6),
+            # what the upstream reported charging (OpenRouter), for the margin check
+            "upstream_cost_usd": round(float(row[6]), 6),
         }
         for row in rows
     ]
 
 
 def totals(rows):
-    total = {"calls": 0, "prompt_tokens": 0, "cached_tokens": 0, "completion_tokens": 0, "cost_usd": 0.0}
+    total = {"calls": 0, "prompt_tokens": 0, "cached_tokens": 0, "completion_tokens": 0, "cost_usd": 0.0,
+             "upstream_cost_usd": 0.0}
     for row in rows:
         for name in total:
             total[name] += row[name]
     total["cost_usd"] = round(total["cost_usd"], 6)
+    total["upstream_cost_usd"] = round(total["upstream_cost_usd"], 6)
     return total
