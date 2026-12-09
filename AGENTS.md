@@ -308,3 +308,11 @@ Behaviour changes go into `README.md` and the matching file under `doc/` in
 the same change; the user manuals live in the sibling repositories
 `../mcprack-doc-en` and `../mcprack-doc-cs`. Run the tests with
 `.venv/bin/python -m pytest`.
+
+Browser tests (Selenium, Firefox + geckodriver, `pip install selenium`) live in
+`tests/e2e/` and are skipped unless `E2E=1`: `make e2e`. They serve a real app
+over a throw-away SQLite DB with fictitious accounts (`e2e_seed.py`) and never
+touch a real instance. `make screenshots` (`tests/e2e/test_screenshots.py`)
+writes `docs/screenshots/{en,cs,sk}/*.png` for the manuals in
+`../mcprack-doc-*`; add a page there by appending to `PAGES`. A failing e2e test
+leaves a screenshot in `tests/e2e/failures/`.

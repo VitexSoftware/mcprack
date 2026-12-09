@@ -1,6 +1,16 @@
 all:
 
-.PHONY: run
+.PHONY: run e2e screenshots
+
+# Browser tests (Selenium + Firefox + geckodriver) over a throw-away database.
+e2e:
+	E2E=1 .venv/bin/python -m pytest tests/e2e -v
+
+# Screenshots for the documentation: docs/screenshots/{en,cs,sk}/*.png
+# (override with SCREENSHOTS_DIR=...). Fictitious data only.
+screenshots:
+	E2E=1 SCREENSHOTS_DIR=$(or $(SCREENSHOTS_DIR),$(CURDIR)/docs/screenshots) \
+		.venv/bin/python -m pytest tests/e2e/test_screenshots.py -v
 
 run:
 	SECRET_KEY=$$(openssl rand -hex 32) \
