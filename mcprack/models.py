@@ -885,6 +885,10 @@ class LlmModel(db.Model):
     price_output = db.Column(db.Float, nullable=False, default=0.0)
     price_cache_read = db.Column(db.Float, nullable=False, default=0.0)
     enabled = db.Column(db.Boolean, nullable=False, default=True)
+    # False when `llm sync` found the upstream no longer lists the model: it is
+    # hidden from clients but kept (the usage ledger refers to it).
+    available = db.Column(db.Boolean, nullable=False, default=True)
+    upstream_seen_at = db.Column(db.DateTime(timezone=True), nullable=True)
     is_default = db.Column(db.Boolean, nullable=False, default=False)
     sort = db.Column(db.Integer, nullable=False, default=0)
     updated_at = db.Column(db.DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

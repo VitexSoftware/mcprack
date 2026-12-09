@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}{{ _('LLM models') }} — mcprack{% endblock %}
+{% block content %}
+
+<section class="section">
+  <h1>{{ _('LLM models') }}</h1>
+  <p class="text-muted">{{ _('Models the LLM gateway offers. Models found on the upstream are added disabled; enable them and set prices with "mcprack llm model set".') }}</p>
+
+  {% if upstream %}
+  <form method="post" action="{{ url_for('admin.llm_models_sync') }}" class="mb-md">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn btn-primary">{{ _('Load models from upstream') }}</button>
+    <span class="text-muted"><code>{{ upstream.base_url }}</code></span>
+  </form>
+  {% else %}
+  <p class="text-muted">{{ _('The LLM gateway has no upstream configured (LLM_UPSTREAM_BASE_URL).') }}</p>
+  {% endif %}
+
+  <div class="table-scroll">
+    <table class="datatable">
+      <thead>
+        <tr>
+          <th>{{ _('Alias') }}</th>
+          <th>{{ _('Upstream id') }}</th>
+          <th>{{ _('Status') }}</th>
+          <th>{{ _('Last seen upstream') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in models %}
+        <tr>
+          <td><code>{{ m.alias }}</code>{% if m.is_default %} ★{% endif %}</td>
+          <td><code>{{ m.upstream_model }}</code></td>
+          <td>
+            {% if not m.available %}<span class="badge badge-warning">{{ _('gone upstream') }}</span>
+            {% elif m.enabled %}<span class="badge badge-success">{{ _('enabled') }}</span>
+            {% else %}<span class="badge">{{ _('disabled') }}</span>{% endif %}
+          </td>
+          <td>{{ m.upstream_seen_at.strftime('%Y-%m-%d %H:%M') if m.upstream_seen_at else '—' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="text-center p-lg">{{ _('No models yet.') }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

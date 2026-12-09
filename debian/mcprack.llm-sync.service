@@ -1,0 +1,20 @@
+[Unit]
+Description=mcprack: sync LLM gateway models from the upstream /models
+After=network-online.target mcprack.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=mcprack
+Group=mcprack
+EnvironmentFile=-/etc/mcprack/env
+WorkingDirectory=/usr/lib/mcprack
+# New models are added disabled; nothing is exposed until an admin enables it.
+# A failing run (upstream down, gateway off) only leaves the state unchanged.
+ExecStart=/usr/bin/mcprack llm sync --quiet
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+StateDirectory=mcprack
+ReadWritePaths=/var/log/mcprack

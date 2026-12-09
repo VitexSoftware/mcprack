@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodically sync mcprack LLM gateway models from the upstream
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+RandomizedDelaySec=30
+
+[Install]
+WantedBy=timers.target

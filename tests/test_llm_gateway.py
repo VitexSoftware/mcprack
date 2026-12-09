@@ -266,3 +266,36 @@ def test_web_chat_call_is_recorded_with_gateway_model(app, gateway, monkeypatch)
         chat._llm_request(engine, {"model": engine["model"], "messages": []}, 5)
     row = LlmUsage.query.one()
     assert row.client == "web-chat" and row.model_alias == "qwen3.5-27b" and row.cost_usd > 0
+
+
+def _listing(*ids):
+    return {"object": "list", "data": [{"id": i, "object": "model"} for i in ids]}
+
+
+def test_sync_adds_new_models_disabled_and_hides_vanished_ones(app, gateway, monkeypatch):
+    monkeypatch.setattr(llm_gateway, "_upstream_get", lambda up, path: _listing(UPSTREAM_ID, "brand-new"))
+    result = llm_gateway.sync_upstream_models(app.config)
+    assert result["created"] == ["brand-new"]
+    assert result["missing"] == ["qwen3.5-9b"]
+    new = LlmModel.query.filter_by(alias="brand-new").one()
+    assert new.enabled is False and new.available is True
+    kept = LlmModel.query.filter_by(alias="qwen3.5-27b").one()
+    assert kept.price_input == 1.0 and kept.is_default and kept.upstream_seen_at is not None
+    assert [m.alias for m in llm_gateway.all_models()] == ["qwen3.5-27b"]
+
+    monkeypatch.setattr(llm_gateway, "_upstream_get", lambda up, path: _listing(UPSTREAM_ID, "qwen3.5-9b"))
+    result = llm_gateway.sync_upstream_models(app.config)
+    assert result["restored"] == ["qwen3.5-9b"] and result["created"] == []
+
+
+def test_sync_keeps_state_when_upstream_fails_or_is_empty(app, gateway, monkeypatch):
+    def boom(up, path):
+        raise urllib.error.URLError("down")
+
+    monkeypatch.setattr(llm_gateway, "_upstream_get", boom)
+    with pytest.raises(RuntimeError):
+        llm_gateway.sync_upstream_models(app.config)
+    monkeypatch.setattr(llm_gateway, "_upstream_get", lambda up, path: _listing())
+    with pytest.raises(RuntimeError):
+        llm_gateway.sync_upstream_models(app.config)
+    assert LlmModel.query.filter_by(available=False).count() == 0

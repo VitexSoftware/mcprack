@@ -89,10 +89,10 @@ def model_list(as_json):
     models = llm_gateway.all_models(include_disabled=True)
     if as_json:
         click.echo(json.dumps([{**llm_gateway.model_view(m), "upstream_model": m.upstream_model,
-                                "enabled": m.enabled} for m in models], indent=2))
+                                "enabled": m.enabled, "available": m.available} for m in models], indent=2))
         return
     for m in models:
-        flags = ("*" if m.is_default else " ") + (" " if m.enabled else "x")
+        flags = ("*" if m.is_default else " ") + (" " if m.enabled else "x") + (" " if m.available else "!")
         click.echo(f"{flags} {m.alias:24} -> {m.upstream_model:40} ctx={m.context_window or '-':>7} "
                    f"in=${m.price_input:.4f} out=${m.price_output:.4f} cache=${m.price_cache_read:.4f} /1M"
                    + (f" reasoning={','.join(m.efforts()) or '-'}{'+off' if m.thinking_toggle else ''}"
@@ -144,6 +144,28 @@ def model_grant(username, aliases):
         db.session.add(UserLlmModel(user_id=user.id, model_id=_model_or_fail(alias).id))
     db.session.commit()
     click.echo(f"{username}: {', '.join(aliases) or 'every enabled model'}")
+
+
+@llm_cli.command("sync")
+@click.option("--quiet", is_flag=True, help="Print only when something changed (for timers).")
+def sync(quiet):
+    """Reconcile the models with the upstream `GET /models`: new models are
+    added disabled, vanished ones are hidden (available=false), nothing else of
+    an existing model is touched."""
+    try:
+        result = llm_gateway.sync_upstream_models(current_app.config)
+    except RuntimeError as exc:
+        raise click.ClickException(str(exc))
+    changed = result["created"] or result["missing"] or result["restored"]
+    if quiet and not changed:
+        return
+    click.echo(f"Upstream lists {result['total']} model(s).")
+    for label, key in (("Added (disabled)", "created"), ("Hidden, gone upstream", "missing"),
+                       ("Available again", "restored")):
+        if result[key]:
+            click.echo(f"{label}: {', '.join(result[key])}")
+    if result["created"]:
+        click.echo("Enable and price them: mcprack llm model set <alias> --enable --price-input ... --price-output ...")
 
 
 @llm_cli.command("seed")

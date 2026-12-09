@@ -116,7 +116,7 @@ def public_base_url(cfg=None):
 def all_models(include_disabled=False):
     query = LlmModel.query
     if not include_disabled:
-        query = query.filter_by(enabled=True)
+        query = query.filter_by(enabled=True, available=True)
     return query.order_by(LlmModel.sort, LlmModel.alias).all()
 
 
@@ -202,6 +202,82 @@ def seed_from_recommended(cfg):
     db.session.add(row)
     db.session.commit()
     return row
+
+
+def _upstream_get(up, path):
+    headers = {"Accept": "application/json"}
+    if up["api_key"]:
+        headers["Authorization"] = f"Bearer {up['api_key']}"
+    req = urllib.request.Request(f"{up['base_url']}/{path}", headers=headers, method="GET")
+    with urllib.request.urlopen(req, timeout=min(up["timeout"], 30)) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def sync_upstream_models(cfg=None):
+    """Reconcile the models table with what the upstream lists on `GET /models`.
+
+    * ids the upstream offers that we do not know are created **disabled**
+      (alias = upstream id) so nothing is exposed before an admin prices them;
+    * known models keep everything an admin set; they only get
+      `upstream_seen_at` refreshed and `available` set again;
+    * models the upstream no longer lists get `available = False` (hidden, not
+      deleted: the usage ledger refers to them).
+
+    Returns {"created": [...], "missing": [...], "restored": [...], "total": n}.
+    Raises RuntimeError when the upstream is off or unreachable; the database
+    is left untouched then."""
+    up = upstream(cfg)
+    if up is None:
+        raise RuntimeError("the LLM gateway has no upstream configured")
+    try:
+        payload = _upstream_get(up, "models")
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"cannot read {up['base_url']}/models: {exc}") from exc
+    entries = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(entries, list):
+        raise RuntimeError("the upstream /models answer has no 'data' list")
+    ids = []
+    for entry in entries:
+        value = entry.get("id") if isinstance(entry, dict) else None
+        if isinstance(value, str) and value.strip() and value.strip() not in ids:
+            ids.append(value.strip())
+    if not ids:
+        # An empty list is far more likely a restarting router than "all models
+        # removed"; do not hide everything because of it.
+        raise RuntimeError("the upstream lists no models; keeping the current state")
+
+    now = datetime.now(timezone.utc)
+    by_upstream = {}
+    for row in LlmModel.query.all():
+        by_upstream.setdefault(row.upstream_model, []).append(row)
+    taken = {row.alias for rows in by_upstream.values() for row in rows}
+    result = {"created": [], "missing": [], "restored": [], "total": len(ids)}
+    for model_id in ids:
+        rows = by_upstream.get(model_id)
+        if rows:
+            for row in rows:
+                if not row.available:
+                    result["restored"].append(row.alias)
+                row.available = True
+                row.upstream_seen_at = now
+            continue
+        alias = model_id
+        if alias in taken:  # an alias already points elsewhere
+            alias = f"{model_id}-upstream"
+        taken.add(alias)
+        db.session.add(LlmModel(alias=alias, upstream_model=model_id, display_name=model_id,
+                                enabled=False, available=True, upstream_seen_at=now))
+        result["created"].append(alias)
+    seen = set(ids)
+    for upstream_id, rows in by_upstream.items():
+        if upstream_id in seen:
+            continue
+        for row in rows:
+            if row.available:
+                row.available = False
+                result["missing"].append(row.alias)
+    db.session.commit()
+    return result
 
 
 def chat_engine(cfg, user, alias=None):

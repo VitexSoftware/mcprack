@@ -1513,6 +1513,37 @@ def proxy_instances():
     )
 
 
+@bp.route("/llm")
+@admin_required
+def llm_models():
+    from . import llm_gateway
+    from .models import LlmModel
+
+    return render_template(
+        "admin/llm_models.html",
+        models=llm_gateway.all_models(include_disabled=True),
+        upstream=llm_gateway.upstream(),
+    )
+
+
+@bp.route("/llm/sync", methods=["POST"])
+@admin_required
+def llm_models_sync():
+    from . import llm_gateway
+
+    try:
+        result = llm_gateway.sync_upstream_models()
+    except RuntimeError as exc:
+        flash(str(exc), "error")
+    else:
+        flash(
+            f"Upstream lists {result['total']} model(s): {len(result['created'])} added (disabled), "
+            f"{len(result['missing'])} hidden, {len(result['restored'])} available again.",
+            "success",
+        )
+    return redirect(url_for("admin.llm_models"))
+
+
 @bp.route("/proxy-instances/stop/<int:user_id>/<int:server_id>", methods=["POST"])
 @admin_required
 def proxy_instance_stop(user_id, server_id):
