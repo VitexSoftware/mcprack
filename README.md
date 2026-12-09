@@ -290,6 +290,35 @@ Open http://127.0.0.1:5000, log in with the admin account you just created,
 register a server under **Servers**, then visit the catalog to select it and
 download a config.
 
+### Local preview with the LLM server
+
+`make` targets run a preview instance on http://localhost:18765 against a
+throw-away database (`instance/mcprack-preview.db`, fresh `SECRET_KEY` per run)
+and the LLM server at `http://10.11.182.105:8080/v1`:
+
+```bash
+make run           # start the preview (MFA for admins is off)
+make view          # open it in the browser
+make sync-models   # discover the models the LLM upstream offers
+```
+
+`make sync-models` is for working on the LLM server: after you add, remove or
+change presets in `/etc/llama-server/models.ini`, run it to bring the preview
+catalog in step. It first applies `flask db upgrade` to the preview database,
+then runs `llm sync`: new models arrive **disabled** with no price, models the
+upstream no longer lists are marked unavailable. Enable and price a model with
+`flask --app mcprack.app:create_app llm model set <alias> --enable --price-input … --price-output …`
+(the same environment as the targets above is needed; see `PREVIEW_ENV` in
+the `Makefile`).
+
+| Variable | Role |
+|---|---|
+| `LLM_BASE_URL` | Another LLM endpoint, e.g. `make sync-models LLM_BASE_URL=http://host:8080/v1` (also used by `make run`) |
+| `PROVIDER` | Sync one provider only (`local`, `openrouter`), e.g. `make sync-models PROVIDER=local` |
+
+Production uses `mcprack llm sync` instead; see the *LLM gateway* how-to in
+the manuals.
+
 ## Installation via pip
 
 mcprack is also [published on PyPI](https://pypi.org/project/mcprack/) as a
