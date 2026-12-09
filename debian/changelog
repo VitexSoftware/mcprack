@@ -1,4 +1,4 @@
-mcprack (1.11.0-1) UNRELEASED; urgency=medium
+mcprack (1.12.0-1) unstable; urgency=medium
 
   * LLM gateway /llm/v1: OpenAI-compatible proxy in front of llama-
     server (router mode). Users pick a model from llm_models (per-user
@@ -27,8 +27,13 @@ mcprack (1.11.0-1) UNRELEASED; urgency=medium
   * New logo: the pixel inchworm from the chat's "Thinking…" animation
     replaces the abstract four-colour symbol (app icon, favicons,
     AppStream icon, server-icon fallback, social preview).
+  * LLM models are synchronized from the upstream /models: 'mcprack llm
+    sync' (systemd timer every 10 minutes) and the /admin/llm page add new
+    models disabled and hide models the upstream no longer lists.
+  * Project description reworded: MCP & LLM gateway, server catalog and
+    client configuration.
 
- -- Vítězslav Dvořák <info@vitexsoftware.cz>  Mon, 07 Dec 2026 17:48:53 +0100
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Wed, 09 Dec 2026 12:41:10 +0100
 
 mcprack (1.10.1-1) unstable; urgency=medium
 
