@@ -262,6 +262,42 @@ TOOLS = [
         "path": "/api/v1/me/agent",
     },
     {
+        "name": "mcprack_get_llm_usage",
+        "title": "Get LLM Usage",
+        "description": "The authenticated user's LLM usage: calls, prompt/cached/completion tokens and cost in USD for a month or date range.",
+        "inputSchema": _schema(
+            {
+                "month": {"type": "string", "pattern": "^\\d{4}-\\d{2}$", "description": "Month YYYY-MM; default the current month."},
+                "from": {"type": "string", "format": "date", "description": "First day YYYY-MM-DD (overrides month)."},
+                "to": {"type": "string", "format": "date", "description": "Day YYYY-MM-DD the range ends before (exclusive)."},
+                "group_by": {"type": "string", "enum": ["model", "client", "day", "month"], "description": "How to group the rows; default model."},
+            }
+        ),
+        "annotations": READ_ONLY,
+        "method": "GET",
+        "path": "/api/v1/me/llm/usage",
+        "query": ("month", "from", "to", "group_by"),
+    },
+    {
+        "name": "mcprack_admin_get_llm_usage",
+        "title": "Get All Users LLM Usage",
+        "description": "LLM usage of all users (billing basis), grouped by user by default; user_id narrows to one user.",
+        "inputSchema": _schema(
+            {
+                "month": {"type": "string", "pattern": "^\\d{4}-\\d{2}$", "description": "Month YYYY-MM; default the current month."},
+                "from": {"type": "string", "format": "date", "description": "First day YYYY-MM-DD (overrides month)."},
+                "to": {"type": "string", "format": "date", "description": "Day YYYY-MM-DD the range ends before (exclusive)."},
+                "group_by": {"type": "string", "enum": ["user", "model", "client", "day", "month"], "description": "How to group the rows; default user."},
+                "user_id": {"type": "integer", "minimum": 1, "description": "Only this user."},
+            }
+        ),
+        "annotations": READ_ONLY,
+        "admin": True,
+        "method": "GET",
+        "path": "/api/v1/admin/llm/usage",
+        "query": ("month", "from", "to", "group_by", "user_id"),
+    },
+    {
         "name": "mcprack_admin_list_servers",
         "title": "List Admin Servers",
         "description": "List all registered MCP servers and their operational settings.",
@@ -798,7 +834,7 @@ def _tool_scopes(tool):
         return ("selections:manage",)
     if "/config/" in path or path == "/api/v1/me/agent":
         return ("config:read",)
-    if path == "/api/v1/me":
+    if path == "/api/v1/me" or path == "/api/v1/me/llm/usage":
         return ("profile:read",)
     return ("servers:read",)
 

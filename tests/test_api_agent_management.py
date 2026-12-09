@@ -327,3 +327,55 @@ def test_management_tools_follow_scopes_and_have_complete_annotations():
         for parameter in tool["inputSchema"]["properties"].values():
             assert parameter.get("description")
 
+
+
+def test_llm_usage_page_and_management_tool(app):
+    from mcprack import llm_gateway
+
+    alice = _create_user(app, "alice")
+    bob = _create_user(app, "bob")
+    with app.app_context():
+        for uid, tokens in ((alice, 100), (alice, 50), (bob, 999)):
+            llm_gateway.record_usage(
+                model="m1", user_id=uid,
+                usage={"prompt_tokens": tokens, "cached_tokens": 0, "completion_tokens": 10},
+            )
+        raw, token = ApiToken.generate("agent", alice, scopes=["profile:read"])
+        db.session.add(token)
+        db.session.commit()
+
+    client = app.test_client()
+    _login(client, "alice")
+    page = client.get("/account/usage")
+    assert page.status_code == 200
+    html = page.get_data(as_text=True)
+    assert "150" in html and "999" not in html
+    assert "upstream" not in html.lower()
+    empty = client.get("/account/usage?month=2001-01&group_by=bogus")
+    assert empty.status_code == 200
+    assert client.get("/account/usage?month=garbage").status_code == 200
+    assert app.test_client().get("/account/usage").status_code in (302, 401)
+
+    def call(name, **arguments):
+        with app.app_context():
+            return app.test_client().post(
+                "/mcp/management",
+                headers={"Authorization": f"Bearer {raw}"},
+                json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                      "params": {"name": name, "arguments": arguments}},
+            ).get_json()
+
+    with app.app_context():
+        listed = app.test_client().post(
+            "/mcp/management", headers={"Authorization": f"Bearer {raw}"},
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+        ).get_json()["result"]["tools"]
+    names = [t["name"] for t in listed]
+    assert "mcprack_get_llm_usage" in names
+    assert "mcprack_admin_get_llm_usage" not in names
+
+    result = call("mcprack_get_llm_usage", group_by="model")["result"]
+    assert result["isError"] is False
+    total = result["structuredContent"]["data"]["total"]
+    assert total["prompt_tokens"] == 150 and total["calls"] == 2
+    assert "upstream_cost_usd" not in total

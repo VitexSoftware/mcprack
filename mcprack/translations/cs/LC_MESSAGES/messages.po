@@ -3491,3 +3491,48 @@ msgstr "Úrovně uvažování (oddělené čárkou, např. low,medium,high)"
 #: mcprack/admin.py mcprack/templates/admin/llm_model_edit.html
 msgid "Chat may switch thinking off"
 msgstr "Chat smí vypnout thinking"
+
+msgid "LLM usage"
+msgstr "Spotřeba LLM"
+
+msgid "Show my usage"
+msgstr "Zobrazit moji spotřebu"
+
+msgid "Tokens and price (USD) of your calls to language models through this mcprack: the web chat and agents using your keys."
+msgstr "Tokeny a cena (USD) vašich volání jazykových modelů přes tento mcprack: webový chat a agenti používající vaše klíče."
+
+msgid "Month"
+msgstr "Měsíc"
+
+msgid "Group by"
+msgstr "Seskupit podle"
+
+msgid "Show"
+msgstr "Zobrazit"
+
+msgid "Client"
+msgstr "Klient"
+
+msgid "Day"
+msgstr "Den"
+
+msgid "Calls"
+msgstr "Volání"
+
+msgid "Input tokens"
+msgstr "Vstupní tokeny"
+
+msgid "of which cached"
+msgstr "z toho z cache"
+
+msgid "Output tokens"
+msgstr "Výstupní tokeny"
+
+msgid "Price (USD)"
+msgstr "Cena (USD)"
+
+msgid "Total"
+msgstr "Celkem"
+
+msgid "You did not use any LLM in this month."
+msgstr "V tomto měsíci jste LLM nepoužili."

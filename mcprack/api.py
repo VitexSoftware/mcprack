@@ -1245,16 +1245,19 @@ def _usage_query_args():
     return (start, end, group_by), None
 
 
-def _usage_body(rows, start, end, group_by):
+def _usage_body(rows, start, end, group_by, internal=True):
     from . import llm_usage
 
+    total = llm_usage.totals(rows)
+    if not internal:
+        rows, total = llm_usage.without_upstream(rows, total)
     body = {
         "from": start.date().isoformat(),
         "to": end.date().isoformat(),
         "group_by": group_by,
         "currency": "USD",
         "rows": rows,
-        "total": llm_usage.totals(rows),
+        "total": total,
     }
     rate = request.args.get("usd_czk", type=float)
     if rate:
@@ -1280,7 +1283,7 @@ def me_llm_usage():
     if group_by == "user":
         group_by = "model"
     rows = llm_usage.summary(start, end, group_by=group_by, user_id=current_user.id)
-    return api_ok(_usage_body(rows, start, end, group_by))
+    return api_ok(_usage_body(rows, start, end, group_by, internal=False))
 
 
 @bp.route("/admin/llm/usage", methods=["GET"])

@@ -4,7 +4,7 @@
 
 <section>
   <h1>{{ _('LLM gateway') }}</h1>
-  <p class="text-muted">{{ _('Agents such as Cline, OpenCode or Hermes Agent can use the language models of this mcprack. Every user gets a personal key; without it the gateway answers “invalid or missing API key”. Usage is recorded per key.') }}</p>
+  <p class="text-muted">{{ _('Agents such as Cline, OpenCode or Hermes Agent can use the language models of this mcprack. Every user gets a personal key; without it the gateway answers “invalid or missing API key”. Usage is recorded per key.') }} <a href="{{ url_for('account.usage') }}">{{ _('Show my usage') }}</a></p>
 
   {% if llm %}
   <div class="card mt-lg">

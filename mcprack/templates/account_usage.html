@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}{{ _('LLM usage') }} — mcprack{% endblock %}
+{% block content %}
+
+<section>
+  <h1>{{ _('LLM usage') }}</h1>
+  <p class="text-muted">{{ _('Tokens and price (USD) of your calls to language models through this mcprack: the web chat and agents using your keys.') }}</p>
+
+  <div class="card mt-lg">
+    <form method="get" action="{{ url_for('account.usage') }}">
+      <div class="form-group">
+        <label for="month">{{ _('Month') }}</label>
+        <input type="month" id="month" name="month" value="{{ month }}">
+      </div>
+      <div class="form-group">
+        <label for="group_by">{{ _('Group by') }}</label>
+        <select id="group_by" name="group_by" class="form-control">
+          {% for g in groups %}
+          <option value="{{ g }}"{{ ' selected' if g == group_by }}>{{ {'model': _('Model'), 'client': _('Client'), 'day': _('Day')}[g] }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="btn btn-primary">{{ _('Show') }}</button>
+    </form>
+  </div>
+
+  <div class="card mt-lg">
+    <h2>{{ month }}</h2>
+    {% if rows %}
+    <table>
+      <thead><tr>
+        <th>{{ {'model': _('Model'), 'client': _('Client'), 'day': _('Day')}[group_by] }}</th>
+        <th>{{ _('Calls') }}</th><th>{{ _('Input tokens') }}</th><th>{{ _('of which cached') }}</th>
+        <th>{{ _('Output tokens') }}</th><th>{{ _('Price (USD)') }}</th>
+      </tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td>{{ row.key or '—' }}</td>
+          <td>{{ '{:,}'.format(row.calls) }}</td>
+          <td>{{ '{:,}'.format(row.prompt_tokens) }}</td>
+          <td>{{ '{:,}'.format(row.cached_tokens) }}</td>
+          <td>{{ '{:,}'.format(row.completion_tokens) }}</td>
+          <td>{{ '%.4f'|format(row.cost_usd) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+      <tfoot><tr>
+        <th>{{ _('Total') }}</th>
+        <th>{{ '{:,}'.format(total.calls) }}</th>
+        <th>{{ '{:,}'.format(total.prompt_tokens) }}</th>
+        <th>{{ '{:,}'.format(total.cached_tokens) }}</th>
+        <th>{{ '{:,}'.format(total.completion_tokens) }}</th>
+        <th>{{ '%.4f'|format(total.cost_usd) }}</th>
+      </tr></tfoot>
+    </table>
+    {% else %}
+    <p class="text-muted">{{ _('You did not use any LLM in this month.') }}</p>
+    {% endif %}
+  </div>
+</section>
+
+{% endblock %}

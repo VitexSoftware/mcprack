@@ -217,6 +217,9 @@ def test_usage_summary_and_api(app, client, gateway):
     assert data["rows"][0]["key"] == "qwen3.5-27b"
     assert data["total"]["calls"] == 2
     assert data["total"]["cost_czk"] == round(data["total"]["cost_usd"] * 20, 2)
+    # what the upstream charged is internal: not for the user
+    assert "upstream_cost_usd" not in data["total"]
+    assert all("upstream_cost_usd" not in row for row in data["rows"])
     start, end = llm_usage.month_range()
     by_user = llm_usage.summary(start, end, group_by="user")
     assert by_user[0]["key"] == "alice" and by_user[0]["completion_tokens"] == 400

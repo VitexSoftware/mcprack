@@ -91,3 +91,10 @@ def totals(rows):
     total["cost_usd"] = round(total["cost_usd"], 6)
     total["upstream_cost_usd"] = round(total["upstream_cost_usd"], 6)
     return total
+
+
+def without_upstream(rows, total):
+    """Rows and total without `upstream_cost_usd` (what the upstream charged):
+    an internal figure for checking our margin, not for users."""
+    clean = [{k: v for k, v in row.items() if k != "upstream_cost_usd"} for row in rows]
+    return clean, {k: v for k, v in total.items() if k != "upstream_cost_usd"}

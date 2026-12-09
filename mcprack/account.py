@@ -18,7 +18,7 @@ from flask import Blueprint, abort, current_app, flash, redirect, render_templat
 from flask_babel import _, lazy_gettext as _l
 from flask_login import current_user, login_required
 
-from . import audit, llm_gateway
+from . import audit, llm_gateway, llm_usage
 from .config_formats import LLM_CLIENTS, llm_client_label, llm_client_setup
 from .extensions import db, limiter
 from .models import API_TOKEN_SCOPES, ApiToken
@@ -79,6 +79,36 @@ def llm():
     if not llm_gateway.enabled():
         abort(404)
     return render_template("account_llm.html", **_llm_context())
+
+
+USAGE_GROUPS = ("model", "client", "day")
+
+
+@bp.route("/account/usage", methods=["GET"])
+@login_required
+def usage():
+    """The signed-in user's own LLM usage (tokens and price in USD) for one
+    month. Needs no gateway: the web chat records into the same ledger."""
+    group_by = request.args.get("group_by")
+    if group_by not in USAGE_GROUPS:
+        group_by = "model"
+    month = request.args.get("month") or None
+    try:
+        start, end = llm_usage.month_range(month)
+    except ValueError:
+        month = None
+        start, end = llm_usage.month_range()
+    rows = llm_usage.summary(start, end, group_by=group_by, user_id=current_user.id)
+    total = llm_usage.totals(rows)
+    rows, total = llm_usage.without_upstream(rows, total)
+    return render_template(
+        "account_usage.html",
+        rows=rows,
+        total=total,
+        group_by=group_by,
+        groups=USAGE_GROUPS,
+        month=start.strftime("%Y-%m"),
+    )
 
 
 @bp.route("/account/llm/key", methods=["POST"])
