@@ -1,6 +1,12 @@
 {% extends "base.html" %}
 {% block title %}{{ _('Edit LLM model') }} {{ model.alias }} — mcprack{% endblock %}
 {% block content %}
+{% macro number(name, label, value, step='1') %}
+<div class="form-group">
+  <label for="{{ name }}">{{ label }}</label>
+  <input type="number" id="{{ name }}" name="{{ name }}" step="{{ step }}" min="0" value="{{ value }}" class="form-control">
+</div>
+{% endmacro %}
 
 <section class="section">
   <h1>{{ _('Edit LLM model') }}: <code>{{ model.alias }}</code></h1>
@@ -12,33 +18,59 @@
   <form method="post" action="{{ url_for('admin.llm_model_edit', model_id=model.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-    <fieldset class="mb-md">
-      <legend>{{ _('Availability') }}</legend>
-      <label><input type="checkbox" name="enabled" {% if model.enabled %}checked{% endif %}> {{ _('Enabled (offered to users)') }}</label><br>
-      <label><input type="checkbox" name="is_default" {% if model.is_default %}checked{% endif %}> {{ _('Default model') }}</label>
-    </fieldset>
+    <div class="form-card">
+      <h2 class="form-card-title">{{ _('Availability') }}</h2>
+      <div class="form-group checkbox-group">
+        <label><input type="checkbox" name="enabled" {% if model.enabled %}checked{% endif %}>
+          <span class="label-text">{{ _('Enabled (offered to users)') }}</span></label>
+      </div>
+      <div class="form-group checkbox-group">
+        <label><input type="checkbox" name="is_default" {% if model.is_default %}checked{% endif %}>
+          <span class="label-text">{{ _('Default model') }}</span></label>
+      </div>
+    </div>
 
-    <fieldset class="mb-md">
-      <legend>{{ _('Prices (USD per 1M tokens)') }}</legend>
-      <label>{{ _('Input') }} <input type="number" step="any" min="0" name="price_input" value="{{ '%g' % model.price_input }}"></label>
-      <label>{{ _('Output') }} <input type="number" step="any" min="0" name="price_output" value="{{ '%g' % model.price_output }}"></label>
-      <label>{{ _('Cache read') }} <input type="number" step="any" min="0" name="price_cache_read" value="{{ '%g' % model.price_cache_read }}"></label><br>
-      <label><input type="checkbox" name="price_auto" {% if model.price_auto %}checked{% endif %}>
-        {{ _('Keep prices in step with the provider (llm sync). Changing a price above turns this off.') }}</label>
-    </fieldset>
+    <div class="form-card">
+      <h2 class="form-card-title">{{ _('Prices (USD per 1M tokens)') }}</h2>
+      <div class="form-row">
+        {{ number('price_input', _('Input'), '%g' % model.price_input, 'any') }}
+        {{ number('price_output', _('Output'), '%g' % model.price_output, 'any') }}
+        {{ number('price_cache_read', _('Cache read'), '%g' % model.price_cache_read, 'any') }}
+      </div>
+      <div class="form-group checkbox-group">
+        <label><input type="checkbox" name="price_auto" {% if model.price_auto %}checked{% endif %}>
+          <span class="label-text">{{ _('Keep prices in step with the provider (llm sync). Changing a price above turns this off.') }}</span></label>
+      </div>
+    </div>
 
-    <fieldset class="mb-md">
-      <legend>{{ _('Limits and capabilities') }}</legend>
-      <label>{{ _('Display name') }} <input type="text" name="display_name" value="{{ model.display_name or '' }}"></label><br>
-      <label>{{ _('Context window') }} <input type="number" min="0" name="context_window" value="{{ model.context_window or '' }}"></label>
-      <label>{{ _('Max input tokens') }} <input type="number" min="0" name="max_input_tokens" value="{{ model.max_input_tokens or '' }}"></label>
-      <label>{{ _('Max output tokens') }} <input type="number" min="0" name="max_output_tokens" value="{{ model.max_output_tokens or '' }}"></label><br>
-      <label><input type="checkbox" name="supports_vision" {% if model.supports_vision %}checked{% endif %}> {{ _('Understands images') }}</label><br>
-      <label>{{ _('Reasoning efforts (comma separated, e.g. low,medium,high)') }}
-        <input type="text" name="reasoning_efforts" value="{{ model.efforts()|join(',') }}"></label><br>
-      <label><input type="checkbox" name="thinking_toggle" {% if model.thinking_toggle %}checked{% endif %}> {{ _('Chat may switch thinking off') }}</label><br>
-      <label>{{ _('Sort') }} <input type="number" name="sort" value="{{ model.sort }}"></label>
-    </fieldset>
+    <div class="form-card">
+      <h2 class="form-card-title">{{ _('Limits and capabilities') }}</h2>
+      <div class="form-group">
+        <label for="display_name">{{ _('Display name') }}</label>
+        <input type="text" id="display_name" name="display_name" value="{{ model.display_name or '' }}" class="form-control">
+      </div>
+      <div class="form-row">
+        {{ number('context_window', _('Context window'), model.context_window or '') }}
+        {{ number('max_input_tokens', _('Max input tokens'), model.max_input_tokens or '') }}
+        {{ number('max_output_tokens', _('Max output tokens'), model.max_output_tokens or '') }}
+      </div>
+      <div class="form-group">
+        <label for="reasoning_efforts">{{ _('Reasoning efforts (comma separated, e.g. low,medium,high)') }}</label>
+        <input type="text" id="reasoning_efforts" name="reasoning_efforts" value="{{ model.efforts()|join(',') }}" class="form-control">
+      </div>
+      <div class="form-group checkbox-group">
+        <label><input type="checkbox" name="supports_vision" {% if model.supports_vision %}checked{% endif %}>
+          <span class="label-text">{{ _('Understands images') }}</span></label>
+      </div>
+      <div class="form-group checkbox-group">
+        <label><input type="checkbox" name="thinking_toggle" {% if model.thinking_toggle %}checked{% endif %}>
+          <span class="label-text">{{ _('Chat may switch thinking off') }}</span></label>
+      </div>
+      <div class="form-group">
+        <label for="sort">{{ _('Sort') }}</label>
+        <input type="number" id="sort" name="sort" value="{{ model.sort }}" class="form-control">
+      </div>
+    </div>
 
     <button type="submit" class="btn btn-primary">{{ _('Save') }}</button>
     <a href="{{ url_for('admin.llm_models') }}" class="btn btn-secondary">{{ _('Cancel') }}</a>

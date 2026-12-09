@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 from werkzeug.serving import make_server
 
-from e2e_seed import ADMIN, SERVERS, USER  # noqa: E402,F401
+from e2e_seed import ADMIN, LLM_MODELS, LLM_UPSTREAM_BASE_URL, SERVERS, USER  # noqa: E402,F401
 
 
 def pytest_collection_modifyitems(config, items):
@@ -41,7 +41,7 @@ def live_app(tmp_path_factory):
     from mcprack.app import create_app
     from mcprack.config import Config
     from mcprack.extensions import db
-    from mcprack.models import McpServer, User, UserServerSelection
+    from mcprack.models import LlmModel, McpServer, User, UserServerSelection
 
     root = tmp_path_factory.mktemp("e2e")
 
@@ -59,6 +59,7 @@ def live_app(tmp_path_factory):
         AUDIT_LOG_FILE = "off"
         CHAT_ARTIFACT_DIR = str(root / "chat-artifacts")
         BITWARDENCLI_APPDATA_DIR = str(root / "bw")
+        LLM_UPSTREAM_BASE_URL = LLM_UPSTREAM_BASE_URL
 
     from mcprack import installer, user_proxy
 
@@ -81,6 +82,10 @@ def live_app(tmp_path_factory):
                             transport="http", url=f"http://127.0.0.1:9/{name}/mcp", enabled=True)
             servers.append(srv)
         db.session.add_all(servers)
+        for alias, context, (p_in, p_out, p_cache), enabled, default in LLM_MODELS:
+            db.session.add(LlmModel(alias=alias, upstream_model=alias, context_window=context, price_input=p_in,
+                                    price_output=p_out, price_cache_read=p_cache, enabled=enabled,
+                                    is_default=default, sort=len(LLM_MODELS)))
         db.session.commit()
         for srv in servers[:2]:
             db.session.add(UserServerSelection(user_id=user.id, server_id=srv.id))

@@ -11,3 +11,13 @@ SERVERS = [
     ("abraflexi", "AbraFlexi", "Business", "Invoices and contacts in the AbraFlexi ERP."),
     ("filesystem", "Filesystem", "Local tools", "File operations on the local Linux file system."),
 ]
+
+LLM_UPSTREAM_BASE_URL = "http://llm.example.test:8080/v1"
+
+LLM_MODELS = [
+    # alias, context, price in/out/cache per 1M, enabled, default
+    ("qwen3.5-27b", 32768, (0.6, 11.0, 0.06), True, True),
+    ("qwen3.5-9b", 131072, (0.18, 3.9, 0.018), True, False),
+    ("qwen3-14b", None, (0.0, 0.0, 0.0), False, False),
+    ("gemma-4-12b", None, (0.0, 0.0, 0.0), False, False),
+]
