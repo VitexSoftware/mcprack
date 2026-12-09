@@ -1872,7 +1872,7 @@ def download(client):
 def view(client):
     mode = _config_mode(request.args.get("mode"))
     preset = request.args.get("preset")
-    models_json, groups, llm_yaml = None, [], None
+    models_json, groups, llm_yaml, sync_base_url = None, [], None, None
     with telemetry.span("catalog.generate_config", {"client_type": client}):
         config_json, filename, error_message = _build_client_config_json(
             client, auth=request.args.get("auth"), mode=mode, preset=preset
@@ -1896,6 +1896,7 @@ def view(client):
             header=any("headers" in entry for entry in servers.values()),
         )
     elif client == "cline":
+        sync_base_url = external_url("catalog.index").rstrip("/")
         servers = json.loads(config_json)["mcpServers"]
         llm = recommended_llm(current_app.config, user=current_user)
         efforts = (llm or {}).get("reasoning_efforts") or next(
@@ -1913,4 +1914,5 @@ def view(client):
     return render_template(
         "view_config.html", client=client, filename=filename, config_json=config_json, commands=commands, mode=mode,
         models_json=models_json, groups=groups, preset=preset, llm_yaml=llm_yaml,
+        sync_base_url=sync_base_url,
     )

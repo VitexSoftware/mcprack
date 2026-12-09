@@ -130,6 +130,14 @@ def test_view_cline_shows_mcp_add_and_auth_commands(app, client, dana):
     assert "cline auth -p openai-compatible -b http://10.11.182.105:8080/v1" in html
 
 
+def test_view_cline_shows_sync_example(app, client, dana):
+    app.config.update(LLM)
+    _login(client)
+    html = client.get("/view/cline").get_data(as_text=True)
+    assert "mcprack-sync-cline configure --url http" in html
+    assert "mcprack-sync-cline sync --set-default" in html
+
+
 def test_catalog_recommends_cline_first(app, client, dana):
     app.config.update(LLM)
     _login(client)

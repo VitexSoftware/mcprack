@@ -29,13 +29,27 @@
   {% include "_proxy_auth_note.html" %}
   {% include "_config_paths.html" %}
 
+  {% if client == 'cline' and sync_base_url %}
+  <div class="card mt-lg mb-lg">
+    <h2>{{ _('Easiest: mcprack-sync-cline') }}</h2>
+    <p class="text-sm text-muted">{{ _('Needs a personal API token (create one on the tokens page); configure asks for it. The tool keeps your servers and the recommended LLM up to date.') }} <a href="{{ url_for('account.tokens') }}">{{ _('Create a token') }}</a></p>
+    {% if sync_base_url.startswith('http://') %}<p class="text-sm text-muted">{{ _('This address is plain http: add --allow-insecure to configure (trusted private network only).') }}</p>{% endif %}
+    <textarea id="cline-sync-commands" rows="7" readonly>sudo apt install cline-client mcprack-sync-cline
+mcprack-sync-cline configure --url {{ sync_base_url }}   # asks for the token
+mcprack-sync-cline sync --set-default
+cline "which MCP tools do you have?"
+# keep it up to date automatically:
+systemctl --user enable --now mcprack-sync-cline.timer</textarea>
+  </div>
+  {% endif %}
+
   <div class="card mt-lg mb-lg">
     <textarea id="config-json" rows="20" readonly data-copy-fail-message="{{ _('Copy failed — select the text manually.') }}">{{ config_json }}</textarea>
   </div>
 
   {% if commands and client == 'cline' %}
   <div class="card mt-lg mb-lg">
-    <h2>{{ _('Or set up Cline with its own commands') }}</h2>
+    <h2>{{ _('Or set up Cline manually with its own commands') }}</h2>
     <p class="text-sm text-muted">
       {{ _('The mcp add commands carry your personal access URL - do not share them. The last command makes the recommended LLM Cline\'s default provider.') }}
     </p>
