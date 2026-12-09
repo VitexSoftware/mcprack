@@ -3359,3 +3359,7 @@ msgstr "Přidat lze jen servery, které odebíráte. Nejdřív je odeberte na st
 
 msgid "A group is a named set of servers with its own aggregate URL. Use a small group for one kind of task, so the AI client starts with plenty of free context. Your own groups can only contain servers you subscribe to; a group from an administrator may also contain others, shown as inactive. Groups do not change your subscriptions."
 msgstr "Skupina je pojmenovaná sada serverů s vlastní agregační URL. Malou skupinu použijte pro jeden druh úlohy, aby měl AI klient na startu dost volného kontextu. Vaše vlastní skupiny mohou obsahovat jen servery, které odebíráte; skupina od administrátora může obsahovat i další, zobrazené jako neaktivní. Skupiny nemění vaše odběry."
+
+#: mcprack/templates/chat.html:182
+msgid "Retry"
+msgstr "Zkusit znovu"

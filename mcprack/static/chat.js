@@ -858,7 +858,28 @@
       if (window.pixelCaterpillar) window.pixelCaterpillar.stop();
       var b = bubble('error', err.message, new Date().toISOString());
       if (err.status === 413) overflowActions(b);
+      else retryAction(b, round);
     });
+  }
+
+  // Under a failed request (HTTP 401, a timeout, ...): run the same turn again.
+  // The conversation already ends with the message that went unanswered, so
+  // nothing is added to it.
+  function retryAction(b, round) {
+    var row = el('div', 'chat-overflow-actions');
+    var retryBtn = el('button', 'btn btn-secondary btn-sm', d.tRetry || 'Retry'); retryBtn.type = 'button';
+    retryBtn.addEventListener('click', function () {
+      if (send.disabled) return;
+      b.remove();
+      busy(true);
+      turn(round).then(function () {
+        var update = savedChats[chatId] ? saveHistory() : Promise.resolve();
+        return update.then(function () { busy(false); input.focus(); });
+      }).catch(function (err) { bubble('error', err.message); busy(false); input.focus(); });
+    });
+    row.appendChild(retryBtn);
+    b.appendChild(row);
+    scroll();
   }
 
   // Under a "does not fit" error: the two ways out, as buttons.

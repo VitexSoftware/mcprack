@@ -2289,3 +2289,7 @@ msgstr ""
 msgid "Estimating context…"
 msgstr ""
 
+
+#: mcprack/templates/chat.html:182
+msgid "Retry"
+msgstr ""
