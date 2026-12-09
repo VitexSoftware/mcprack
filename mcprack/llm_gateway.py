@@ -39,7 +39,16 @@ bp = Blueprint("llm_gateway", __name__, url_prefix="/llm/v1")
 LLM_SCOPE = "llm:access"
 CLIENT_HEADER = "X-MCPRack-Client"
 PROVIDERS = ("local", "openrouter")
-OPENROUTER_ROUTING_FIELDS = ("models", "route", "provider", "plugins", "transforms", "preset")
+# Body fields forwarded to OpenRouter (allowlist: its own extras choose other
+# models/providers or paid plugins and would bypass grants and prices).
+OPENROUTER_ALLOWED_FIELDS = frozenset((
+    "model", "messages", "prompt", "input", "temperature", "top_p", "top_k", "max_tokens",
+    "max_completion_tokens", "stop", "tools", "tool_choice", "parallel_tool_calls",
+    "response_format", "stream", "stream_options", "seed", "frequency_penalty",
+    "presence_penalty", "repetition_penalty", "logit_bias", "logprobs", "top_logprobs",
+    "n", "min_p", "top_a", "reasoning", "reasoning_effort", "user", "usage", "encoding_format",
+    "dimensions", "suffix", "echo",
+))
 # Upstream endpoints the gateway passes through (path under /v1).
 PASSTHROUGH = ("chat/completions", "completions", "embeddings")
 
@@ -527,6 +536,13 @@ def record_usage(*, model, usage, user_id=None, api_token_id=None, client=None,
                 "price_output": float(cfg.get("CHAT_PRICE_OUTPUT_PER_MTOK") or 0),
                 "price_cache_read": 0.0,
             }
+        cost = compute_cost(prices, usage)
+        upstream_cost = usage.get("upstream_cost_usd")
+        if isinstance(model, LlmModel) and (model.provider or "local") == "openrouter" and upstream_cost:
+            # never bill below what OpenRouter charged us plus the margin (fees the
+            # per-token prices cannot express: images, web search, cache writes)
+            margin = float(current_app.config.get("LLM_OPENROUTER_MARGIN") or 0)
+            cost = max(cost, upstream_cost * (1 + margin))
         row = LlmUsage(
             user_id=user_id,
             api_token_id=api_token_id,
@@ -542,7 +558,7 @@ def record_usage(*, model, usage, user_id=None, api_token_id=None, client=None,
             upstream_cost_usd=usage.get("upstream_cost_usd"),
             provider=(model.provider or "local") if isinstance(model, LlmModel) else None,
             duration_ms=duration_ms,
-            cost_usd=compute_cost(prices, usage),
+            cost_usd=cost,
             **prices,
         )
         db.session.add(row)
@@ -644,8 +660,8 @@ def _passthrough(path):
     if up["name"] == "openrouter":
         # OpenRouter-only body fields that choose other models, providers or paid
         # plugins would bypass the user's model grants and our prices
-        for field in OPENROUTER_ROUTING_FIELDS:
-            payload.pop(field, None)
+        for field in [k for k in payload if k not in OPENROUTER_ALLOWED_FIELDS]:
+            del payload[field]
     if up["name"] == "openrouter" and path != "embeddings":
         # ask OpenRouter to report the cost of the call in `usage.cost`
         options = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}

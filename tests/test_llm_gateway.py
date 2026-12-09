@@ -341,7 +341,7 @@ def test_openrouter_model_routed_with_headers_and_usage_cost(client, openrouter)
     row = LlmUsage.query.one()
     assert row.provider == "openrouter"
     assert row.upstream_cost_usd == pytest.approx(0.0042)
-    assert row.cost_usd == pytest.approx((400 * 4.5 + 600 * 0 + 200 * 22.5) / 1e6)
+    assert row.cost_usd == pytest.approx((400 * 4.5 + 600 * 0 + 200 * 22.5) / 1e6)  # above upstream cost x margin
 
 
 def test_local_model_gets_no_openrouter_extras(client, openrouter):
@@ -481,3 +481,12 @@ def test_openrouter_routing_fields_are_stripped(client, openrouter):
     payload = openrouter["calls"][0]["payload"]
     assert payload["model"] == "anthropic/claude-sonnet"
     assert not {"models", "route", "provider", "plugins", "transforms", "preset"} & payload.keys()
+
+
+def test_openrouter_bills_at_least_upstream_cost_plus_margin(client, openrouter):
+    answer = _answer(model="anthropic/claude-sonnet")
+    answer["usage"]["cost"] = 1.0
+    openrouter["fake"].response = FakeResponse(json.dumps(answer).encode())
+    client.post("/llm/v1/chat/completions", headers=_auth(openrouter["key"]),
+                json={"model": "sonnet", "messages": [{"role": "user", "content": "x"}]})
+    assert LlmUsage.query.one().cost_usd == pytest.approx(1.5)
