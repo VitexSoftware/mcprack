@@ -78,7 +78,7 @@
 
   <div class="flex-gap-wrap mt-lg mb-lg">
     <button type="button" id="copy-button" class="btn btn-primary">
-      📋 {{ _('Copy to clipboard') }}
+      {{ _('Copy to clipboard') }}
     </button>
     <a href="{{ url_for('catalog.download', client=client, mode=(mode if mode == 'servers' else none)) }}" class="btn btn-secondary" download>
       ⬇️ {{ _('Download File') }}

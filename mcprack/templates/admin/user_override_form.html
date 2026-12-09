@@ -4,7 +4,7 @@
 {% block content %}
 
 <section class="override-page-container">
-  <h1>⚙️ {{ _('Individual configuration for %(username)s — %(label)s', username=target_user.username, label=server.label) }}</h1>
+  <h1>{{ _('Individual configuration for %(username)s — %(label)s', username=target_user.username, label=server.label) }}</h1>
   <p class="text-muted">
     {{ _('Set this user\'s personal configuration and credentials for this server. Empty keys automatically inherit the administrator defaults. The user never needs to log in or set these themselves.') }}
   </p>
@@ -24,12 +24,12 @@
 
     <div class="flex-gap-wrap">
       <button type="submit" name="action" value="save" class="btn btn-primary">
-        💾 {{ _('Save') }}
+        {{ _('Save') }}
       </button>
 
       {% if has_override %}
       <button type="submit" name="action" value="reset" class="btn btn-secondary">
-        🔄 {{ _('Reset to Default') }}
+        {{ _('Reset to Default') }}
       </button>
       {% endif %}
 

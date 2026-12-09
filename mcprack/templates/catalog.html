@@ -56,7 +56,7 @@
           ⬇️ {{ _('Download Config') }}
         </a>
         <a href="{{ url_for('catalog.view', client='cline') }}" class="btn btn-secondary">
-          👁️ {{ _('View & Copy') }}
+          {{ _('View & Copy') }}
         </a>
       </div>
       {% set client = 'cline' %}
@@ -71,7 +71,7 @@
           ⬇️ {{ _('Download Config') }}
         </a>
         <a href="{{ url_for('catalog.view', client='hermes') }}" class="btn btn-secondary">
-          👁️ {{ _('View & Copy') }}
+          {{ _('View & Copy') }}
         </a>
       </div>
       {% set client = 'hermes' %}
@@ -86,7 +86,7 @@
           ⬇️ {{ _('Download Config') }}
         </a>
         <a href="{{ url_for('catalog.view', client='claude') }}" class="btn btn-secondary">
-          👁️ {{ _('View & Copy') }}
+          {{ _('View & Copy') }}
         </a>
       </div>
       <div class="client-card-actions mt-sm">
@@ -94,7 +94,7 @@
           ⬇️ {{ _('Config with one URL per server') }}
         </a>
         <a href="{{ url_for('catalog.view', client='claude', mode='servers') }}" class="btn btn-secondary">
-          👁️ {{ _('View & Copy') }}
+          {{ _('View & Copy') }}
         </a>
       </div>
       {% set client = 'claude' %}
@@ -109,7 +109,7 @@
           ⬇️ {{ _('Download Config') }}
         </a>
         <a href="{{ url_for('catalog.view', client='claude-code') }}" class="btn btn-secondary">
-          👁️ {{ _('View & Copy') }}
+          {{ _('View & Copy') }}
         </a>
       </div>
       <div class="client-card-actions mt-sm">
@@ -117,7 +117,7 @@
           ⬇️ {{ _('Config with one URL per server') }}
         </a>
         <a href="{{ url_for('catalog.view', client='claude-code', mode='servers') }}" class="btn btn-secondary">
-          👁️ {{ _('View & Copy') }}
+          {{ _('View & Copy') }}
         </a>
       </div>
       {% set client = 'claude-code' %}
@@ -132,7 +132,7 @@
           ⬇️ {{ _('Download Config') }}
         </a>
         <a href="{{ url_for('catalog.view', client='vscode') }}" class="btn btn-secondary">
-          👁️ {{ _('View & Copy') }}
+          {{ _('View & Copy') }}
         </a>
       </div>
       <div class="client-card-actions mt-sm">
@@ -140,7 +140,7 @@
           ⬇️ {{ _('Config with one URL per server') }}
         </a>
         <a href="{{ url_for('catalog.view', client='vscode', mode='servers') }}" class="btn btn-secondary">
-          👁️ {{ _('View & Copy') }}
+          {{ _('View & Copy') }}
         </a>
       </div>
       {% set client = 'vscode' %}
@@ -155,7 +155,7 @@
           ⬇️ {{ _('Download Config') }}
         </a>
         <a href="{{ url_for('catalog.view', client='cursor') }}" class="btn btn-secondary">
-          👁️ {{ _('View & Copy') }}
+          {{ _('View & Copy') }}
         </a>
       </div>
       <div class="client-card-actions mt-sm">
@@ -163,7 +163,7 @@
           ⬇️ {{ _('Config with one URL per server') }}
         </a>
         <a href="{{ url_for('catalog.view', client='cursor', mode='servers') }}" class="btn btn-secondary">
-          👁️ {{ _('View & Copy') }}
+          {{ _('View & Copy') }}
         </a>
       </div>
       {% set client = 'cursor' %}

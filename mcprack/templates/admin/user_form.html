@@ -31,7 +31,7 @@
     <div class="form-container">
 
       <div class="form-card">
-        <h2 class="form-card-title">📋 {{ _('Account') }}</h2>
+        <h2 class="form-card-title">{{ _('Account') }}</h2>
         {% if not user %}
         <div class="form-row">
           <div class="form-group">
@@ -168,7 +168,7 @@
       {% endif %}
 
       <div class="form-actions">
-        <button type="submit" class="btn btn-primary btn-lg">💾 {{ _('Save') }}</button>
+        <button type="submit" class="btn btn-primary btn-lg">{{ _('Save') }}</button>
         <a href="{{ url_for('admin.users_list') }}" class="btn btn-secondary btn-lg">{{ _('Cancel') }}</a>
       </div>
     </div>

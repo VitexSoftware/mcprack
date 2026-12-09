@@ -4,7 +4,7 @@
 {% block content %}
 
 <section class="override-page-container">
-  <h1>⚙️ {{ _('Configuration for %(label)s', label=server.label) }}</h1>
+  <h1>{{ _('Configuration for %(label)s', label=server.label) }}</h1>
   <p class="text-muted">
     {{ _("mcprack automatically inherits all settings configured by your administrator. You can override specific keys or add your own custom settings below.") }}
   </p>
@@ -18,12 +18,12 @@
 
     <div class="flex-gap-wrap">
       <button type="submit" name="action" value="save" class="btn btn-primary">
-        💾 {{ _('Save My Configuration') }}
+        {{ _('Save My Configuration') }}
       </button>
 
       {% if has_override %}
         <button type="submit" name="action" value="reset" class="btn btn-secondary">
-          🔄 {{ _('Reset All to Admin Defaults') }}
+          {{ _('Reset All to Admin Defaults') }}
         </button>
       {% endif %}
 

@@ -111,7 +111,7 @@
     </div>
 
     <div class="form-card">
-      <h2 class="form-card-title">🧑‍💻 {{ _('Project') }}</h2>
+      <h2 class="form-card-title">{{ _('Project') }}</h2>
       <dl class="info-list">
         <dt>{{ _('Author') }}</dt>
         <dd>
@@ -135,7 +135,7 @@
     </div>
 
     <div class="form-card">
-      <h2 class="form-card-title">⚙️ {{ _('Parameters') }}</h2>
+      <h2 class="form-card-title">{{ _('Parameters') }}</h2>
       {% if info.parameters %}
       <p class="form-card-description">{{ _('Environment variables the server reads. Values are set by an administrator or in your own configuration; they are never shown here.') }}</p>
       <div class="table-scroll">
@@ -147,7 +147,7 @@
               <td><code>{{ p.name }}</code></td>
               <td>{{ p.description or '—' }}{% if p.choices %}<br><small class="text-muted">{{ _('one of') }}: {{ p.choices | join(', ') }}</small>{% endif %}</td>
               <td>{% if p.required %}<span class="badge badge-warning">{{ _('required') }}</span>{% else %}—{% endif %}</td>
-              <td>{% if p.secret %}🔒{% else %}—{% endif %}</td>
+              <td>{% if p.secret %}{{ _('secret') }}{% else %}—{% endif %}</td>
             </tr>
             {% endfor %}
           </tbody>
@@ -160,7 +160,7 @@
 
     {% if info.tools or info.prompts or info.resources %}
     <div class="form-card">
-      <h2 class="form-card-title">🧰 {{ _('Tools') }}{% if info.tools %} <small class="text-muted">({{ info.tools | length }})</small>{% endif %}</h2>
+      <h2 class="form-card-title">{{ _('Tools') }}{% if info.tools %} <small class="text-muted">({{ info.tools | length }})</small>{% endif %}</h2>
       {% for title, items in ((_('Tools'), info.tools), (_('Prompts'), info.prompts), (_('Resources'), info.resources)) if items %}
       {% if not loop.first %}<h3>{{ title }}</h3>{% endif %}
       <dl class="info-list">
@@ -172,7 +172,7 @@
 
     {% if current_user.is_admin %}
     <div class="form-card">
-      <h2 class="form-card-title">🛠️ {{ _('Administration') }}</h2>
+      <h2 class="form-card-title">{{ _('Administration') }}</h2>
       <dl class="info-list">
         {% if server.command %}<dt>{{ _('Command') }}</dt><dd><code>{{ server.command }}{% for a in server.args %} {{ a }}{% endfor %}</code></dd>{% endif %}
         {% if server.url %}<dt>URL</dt><dd><code>{{ server.url }}</code></dd>{% endif %}
@@ -198,7 +198,7 @@
       <div class="flex-gap-wrap">
         <a href="{{ url_for('admin.user_override', user_id=current_user.id, server_id=server.id) }}" class="btn btn-secondary">{{ _('User configuration') }} — {{ current_user.username }}</a>
         <a href="{{ url_for('admin.server_edit', server_id=server.id) }}" class="btn btn-secondary">{{ _('Global server configuration') }}</a>
-        <button type="button" class="btn btn-secondary" data-capabilities-btn data-server-id="{{ server.id }}" data-server-name="{{ server.name }}">🔍 {{ _('Tools') }}</button>
+        <button type="button" class="btn btn-secondary" data-capabilities-btn data-server-id="{{ server.id }}" data-server-name="{{ server.name }}">{{ _('Tools') }}</button>
       </div>
     </div>
     {% endif %}
@@ -207,7 +207,7 @@
 
 {% if current_user.is_admin %}
 <dialog id="capabilities-modal" class="dialog-card">
-  <h2 id="modal-title">🔍 Tools &amp; Resources</h2>
+  <h2 id="modal-title">Tools &amp; Resources</h2>
   <div id="modal-content" class="modal-scroll"></div>
   <div class="mt-lg flex-end">
     <button type="button" data-capabilities-close class="btn btn-secondary">Close</button>
