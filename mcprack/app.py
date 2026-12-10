@@ -102,6 +102,17 @@ def get_locale():
     return request.accept_languages.best_match(["cs", "sk", "en"]) or "en"
 
 
+DOCS_URLS = {
+    "en": "https://vitexsoftware.com/mcprack-doc-en/",
+    "cs": "https://vitexsoftware.com/mcprack-doc-cs/",
+}
+
+
+def docs_url():
+    """Manual matching the UI language; Slovak falls back to Czech."""
+    return DOCS_URLS["en" if get_locale() == "en" else "cs"]
+
+
 def create_app(config_object=Config):
     """Build a configured Flask app. The factory shape is what lets the
     tests and the CLI build an isolated instance per use instead of
@@ -438,6 +449,7 @@ def create_app(config_object=Config):
     from .version import get_version
 
     app.jinja_env.globals["app_version"] = get_version()
+    app.jinja_env.globals["docs_url"] = docs_url
 
     register_cli(app)
     register_static_routes(app)

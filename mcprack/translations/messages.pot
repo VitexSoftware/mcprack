@@ -2293,3 +2293,6 @@ msgstr ""
 #: mcprack/templates/chat.html:182
 msgid "Retry"
 msgstr ""
+
+msgid "Documentation"
+msgstr ""

@@ -22,6 +22,9 @@ mcprack is a self-hosted MCP (Model Context Protocol) gateway and server catalog
 
 🔗 **[Try the live demo](https://mcprack.vitexsoftware.com/login?username=demo&password=demo)** (username/password prefilled: `demo` / `demo`)
 
+📖 **Documentation:** [English](https://vitexsoftware.com/mcprack-doc-en/) · [Čeština](https://vitexsoftware.com/mcprack-doc-cs/)
+— sources: [mcprack-doc-en](https://github.com/VitexSoftware/mcprack-doc-en), [mcprack-doc-cs](https://github.com/VitexSoftware/mcprack-doc-cs)
+
 ![MCP Server Catalog](MCP_Server_Catalog_mcprack.png)
 
 ## What mcprack Does

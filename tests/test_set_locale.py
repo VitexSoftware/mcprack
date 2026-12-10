@@ -46,3 +46,13 @@ def test_an_unknown_locale_is_ignored(client):
 
     with client.session_transaction() as sess:
         assert "locale" not in sess
+
+
+@pytest.mark.parametrize(
+    "locale,expected",
+    [("en", "mcprack-doc-en"), ("cs", "mcprack-doc-cs"), ("sk", "mcprack-doc-cs")],
+)
+def test_footer_links_the_manual_for_the_ui_language(client, locale, expected):
+    client.get(f"/set-locale/{locale}")
+
+    assert expected in client.get("/login").get_data(as_text=True)

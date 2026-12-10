@@ -3537,3 +3537,6 @@ msgstr "Spolu"
 
 msgid "You did not use any LLM in this month."
 msgstr "V tomto mesiaci ste LLM nepoužili."
+
+msgid "Documentation"
+msgstr "Dokumentácia"

@@ -3536,3 +3536,6 @@ msgstr "Celkem"
 
 msgid "You did not use any LLM in this month."
 msgstr "V tomto měsíci jste LLM nepoužili."
+
+msgid "Documentation"
+msgstr "Dokumentace"
