@@ -53,10 +53,10 @@ def _token(app, scopes):
 
 
 def test_render_cline_config_uses_streamable_http():
-    config = config_formats.render_cline_config([{"name": "mcprack", "url": "https://h/proxy/mcp/aggregate/T"}])
+    config = config_formats.render_cline_config([{"name": "zabbix", "url": "https://h/proxy/mcp/T/7"}])
     assert config == {
         "mcpServers": {
-            "mcprack": {"type": "streamableHttp", "url": "https://h/proxy/mcp/aggregate/T", "disabled": False}
+            "zabbix": {"type": "streamableHttp", "url": "https://h/proxy/mcp/T/7", "disabled": False}
         }
     }
 

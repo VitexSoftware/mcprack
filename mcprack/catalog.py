@@ -548,6 +548,34 @@ def _server_permission_allowed(user_id, server_id):
     return not current_app.config["STRICT_SERVER_PERMISSIONS"]
 
 
+def _group_cards(user, only_subscribed=True):
+    """Server groups the user may use, enriched with member servers and URLs.
+
+    only_subscribed=True (home page): only groups that contain at least one
+    subscribed+permitted member, and only those members are listed. False
+    shows every usable group (used elsewhere)."""
+    from . import chat
+
+    available = {server.id: server for server in _available_servers(user)}
+    subscribed = {server.id for server in _selected_enabled_allowed_servers(user)}
+    cards = []
+    for group in chat._presets_payload(user):
+        members = [available[sid] for sid in group["server_ids"] if sid in available]
+        active = [server for server in members if server.id in subscribed]
+        if only_subscribed and not active:
+            continue
+        shown = active if only_subscribed else members
+        cards.append(
+            {
+                "id": group["id"],
+                "name": group["name"],
+                "url": _aggregate_relay_url(user, preset_id=group["id"]),
+                "members": shown,
+            }
+        )
+    return cards
+
+
 @bp.route("/")
 @login_required
 def index():
@@ -555,7 +583,7 @@ def index():
     return render_template(
         "catalog.html",
         servers=servers,
-        aggregate_url=_aggregate_relay_url(current_user) if servers else None,
+        group_cards=_group_cards(current_user, only_subscribed=True),
         recommended_agent=current_app.config.get("RECOMMENDED_AGENT") or "cline",
         recommended_llm=recommended_llm(current_app.config),
     )
@@ -1209,15 +1237,6 @@ def _serve_user_composition(user, preset=None):
         return _forward_to_user_proxy(port, server_name="aggregate", timeout=timeout)
 
 
-@bp.route("/proxy/mcp/aggregate/<token>", methods=["GET", "POST", "DELETE", "OPTIONS"])
-def user_proxy_mcp_aggregate(token):
-    if request.method == "OPTIONS":
-        return Response(status=204)
-
-    user = _composition_token_user(token)
-    return _serve_user_composition(user)
-
-
 def _composition_token_user(token):
     data = _parse_composition_token(token)
     if not data:
@@ -1253,16 +1272,6 @@ def user_proxy_mcp_aggregate_preset_bearer(preset_id):
     return _serve_user_composition(user, _preset_or_404(user, preset_id))
 
 
-@bp.route("/proxy/mcp/aggregate", methods=["GET", "POST", "DELETE", "OPTIONS"])
-def user_proxy_mcp_aggregate_bearer():
-    if request.method == "OPTIONS":
-        return Response(status=204)
-    user = _bearer_aggregate_user("/proxy/mcp/aggregate")
-    if not isinstance(user, User):
-        return user
-    return _serve_user_composition(user)
-
-
 def _bearer_aggregate_user(resource_path):
     """The User behind the request's Bearer token, or the 401/404 response."""
     oauth_on = bool(current_app.config.get("OAUTH_ENABLED"))
@@ -1290,8 +1299,6 @@ def _bearer_aggregate_user(resource_path):
 csrf.exempt(user_proxy_mcp)
 csrf.exempt(user_proxy_mcp_oauth)
 csrf.exempt(user_proxy_mcp_chat)
-csrf.exempt(user_proxy_mcp_aggregate)
-csrf.exempt(user_proxy_mcp_aggregate_bearer)
 csrf.exempt(user_proxy_mcp_aggregate_preset)
 csrf.exempt(user_proxy_mcp_aggregate_preset_bearer)
 
@@ -1713,15 +1720,13 @@ def _bearer_relay_url(server):
 
 
 def _aggregate_relay_url(user, bearer=False, preset_id=None):
-    """The aggregate URL of `user`, or of one of their presets."""
+    """The aggregate URL of one of `user`'s server groups (presets)."""
+    if preset_id is None:
+        raise ValueError("preset_id is required: the default /proxy/mcp/aggregate endpoint was removed")
     if bearer or current_app.config.get("OAUTH_ENABLED"):
-        if preset_id is not None:
-            return _external_proxy_url("catalog.user_proxy_mcp_aggregate_preset_bearer", preset_id=preset_id)
-        return _external_proxy_url("catalog.user_proxy_mcp_aggregate_bearer")
+        return _external_proxy_url("catalog.user_proxy_mcp_aggregate_preset_bearer", preset_id=preset_id)
     token = _make_composition_token(user)
-    if preset_id is not None:
-        return _external_proxy_url("catalog.user_proxy_mcp_aggregate_preset", token=token, preset_id=preset_id)
-    return _external_proxy_url("catalog.user_proxy_mcp_aggregate", token=token)
+    return _external_proxy_url("catalog.user_proxy_mcp_aggregate_preset", token=token, preset_id=preset_id)
 
 
 def _claude_code_uses_header(auth=None):
@@ -1739,9 +1744,9 @@ CONFIG_MODES = ("aggregate", "servers")
 
 
 def _config_mode(value):
-    """`aggregate` (one URL for everything, the default) or `servers` (one URL
-    per selected server). Anything else means the default."""
-    return value if value in CONFIG_MODES else "aggregate"
+    """Per-server config is the only mode now (the catch-all aggregate URL
+    was removed). Accept the legacy value but always resolve to per-server."""
+    return "servers"
 
 
 def _resolve_preset(user, ref):
@@ -1786,11 +1791,22 @@ def _build_client_config_json(client, user=None, auth=None, mode="aggregate", pr
     if not selected:
         return None, filename, "You haven't selected any MCP servers yet."
 
-    if _config_mode(mode) == "servers":
-        # One entry - one relay URL - per selected server: the file lists every
-        # server by name, so a client (or a person) can see and add them one by
-        # one, and one slow backend cannot hold up the others. Never log these
-        # URLs: with a path token each one is a bearer credential.
+    chosen = _resolve_preset(user, preset)
+    if chosen is not None:
+        # A specific server group: one aggregate URL for that group only.
+        slug = re.sub(r"[^a-z0-9]+", "-", chosen.name.lower()).strip("-") or f"group-{chosen.id}"
+        entries = [
+            {
+                "name": f"mcprack-{slug}",
+                "transport": "http",
+                "url": _aggregate_relay_url(user, bearer=client in BEARER_CLIENTS, preset_id=chosen.id),
+                "env": {},
+            }
+        ]
+    else:
+        # Default: one URL per selected server. The old catch-all
+        # /proxy/mcp/aggregate endpoint was removed (small-context models);
+        # users who want one URL create a server group instead.
         entries = [
             {
                 "name": server.name,
@@ -1804,25 +1820,12 @@ def _build_client_config_json(client, user=None, auth=None, mode="aggregate", pr
             }
             for server in selected
         ]
-    else:
-        chosen = _resolve_preset(user, preset)
-        entries = [
-            {
-                "name": "mcprack",
-                "transport": "http",
-                "url": _aggregate_relay_url(
-                    user, bearer=client in BEARER_CLIENTS
-                ),
-                "env": {},
-                "disabled": chosen is not None,
-            }
-        ]
         if client == "cline":
-            # every group the user may use is an entry of its own; exactly one
-            # entry is on, so switching a group in Cline is one switch
+            # Every group the user may use is its own mcprack-* entry (disabled
+            # by default) so switching group in Cline is one toggle.
             from . import chat
 
-            seen = {"mcprack"}
+            seen = {e["name"] for e in entries}
             for group in chat._visible_presets(user):
                 slug = re.sub(r"[^a-z0-9]+", "-", group.name.lower()).strip("-") or f"group-{group.id}"
                 name = f"mcprack-{slug}"
@@ -1835,7 +1838,7 @@ def _build_client_config_json(client, user=None, auth=None, mode="aggregate", pr
                         "transport": "http",
                         "url": _aggregate_relay_url(user, bearer=False, preset_id=group.id),
                         "env": {},
-                        "disabled": chosen is None or chosen.id != group.id,
+                        "disabled": True,
                     }
                 )
 

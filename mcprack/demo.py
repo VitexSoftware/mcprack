@@ -107,8 +107,6 @@ REVIEWED_SAFE = {
     "api.me_access_request": "records an access request for administrator review",
     "catalog.user_proxy_mcp": "MCP relay (path token)",
     "catalog.user_proxy_mcp_oauth": "MCP relay (bearer)",
-    "catalog.user_proxy_mcp_aggregate": "MCP composition relay (path token)",
-    "catalog.user_proxy_mcp_aggregate_bearer": "MCP composition relay (bearer)",
     "catalog.user_proxy_mcp_aggregate_preset": "MCP preset composition relay (path token)",
     "catalog.user_proxy_mcp_aggregate_preset_bearer": "MCP preset composition relay (bearer)",
     "api.me_selections_set": "chooses among already registered servers",

@@ -191,8 +191,8 @@ def test_config_read_scope_allows_config_download(app, client):
     resp = _bearer_get(app, "/api/v1/me/config/claude", raw)
     assert resp.status_code == 200
     servers = resp.get_json()["data"]["config"]["mcpServers"]
-    assert list(servers) == ["mcprack"]
-    assert "/proxy/mcp/aggregate/" in servers["mcprack"]["url"]
+    assert list(servers) == ["netserver"]
+    assert "/proxy/mcp/aggregate" not in servers["netserver"]["url"]
 
     other = _mint_token(client, name="profile-only", scopes=["profile:read"])["token"]
     assert _bearer_get(app, "/api/v1/me/config/claude", other).status_code == 403

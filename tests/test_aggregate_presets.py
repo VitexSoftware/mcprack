@@ -84,18 +84,12 @@ def test_preset_aggregate_serves_the_subscribed_servers_of_the_group_only(oauth_
     headers = _bearer(alice)
 
     assert oauth_client.post(f"/proxy/mcp/aggregate/p/{preset.id}", headers=headers).status_code == 200
-    assert oauth_client.post("/proxy/mcp/aggregate", headers=headers).status_code == 200
 
-    preset_call, full_call = served
+    preset_call = served[0]
     assert preset_call["preset_id"] == preset.id
     # the group is a subset of the subscription: the unsubscribed member is inactive
     assert preset_call["labels"] == [redmine.tool_prefix, zabbix.tool_prefix]
     assert unselected.tool_prefix not in preset_call["labels"]
-    assert full_call["preset_id"] is None
-    assert len(full_call["labels"]) == 3
-    assert unselected.tool_prefix not in full_call["labels"]
-    # own process per preset: a different fingerprint than the full aggregate
-    assert preset_call["fingerprint"] != full_call["fingerprint"]
     # the group never changes the selection
     assert UserServerSelection.query.filter_by(user_id=alice.id, server_id=unselected.id).count() == 0
 

@@ -123,17 +123,6 @@ def test_discovery_metadata(oauth_client):
     prm_s = oauth_client.get("/.well-known/oauth-protected-resource/proxy/mcp/7").get_json()
     assert prm_s["resource"] == "https://mcprack.test/proxy/mcp/7"
 
-    prm_aggregate = oauth_client.get(
-        "/.well-known/oauth-protected-resource/proxy/mcp/aggregate"
-    ).get_json()
-    assert prm_aggregate["resource"] == "https://mcprack.test/proxy/mcp/aggregate"
-
-    challenge = oauth_client.post("/proxy/mcp/aggregate")
-    assert challenge.status_code == 401
-    assert "/.well-known/oauth-protected-resource/proxy/mcp/aggregate" in challenge.headers[
-        "WWW-Authenticate"
-    ]
-
 
 def test_tokenless_proxy_challenges_without_bearer(oauth_app, oauth_client):
     with oauth_app.app_context():
@@ -168,22 +157,27 @@ def test_tokenless_proxy_accepts_api_token_with_proxy_scope(oauth_app, oauth_cli
     assert resp.status_code == 200
 
 
-def test_aggregate_proxy_accepts_api_token_with_proxy_scope(oauth_app, oauth_client):
+def test_group_aggregate_proxy_accepts_api_token_with_proxy_scope(oauth_app, oauth_client):
     from mcprack import composition_proxy
+    from mcprack.models import ChatPreset, ChatPresetServer
 
     with oauth_app.app_context():
         user = _make_user()
-        _make_server(user)
+        server = _make_server(user)
+        preset = ChatPreset(owner_id=user.id, name="g", scope="private")
+        preset.entries = [ChatPresetServer(server_id=server.id)]
+        db.session.add(preset)
         raw, token = ApiToken.generate("aggregate-proxy", user.id, scopes=["proxy:access"])
         db.session.add(token)
         db.session.commit()
+        preset_id = preset.id
 
     with patch.object(composition_proxy, "ensure_user_composition_proxy", return_value=32123), patch(
         "mcprack.catalog._forward_to_user_proxy",
         return_value=oauth_app.response_class(b"ok", status=200),
     ):
         resp = oauth_client.post(
-            "/proxy/mcp/aggregate",
+            f"/proxy/mcp/aggregate/p/{preset_id}",
             headers={"Authorization": f"Bearer {raw}"},
         )
 
@@ -293,22 +287,19 @@ def test_dynamic_client_registration_and_code_flow(oauth_app, oauth_client):
 def test_config_download_omits_path_token_when_oauth_enabled(oauth_app, oauth_client):
     with oauth_app.app_context():
         user = _make_user()
-        _make_server(user, name="svc")
+        server = _make_server(user, name="svc")
+        server_id = server.id
 
     _login(oauth_client)
     resp = oauth_client.get("/download/claude")
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
-    assert "/proxy/mcp/" in body
-    # Tokenless form: /proxy/mcp/<digits> with no intermediate signed segment.
-    assert '"url": "https://mcprack.test/proxy/mcp/' in body or "/proxy/mcp/" in body
-    # A signed itsdangerous token contains dots / hyphens and is longer than
-    # a bare integer id — ensure we did not embed one.
     import json
 
     payload = json.loads(body)
-    url = payload["mcpServers"]["mcprack"]["url"]
-    assert url == "https://mcprack.test/proxy/mcp/aggregate"
+    url = payload["mcpServers"]["svc"]["url"]
+    assert url == f"https://mcprack.test/proxy/mcp/{server_id}"
+    assert "/proxy/mcp/aggregate" not in body
     assert "mcprack-management" not in payload["mcpServers"]
 
 
@@ -333,8 +324,8 @@ def test_oauth_registers_management_as_a_selectable_catalog_server(
 
     assert response.status_code == 200
     servers = response.get_json()["data"]["config"]["servers"]
-    assert list(servers) == ["mcprack"]
-    assert servers["mcprack"]["url"].endswith("/proxy/mcp/aggregate")
+    assert list(servers) == ["mcprack-management"]
+    assert servers["mcprack-management"]["url"].endswith(f"/proxy/mcp/{server.id}")
 
 
 def test_selected_management_server_is_served_through_per_user_relay(

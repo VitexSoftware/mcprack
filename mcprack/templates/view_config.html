@@ -6,13 +6,8 @@
   <h1>{{ filename }}</h1>
   <p class="text-muted">{{ _("Copy the configuration below into your client's config file, or download it directly.") }}</p>
   <p class="text-sm">
-    {% if mode == 'servers' %}
-      {{ _('One URL per selected server.') }}
-      <a href="{{ url_for('catalog.view', client=client) }}">{{ _('Show the single aggregate URL instead') }}</a>
-    {% else %}
-      {{ _('One aggregate URL for all selected servers.') }}
-      <a href="{{ url_for('catalog.view', client=client, mode='servers') }}">{{ _('Show one URL per server instead') }}</a>
-    {% endif %}
+    {{ _('One URL per selected server. To expose several servers under one URL, create a server group and use its group URL.') }}
+    <a href="{{ url_for('catalog.groups') }}">{{ _('Manage groups') }}</a>
   </p>
 
   {% if client == 'cline' and groups %}

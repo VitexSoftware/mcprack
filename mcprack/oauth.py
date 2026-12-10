@@ -477,11 +477,6 @@ def protected_resource_metadata_server(server_id):
     return _protected_resource_metadata(resource)
 
 
-@bp.route("/.well-known/oauth-protected-resource/proxy/mcp/aggregate")
-def protected_resource_metadata_aggregate():
-    resource = f"{_issuer_url()}/proxy/mcp/aggregate"
-    return _protected_resource_metadata(resource)
-
 
 @bp.route("/.well-known/oauth-protected-resource/proxy/mcp/aggregate/p/<int:preset_id>")
 def protected_resource_metadata_aggregate_preset(preset_id):

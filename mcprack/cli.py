@@ -106,7 +106,7 @@ def _with_public_request(build):
         )
 
 
-def _build_user_config_or_fail(user, client, mode="aggregate"):
+def _build_user_config_or_fail(user, client, mode="servers"):
     """catalog._build_client_config_json builds absolute proxy URLs (see
     catalog.py), so it runs inside the faked request of _with_public_request."""
     return _with_public_request(lambda: catalog._build_client_config_json(client, user=user, mode=mode))
@@ -114,7 +114,7 @@ def _build_user_config_or_fail(user, client, mode="aggregate"):
 
 # The relay routes that carry no credential in the URL: the caller has to send
 # Authorization: Bearer (an OAuth token, or an API token with proxy:access).
-_TOKENLESS_RELAY_PATH = re.compile(r"/proxy/mcp/(?:aggregate(?:/p/\d+)?|\d+)/?$")
+_TOKENLESS_RELAY_PATH = re.compile(r"/proxy/mcp/(?:aggregate/p/\d+|\d+)/?$")
 
 
 @user_cli.command("list")

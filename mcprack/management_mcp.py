@@ -236,8 +236,8 @@ TOOLS = [
                 },
                 "mode": {
                     "type": "string",
-                    "enum": ["aggregate", "servers"],
-                    "description": "Use one aggregate URL or one URL per selected server.",
+                    "enum": ["servers"],
+                    "description": "Config mode. Per-server URLs only (the catch-all aggregate URL was removed; use server groups for a single URL).", 
                 },
                 "auth": {
                     "type": "string",
@@ -634,7 +634,7 @@ TOOLS = [
             {
                 "user_id": {"type": "integer"},
                 "client": {"type": "string"},
-                "mode": {"type": "string", "enum": ["aggregate", "servers"]},
+                "mode": {"type": "string", "enum": ["servers"]},
                 "auth": {"type": "string", "enum": ["oauth", "token"]},
             },
             ("user_id", "client"),

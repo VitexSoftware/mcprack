@@ -30,12 +30,12 @@ def _servers(response):
 
 
 @pytest.mark.parametrize("path, client_name", [("claude", "claude"), ("vscode", "vscode"), ("cursor", "cursor")])
-def test_download_defaults_to_the_aggregate_url(app, client, path, client_name):
+def test_download_defaults_to_per_server_urls(app, client, path, client_name):
     _setup(app, client)
     data = json.loads(client.get(f"/download/{path}").get_data(as_text=True))
     entries = data.get("mcpServers") or data.get("servers")
-    assert list(entries) == ["mcprack"]
-    assert "/proxy/mcp/aggregate/" in entries["mcprack"]["url"]
+    assert sorted(entries) == ["alpha", "beta"]
+    assert all("/proxy/mcp/aggregate" not in e["url"] for e in entries.values())
 
 
 @pytest.mark.parametrize("path", ["claude", "cursor"])
@@ -59,26 +59,24 @@ def test_claude_code_per_server_uses_secret_free_urls(app, client):
         assert "${MCPRACK_TOKEN}" in entry["headers"]["Authorization"]
 
 
-def test_unknown_mode_falls_back_to_the_aggregate(app, client):
+def test_unknown_mode_falls_back_to_per_server(app, client):
     _setup(app, client)
-    assert list(_servers(client.get("/download/claude?mode=bogus"))) == ["mcprack"]
+    assert sorted(_servers(client.get("/download/claude?mode=bogus"))) == ["alpha", "beta"]
 
 
-def test_view_page_offers_both_modes_and_lists_claude_commands(app, client):
+def test_view_page_lists_per_server_claude_commands(app, client):
     _setup(app, client)
-    aggregate = client.get("/view/claude-code").get_data(as_text=True)
-    assert "mode=servers" in aggregate and "Show one URL per server instead" in aggregate
-    per_server = client.get("/view/claude-code?mode=servers").get_data(as_text=True)
-    assert len(re.findall(r"claude mcp add --transport http --scope user (alpha|beta) ", per_server)) == 2
-    assert "Show the single aggregate URL instead" in per_server
-    assert "mode=servers" in per_server  # the download link keeps the mode
+    page = client.get("/view/claude-code").get_data(as_text=True)
+    assert len(re.findall(r"claude mcp add --transport http --scope user (alpha|beta) ", page)) == 2
+    assert "/proxy/mcp/aggregate" not in page
+    assert "Manage groups" in page
 
 
-def test_catalog_links_to_the_per_server_config(app, client):
+def test_catalog_has_download_links(app, client):
     _setup(app, client)
     body = client.get("/").get_data(as_text=True)
     for name in ("claude", "claude-code", "vscode", "cursor"):
-        assert f"/download/{name}?mode=servers" in body
+        assert f"/download/{name}" in body
 
 
 def test_nothing_selected_is_still_an_error(app, client):
@@ -87,12 +85,12 @@ def test_nothing_selected_is_still_an_error(app, client):
     assert response.status_code == 302
 
 
-def test_api_me_config_supports_the_mode(app, client):
+def test_api_me_config_defaults_to_per_server(app, client):
     _setup(app, client)  # the API accepts the web session
     per = client.get("/api/v1/me/config/claude?mode=servers").get_json()
     assert sorted(per["data"]["config"]["mcpServers"]) == ["alpha", "beta"]
     agg = client.get("/api/v1/me/config/claude").get_json()
-    assert list(agg["data"]["config"]["mcpServers"]) == ["mcprack"]
+    assert sorted(agg["data"]["config"]["mcpServers"]) == ["alpha", "beta"]
 
 
 def test_cli_per_server_flag(app):
@@ -112,4 +110,4 @@ def test_cli_per_server_flag(app):
     assert per.exit_code == 0, per.output
     assert list(json.loads(per.output)["mcpServers"]) == ["gamma"]
     agg = runner.invoke(args=["user", "config", "show", "bob", "claude"])
-    assert list(json.loads(agg.output)["mcpServers"]) == ["mcprack"]
+    assert list(json.loads(agg.output)["mcpServers"]) == ["gamma"]

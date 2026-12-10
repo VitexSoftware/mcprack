@@ -278,22 +278,27 @@ def test_server_subscription_refuses_new_subscription_without_permission(app, cl
     assert response.status_code == 403
 
 
-def test_index_shows_aggregate_url_and_accessible_servers(app, client):
-    """The home page exposes one aggregate URL and lists its selected servers,
-    never the individual relay URL."""
+def test_index_shows_group_urls_and_member_icons(app, client):
+    """The home page lists group aggregate URLs (not the removed default
+    aggregate) with round icons of the group's subscribed member servers."""
     user_id = _login(client)
     server_id = _add_selected_server(app, user_id)
+    with app.app_context():
+        from mcprack.models import ChatPreset, ChatPresetServer
+        preset = ChatPreset(owner_id=user_id, name="My group", scope="private")
+        preset.entries = [ChatPresetServer(server_id=server_id)]
+        db.session.add(preset)
+        db.session.commit()
+        preset_id = preset.id
 
     resp = client.get("/")
 
     assert resp.status_code == 200
     body = resp.data.decode()
-    assert "/proxy/mcp/aggregate/" in body
+    assert f"/proxy/mcp/aggregate/" in body and f"/p/{preset_id}" in body
     assert "Jenkins" in body
-    assert f"/proxy/mcp/{server_id}" not in body
-    assert "copy-connector.js" in body
     assert f"/icon/server/{server_id}" in body
-    assert f"/server/" in body
+    assert "copy-connector.js" in body
 
 
 def test_index_omits_connector_section_when_nothing_selected(app, client):
@@ -326,9 +331,10 @@ def test_server_discovery_lists_servers_without_individual_urls(app, client):
     assert f"data-connector-url" not in body
 
 
-def test_aggregate_proxy_uses_only_current_selected_allowed_servers(app, client):
+def test_group_aggregate_proxy_uses_only_selected_allowed_members(app, client):
     from mcprack import composition_proxy
     from mcprack.catalog import _make_composition_token, _parse_proxy_token
+    from mcprack.models import ChatPreset, ChatPresetServer
 
     user_id = _login(client)
     selected_id = _add_selected_server(app, user_id)
@@ -340,7 +346,11 @@ def test_aggregate_proxy_uses_only_current_selected_allowed_servers(app, client)
                 UserServerPermission(user_id=user_id, server_id=denied_id, is_allowed=False),
             ]
         )
+        preset = ChatPreset(owner_id=user_id, name="g", scope="private")
+        preset.entries = [ChatPresetServer(server_id=selected_id), ChatPresetServer(server_id=denied_id)]
+        db.session.add(preset)
         db.session.commit()
+        preset_id = preset.id
         token = _make_composition_token(user_id)
 
     captured = {}
@@ -348,38 +358,29 @@ def test_aggregate_proxy_uses_only_current_selected_allowed_servers(app, client)
     def ensure(user_id_arg, connectors, fingerprint, preset_id=None):
         captured["user_id"] = user_id_arg
         captured["connectors"] = connectors
-        captured["fingerprint"] = fingerprint
+        captured["preset_id"] = preset_id
         return 35123
 
     with patch.object(composition_proxy, "ensure_user_composition_proxy", side_effect=ensure), patch(
         "mcprack.catalog._forward_to_user_proxy",
         return_value=app.response_class("ok", status=200),
     ):
-        resp = client.post(f"/proxy/mcp/aggregate/{token}", data='{"jsonrpc":"2.0","id":1,"method":"initialize"}')
+        resp = client.post(f"/proxy/mcp/aggregate/{token}/p/{preset_id}", data='{"jsonrpc":"2.0","id":1,"method":"initialize"}')
 
     assert resp.status_code == 200
     assert captured["user_id"] == user_id
+    assert captured["preset_id"] == preset_id
     assert len(captured["connectors"]) == 1
     connector = captured["connectors"][0]
-    # stable "<prefix>__<tool>" names; the old "<name>_<id>" still accepted (vitex#218)
     assert connector["namespace"] == "jenkins_" and connector["label"] == "jenkins"
-    assert connector["legacy_namespace"] == f"jenkins_{selected_id}"
     signed_parts = connector["url"].rstrip("/").split("/")
     claims = _parse_proxy_token(signed_parts[-2])
     assert claims["u"] == user_id and claims["s"] == selected_id
 
-    with app.app_context():
-        UserServerSelection.query.filter_by(user_id=user_id, server_id=selected_id).delete()
-        db.session.commit()
-    with patch.object(composition_proxy, "ensure_user_composition_proxy") as ensure_proxy:
-        resp = client.post(f"/proxy/mcp/aggregate/{token}")
-    assert resp.status_code == 403
-    ensure_proxy.assert_not_called()
-
 
 def test_aggregate_proxy_rejects_invalid_token(app, client):
     _login(client)
-    assert client.post("/proxy/mcp/aggregate/not-a-token").status_code == 403
+    assert client.post("/proxy/mcp/aggregate/not-a-token/p/1").status_code == 403
 
 
 def test_denied_server_access_request_is_persisted(app, client):
@@ -408,9 +409,9 @@ def test_denied_server_access_request_is_persisted(app, client):
 
 
 def test_view_renders_textarea_with_config_json(app, client):
-    """Client configs contain only the aggregate relay, never backend details."""
+    """Client configs contain only per-server relay URLs, never backend details."""
     user_id = _login(client)
-    _add_selected_server(app, user_id)
+    server_id = _add_selected_server(app, user_id)
 
     # No Vaultwarden patches needed: config generation no longer resolves
     # credentials eagerly (see _build_client_config_json).
@@ -421,9 +422,9 @@ def test_view_renders_textarea_with_config_json(app, client):
     assert "<textarea" in body
     assert "mcpServers" in body
     payload = json.loads(_extract_textarea_text(body))
-    assert list(payload["mcpServers"]) == ["mcprack"]
-    assert "/proxy/mcp/aggregate/" in payload["mcpServers"]["mcprack"]["url"]
-    assert "jenkins" not in body
+    assert list(payload["mcpServers"]) == ["jenkins"]
+    url = payload["mcpServers"]["jenkins"]["url"]
+    assert f"/proxy/mcp/" in url and "/proxy/mcp/aggregate" not in url
     assert "secret-value" not in body
     assert "Copy to clipboard" in body
 
@@ -1215,8 +1216,9 @@ def test_download_uses_aggregate_with_denied_server_selection(app, client):
 
     payload = resp.data.decode()
     assert resp.status_code == 200
-    assert "/proxy/mcp/aggregate/" in payload
-    assert "allowed-dl" not in payload
+    assert "/proxy/mcp/" in payload
+    assert "/proxy/mcp/aggregate" not in payload
+    assert "allowed-dl" in payload
     assert "denied-dl" not in payload
 
 
@@ -1647,6 +1649,7 @@ def test_the_aggregate_relay_waits_longer_than_the_aggregate_waits_for_a_backend
     of every relay, so the first request after a start answered with nothing)."""
     from mcprack import catalog, composition_proxy
     from mcprack.catalog import _make_composition_token
+    from mcprack.models import ChatPreset, ChatPresetServer
 
     user_id = _login(client)
     with app.app_context():
@@ -1655,14 +1658,18 @@ def test_the_aggregate_relay_waits_longer_than_the_aggregate_waits_for_a_backend
         db.session.commit()
         db.session.add(UserServerPermission(user_id=user_id, server_id=server.id, is_allowed=True))
         db.session.add(UserServerSelection(user_id=user_id, server_id=server.id))
+        preset = ChatPreset(owner_id=user_id, name="g", scope="private")
+        preset.entries = [ChatPresetServer(server_id=server.id)]
+        db.session.add(preset)
         db.session.commit()
+        preset_id = preset.id
         token = _make_composition_token(user_id)
     app.config["MCPRACK_COMPOSITION_BACKEND_TIMEOUT"] = "30"
 
     with patch.object(composition_proxy, "ensure_user_composition_proxy", return_value=35123), \
          patch("mcprack.catalog.http.client.HTTPConnection") as connection:
         connection.return_value.request.side_effect = OSError("refused")
-        client.post(f"/proxy/mcp/aggregate/{token}", data='{"jsonrpc":"2.0","id":1,"method":"initialize"}')
+        client.post(f"/proxy/mcp/aggregate/{token}/p/{preset_id}", data='{"jsonrpc":"2.0","id":1,"method":"initialize"}')
 
     assert connection.call_args.kwargs["timeout"] == 35.0
     assert catalog._PROXY_REQUEST_TIMEOUT < 35.0
