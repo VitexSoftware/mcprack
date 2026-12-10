@@ -80,6 +80,20 @@ systemctl --user enable --now mcprack-sync-cline.timer</textarea>
     <textarea id="hermes-llm-yaml" rows="{{ llm_yaml.count('\n') + 1 }}" readonly>{{ llm_yaml }}</textarea>
   </div>
   {% endif %}
+  {% elif client == 'opencode' %}
+  <div class="card mt-lg mb-lg">
+    <h2>{{ _('Using this file with OpenCode') }}</h2>
+    <p class="text-sm text-muted">
+      {{ _('Merge the JSON above into ~/.config/opencode/opencode.json (or opencode.json in a project). With a token, export it as MCPRACK_TOKEN (an API token with the scope proxy:access); with OAuth run opencode mcp auth mcprack.') }}
+    </p>
+  </div>
+  {% if llm_json %}
+  <div class="card mt-lg mb-lg">
+    <h2>{{ _('LLM gateway for OpenCode') }}</h2>
+    <p class="text-sm text-muted">{{ _('Merge into the same opencode.json. Create your key on the LLM gateway page (account menu) and export it as MCPRACK_LLM_KEY. OpenCode then lists only the models you may use, and usage and cost are recorded by mcprack.') }}</p>
+    <textarea id="opencode-llm-json" rows="{{ llm_json.count('\n') + 1 }}" readonly>{{ llm_json }}</textarea>
+  </div>
+  {% endif %}
   {% elif commands %}
   <div class="card mt-lg mb-lg">
     <h2>{{ _('Or add the servers with the Claude Code CLI') }}</h2>

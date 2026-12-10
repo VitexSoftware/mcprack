@@ -79,6 +79,21 @@
     </div>
 
     <div class="client-card">
+      <h4>OpenCode</h4>
+      <p class="text-sm text-muted">{{ _('Open-source terminal coding agent (opencode.ai). Uses mcprack both for MCP servers and, through the LLM gateway, for models with pricing and usage tracking.') }}</p>
+      <div class="client-card-actions">
+        <a href="{{ url_for('catalog.download', client='opencode') }}" class="btn btn-secondary" download>
+          ⬇️ {{ _('Download Config') }}
+        </a>
+        <a href="{{ url_for('catalog.view', client='opencode') }}" class="btn btn-secondary">
+          {{ _('View & Copy') }}
+        </a>
+      </div>
+      {% set client = 'opencode' %}
+      {% include "_config_paths.html" %}
+    </div>
+
+    <div class="client-card">
       <h4>Claude Desktop</h4>
       <p class="text-sm text-muted">{{ _('Works with Claude for Desktop application.') }}</p>
       <div class="client-card-actions">

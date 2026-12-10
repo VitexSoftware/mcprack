@@ -1,5 +1,17 @@
-{# Expects `client` ('hermes', 'cline', 'claude', 'claude-code', 'copilot', 'cursor', or 'vscode') in context. #}
-{% if client == 'hermes' %}
+{# Expects `client` ('opencode', 'hermes', 'cline', 'claude', 'claude-code', 'copilot', 'cursor', or 'vscode') in context. #}
+{% if client == 'opencode' %}
+<details class="config-paths">
+  <summary>{{ _('Where to put this file') }}</summary>
+
+  <p class="text-sm text-muted">{{ _('OpenCode — merge the "mcp" key into this file; the secrets MCPRACK_TOKEN and MCPRACK_LLM_KEY are read from your environment:') }}</p>
+  <table>
+    <tbody>
+      <tr><td>{{ _('Global (Linux / macOS)') }}</td><td><code>~/.config/opencode/opencode.json</code></td></tr>
+      <tr><td>{{ _('Project') }}</td><td><code>opencode.json</code></td></tr>
+    </tbody>
+  </table>
+</details>
+{% elif client == 'hermes' %}
 <details class="config-paths">
   <summary>{{ _('Where to put this file') }}</summary>
 

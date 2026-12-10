@@ -232,7 +232,7 @@ TOOLS = [
             {
                 "client": {
                     "type": "string",
-                    "description": "Client format, for example cline (recommended), claude, claude-code, hermes, cursor, vscode, or copilot.",
+                    "description": "Client format, for example cline (recommended), claude, claude-code, hermes, opencode, cursor, vscode, or copilot.",
                 },
                 "mode": {
                     "type": "string",

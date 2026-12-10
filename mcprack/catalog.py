@@ -44,9 +44,11 @@ from .config_formats import (
     cline_model_info,
     hermes_commands,
     hermes_llm_yaml,
+    opencode_llm_config,
     recommended_llm,
     render_claude_code_config,
     render_hermes_config,
+    render_opencode_config,
     render_cline_config,
     render_claude_config,
     render_copilot_config,
@@ -85,6 +87,9 @@ RENDERERS = {
     # Hermes Agent: the `mcp_servers` block of ~/.hermes/config.yaml (JSON is
     # valid YAML). Secret-free: the header uses ${MCPRACK_TOKEN} from ~/.hermes/.env.
     "hermes": (render_hermes_config, "hermes_mcp_servers.json"),
+    # OpenCode (opencode.ai): the `mcp` key of opencode.json. Secret-free: the
+    # header uses {env:MCPRACK_TOKEN}.
+    "opencode": (render_opencode_config, "opencode.json"),
 }
 
 PROXY_TOKEN_SALT = "mcprack-user-proxy"
@@ -1700,7 +1705,7 @@ def _selected_server_connectors(user):
 
 # Clients whose generated file must not contain the per-user path token: they
 # get the secret-free Bearer URL instead.
-BEARER_CLIENTS = frozenset({"claude-code", "hermes"})
+BEARER_CLIENTS = frozenset({"claude-code", "hermes", "opencode"})
 
 
 def _bearer_relay_url(server):
@@ -1834,7 +1839,7 @@ def _build_client_config_json(client, user=None, auth=None, mode="aggregate", pr
                     }
                 )
 
-    if client in ("claude-code", "hermes"):
+    if client in BEARER_CLIENTS:
         payload = render_fn(entries, header=_claude_code_uses_header(auth))
     else:
         payload = render_fn(entries)
@@ -1872,7 +1877,7 @@ def download(client):
 def view(client):
     mode = _config_mode(request.args.get("mode"))
     preset = request.args.get("preset")
-    models_json, groups, llm_yaml, sync_base_url = None, [], None, None
+    models_json, groups, llm_yaml, llm_json, sync_base_url = None, [], None, None, None
     with telemetry.span("catalog.generate_config", {"client_type": client}):
         config_json, filename, error_message = _build_client_config_json(
             client, auth=request.args.get("auth"), mode=mode, preset=preset
@@ -1889,6 +1894,9 @@ def view(client):
             header=any("headers" in entry for entry in servers.values()),
         )
         llm_yaml = hermes_llm_yaml(recommended_llm(current_app.config, user=current_user))
+    elif client == "opencode":
+        llm_config = opencode_llm_config(recommended_llm(current_app.config, user=current_user))
+        llm_json = json.dumps(llm_config, indent=2) if llm_config else None
     elif client == "claude-code":
         servers = json.loads(config_json)["mcpServers"]
         commands = claude_code_commands(
@@ -1914,5 +1922,6 @@ def view(client):
     return render_template(
         "view_config.html", client=client, filename=filename, config_json=config_json, commands=commands, mode=mode,
         models_json=models_json, groups=groups, preset=preset, llm_yaml=llm_yaml,
+        llm_json=llm_json,
         sync_base_url=sync_base_url,
     )

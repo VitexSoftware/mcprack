@@ -243,6 +243,51 @@ def _opencode_models(llm):
     return models
 
 
+# OpenCode (opencode.ai) substitutes `{env:VAR}` anywhere in its config, so -
+# like Claude Code and Hermes - its file carries no credential and `opencode`
+# is a BEARER_CLIENT (see catalog.py).
+OPENCODE_SCHEMA = "https://opencode.ai/config.json"
+OPENCODE_TOKEN_VARIABLE = "MCPRACK_TOKEN"
+
+
+def render_opencode_config(servers, header=True):
+    """An OpenCode `opencode.json`: remote servers under the `mcp` key whose URL
+    carries NO secret. With `header` the credential is `Authorization: Bearer
+    {env:MCPRACK_TOKEN}`. Without it (OAuth) the user runs
+    `opencode mcp auth <name>`."""
+    result = {}
+    for server in servers:
+        entry = {
+            "type": "remote",
+            "url": _normalized_url(server.get("url")),
+            "enabled": not server.get("disabled"),
+        }
+        if header:
+            entry["headers"] = {"Authorization": f"Bearer {{env:{OPENCODE_TOKEN_VARIABLE}}}"}
+        result[server["name"]] = entry
+    return {"$schema": OPENCODE_SCHEMA, "mcp": result}
+
+
+def opencode_llm_config(llm):
+    """The LLM part of opencode.json for the advertised LLM: a `provider.mcprack`
+    entry and the default `model`. The key is only referenced
+    (`{env:MCPRACK_LLM_KEY}`), except a shared "none". None without an LLM."""
+    if not llm or not llm.get("base_url") or not llm.get("model"):
+        return None
+    needs_key = bool(llm.get("gateway")) or llm.get("api_key") not in (None, "", "none")
+    return {
+        "provider": {"mcprack": {
+            "npm": "@ai-sdk/openai-compatible",
+            "name": "mcprack",
+            "options": {"baseURL": llm["base_url"],
+                        "apiKey": f"{{env:{LLM_KEY_VARIABLE}}}" if needs_key else "none",
+                        "headers": {"X-MCPRack-Client": "opencode"}},
+            "models": _opencode_models(llm),
+        }},
+        "model": f"mcprack/{llm['model']}",
+    }
+
+
 def llm_client_setup(client, llm, key=None):
     """What a user of agent `client` has to do to use the advertised gateway
     LLM: a list of steps, each {title, language, content}. The key is only ever
@@ -266,17 +311,7 @@ def llm_client_setup(client, llm, key=None):
             steps.append({"title": "~/.cline/data/settings/models.json", "language": "json",
                           "content": json.dumps(info, indent=2)})
     elif client == "opencode":
-        config = {
-            "$schema": "https://opencode.ai/config.json",
-            "provider": {"mcprack": {
-                "npm": "@ai-sdk/openai-compatible",
-                "name": "mcprack",
-                "options": {"baseURL": base, "apiKey": f"{{env:{LLM_KEY_VARIABLE}}}",
-                            "headers": {"X-MCPRack-Client": "opencode"}},
-                "models": _opencode_models(llm),
-            }},
-            "model": f"mcprack/{model}",
-        }
+        config = {"$schema": OPENCODE_SCHEMA, **opencode_llm_config(llm)}
         steps.append({"title": "~/.config/opencode/opencode.json", "language": "json",
                       "content": json.dumps(config, indent=2)})
     elif client == "hermes":
