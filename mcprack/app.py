@@ -668,3 +668,33 @@ def register_cli(app):
             error_message=f"audit-archive: purged {count} entries older than {cutoff.date()} to {path}",
         )
         click.echo(f"Archived {count} entries to {path} and removed them from the database.")
+
+    @app.cli.command("chat-cleanup")
+    @click.option("--dry-run", is_flag=True, help="Only report what would be removed.")
+    def chat_cleanup(dry_run):
+        """Apply every user's chat retention and remove expired chat files."""
+        from datetime import datetime, timedelta, timezone
+
+        from . import chat, chat_artifacts
+        from .models import ChatHistory, User
+
+        chats = 0
+        freed = 0
+        for user in User.query.order_by(User.id).all():
+            before = chat_artifacts.storage_usage(user.id)
+            if dry_run:
+                days = int(user.chat_history_retention_days or 0)
+                if days > 0:
+                    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+                    chats += ChatHistory.query.filter(
+                        ChatHistory.user_id == user.id,
+                        ChatHistory.updated_at < cutoff,
+                    ).count()
+                continue
+            chats += chat.expire_saved_history(user)
+            freed += max(0, before - chat_artifacts.storage_usage(user.id))
+        if dry_run:
+            click.echo(f"{chats} chat(s) older than their retention would be removed.")
+            return
+        freed += chat_artifacts.cleanup_expired()
+        click.echo(f"Removed {chats} chat(s) and {freed} bytes of chat files.")

@@ -66,6 +66,9 @@ class User(UserMixin, db.Model):
     chat_history_retention_days = db.Column(
         db.Integer, nullable=False, default=90, server_default="90"
     )
+    # The chat the user was last working in: /chat resumes it after a new
+    # sign-in on any browser or device (chat.history_active).
+    chat_active_id = db.Column(db.String(36), nullable=True)
     # Embedded in every MCP proxy path token; changing it revokes them all
     # (accounts.revoke_tokens). New accounts start at a random value (see
     # new_token_version); accounts and tokens from before this column existed
@@ -556,6 +559,10 @@ class ChatHistory(db.Model):
     chat_id = db.Column(db.String(36), nullable=False, unique=True, index=True)
     title = db.Column(db.String(200), nullable=False)
     messages_json = db.Column(db.Text, nullable=False)
+    # The server group the chat ran with: the ChatPreset id (may be gone
+    # later) and a snapshot of the actual server ids (NULL = all selected).
+    preset_id = db.Column(db.Integer, nullable=True)
+    servers_json = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
     updated_at = db.Column(db.DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 

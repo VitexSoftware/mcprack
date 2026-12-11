@@ -92,6 +92,9 @@
           </li>
           {% endfor %}
         </ul>
+        {% if saved_chats_total > saved_chats|length %}
+        <p class="text-muted text-sm">{{ _('Only the %(shown)s most recent chats are listed; Admin → Chat storage purges them all.', shown=saved_chats|length) }}</p>
+        {% endif %}
       </div>
       {% endif %}
 

@@ -944,6 +944,52 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: deleteAdminUserChats
+      tags: [admin-users]
+      summary: Delete a user's saved chats with their files (admin)
+      description: scope=expired applies the user's retention setting; scope=all deletes every saved chat.
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum: [expired, all]
+            default: expired
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: integer
+                  freed_bytes:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/chat-storage:
+    get:
+      operationId: getAdminChatStorage
+      tags: [admin-users]
+      summary: Chat history and file storage per user (admin)
+      responses:
+        "200":
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /admin/users/{userId}/chats/{chatId}:
     delete:

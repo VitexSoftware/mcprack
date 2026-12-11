@@ -136,12 +136,16 @@ much of one text file reaches the prompt and
 `CHAT_ARTIFACT_INLINE_IMAGE_MAX_BYTES` how large an image may be for a vision
 model. Context and quota progress bars share the composer row at equal width.
 
-Chats remain tab-local until the user clicks **Save chat**. Once saved, that
-chat keeps its files, can be reopened later, and autosaves after completed
-turns. Users choose saved-chat retention and can delete chats. Administrators
-can delete a user's saved chat from the user editor or with
-`DELETE /api/v1/admin/users/{id}/chats/{chat_id}`; the history and all files
-are removed together.
+Chats autosave after every completed turn and reopen where the user left
+them after a new sign-in. A chat keeps its files, remembers the server group
+it ran with, and can be reopened later. Users choose chat retention and can
+delete one chat, several or all chats, or only a chat's files. Administrators
+can purge chats from Admin → Chat storage (per user, with the storage each
+one uses), the user editor or with
+`DELETE /api/v1/admin/users/{id}/chats/{chat_id}` /
+`DELETE /api/v1/admin/users/{id}/chats?scope=expired|all`; the history and all
+files are removed together. `mcprack chat-cleanup` applies every user's
+retention and removes expired files from the command line.
 
 ### Which values count as secret
 

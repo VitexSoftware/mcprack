@@ -10,7 +10,7 @@ from flask_babel import refresh
 
 from mcprack import chat, probe
 from mcprack.extensions import db
-from mcprack.models import AuditLogEntry, ChatToolApproval, McpServer, User, UserServerPermission, UserServerSelection
+from mcprack.models import AuditLogEntry, ChatHistory, ChatToolApproval, McpServer, User, UserServerPermission, UserServerSelection
 
 PW = "erin-long-password-1"
 LLM = {"RECOMMENDED_LLM_BASE_URL": "http://llm.test:8080/v1", "RECOMMENDED_LLM_MODEL": "qwen"}
@@ -622,6 +622,148 @@ def test_admin_can_list_and_delete_saved_chat(app, client, erin):
     assert client.delete(
         f"/api/v1/admin/users/{erin['user']}/chats/{chat_id}"
     ).status_code == 204
+
+
+def test_saved_chat_keeps_group_and_resumes_after_sign_in(app, client, erin):
+    _login(client)
+    chat_id = "66666666-6666-4666-8666-666666666666"
+    saved = client.put(
+        f"/chat/api/history/{chat_id}",
+        json={
+            "title": "Grouped",
+            "messages": [{"role": "user", "content": "hello"}],
+            "preset": 7,
+            "servers": [3, 5, 3],
+        },
+    )
+    assert saved.status_code == 200
+    listed = client.get("/chat/api/history").get_json()
+    assert listed["active_chat_id"] == chat_id
+    assert listed["chats"][0]["preset_id"] == 7
+    assert listed["chats"][0]["servers"] == [3, 5]
+    restored = client.get(f"/chat/api/history/{chat_id}").get_json()
+    assert restored["chat"]["preset_id"] == 7
+    assert restored["chat"]["servers"] == [3, 5]
+
+    client.get("/logout")
+    _login(client)
+    assert client.get("/chat/api/history").get_json()["active_chat_id"] == chat_id
+
+
+def test_active_chat_can_be_cleared_and_only_owns_chats(app, client, erin):
+    _login(client)
+    chat_id = "77777777-7777-4777-8777-777777777777"
+    client.put(f"/chat/api/history/{chat_id}", json={
+        "messages": [{"role": "user", "content": "hello"}]})
+    assert client.put("/chat/api/history/active", json={"chat_id": None}).status_code == 200
+    assert client.get("/chat/api/history").get_json()["active_chat_id"] is None
+    assert client.put("/chat/api/history/active", json={"chat_id": chat_id}).status_code == 200
+    assert client.get("/chat/api/history").get_json()["active_chat_id"] == chat_id
+    foreign = "88888888-8888-4888-8888-888888888888"
+    with app.app_context():
+        other = User(username="frank", auth_type="local")
+        other.set_password("frank-long-password-1")
+        db.session.add(other)
+        db.session.flush()
+        db.session.add(ChatHistory(
+            user_id=other.id, chat_id=foreign, title="Not mine",
+            messages_json='[{"role":"user","content":"x"}]'))
+        db.session.commit()
+    assert client.put("/chat/api/history/active", json={"chat_id": foreign}).status_code == 404
+
+
+def test_bulk_delete_removes_only_the_callers_chats(app, client, erin):
+    _login(client)
+    first, second = (
+        "99999999-9999-4999-8999-999999999991",
+        "99999999-9999-4999-8999-999999999992",
+    )
+    for chat_id in (first, second):
+        client.put(f"/chat/api/history/{chat_id}", json={
+            "messages": [{"role": "user", "content": "hello"}]})
+    foreign = "99999999-9999-4999-8999-999999999993"
+    with app.app_context():
+        other = User(username="gina", auth_type="local")
+        other.set_password("gina-long-password-1")
+        db.session.add(other)
+        db.session.flush()
+        db.session.add(ChatHistory(
+            user_id=other.id, chat_id=foreign, title="foreign",
+            messages_json='[{"role":"user","content":"x"}]'))
+        db.session.commit()
+    response = client.delete("/chat/api/history", json={"chat_ids": [first]})
+    assert response.status_code == 200
+    assert response.get_json()["deleted"] == 1
+    remaining = [item["chat_id"] for item in client.get("/chat/api/history").get_json()["chats"]]
+    assert remaining == [second]
+    assert client.delete("/chat/api/history", json={"all": True}).get_json()["deleted"] == 1
+    with app.app_context():
+        assert ChatHistory.query.filter_by(chat_id=foreign).one() is not None
+
+
+def test_saved_chat_files_can_be_deleted_without_losing_the_chat(app, client, erin):
+    _login(client)
+    chat_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    client.put(f"/chat/api/history/{chat_id}", json={
+        "messages": [{"role": "user", "content": "hello"}]})
+    uploaded = client.post(
+        "/chat/api/artifacts/upload",
+        data={"chat_id": chat_id, "file": (BytesIO(b"kept for now"), "notes.txt")},
+        content_type="multipart/form-data",
+    )
+    assert uploaded.status_code == 201
+    response = client.delete(f"/chat/api/artifacts/{chat_id}")
+    assert response.status_code == 200
+    assert response.get_json()["freed_bytes"] > 0
+    assert client.get(f"/chat/api/history/{chat_id}").status_code == 200
+    assert client.get(f"/chat/api/artifacts?chat_id={chat_id}").get_json()["artifacts"] == []
+
+
+def test_chat_cleanup_cli_applies_retention(app, erin):
+    from datetime import datetime, timedelta, timezone
+
+    with app.app_context():
+        user = db.session.get(User, erin["user"])
+        user.chat_history_retention_days = 30
+        db.session.add(ChatHistory(
+            user_id=user.id,
+            chat_id="cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            title="old",
+            messages_json='[{"role":"user","content":"x"}]',
+            updated_at=datetime.now(timezone.utc) - timedelta(days=60),
+        ))
+        db.session.commit()
+    runner = app.test_cli_runner()
+    dry = runner.invoke(args=["chat-cleanup", "--dry-run"])
+    assert dry.exit_code == 0
+    assert "would be removed" in dry.output
+    with app.app_context():
+        assert ChatHistory.query.filter_by(user_id=erin["user"]).count() == 1
+    done = runner.invoke(args=["chat-cleanup"])
+    assert done.exit_code == 0
+    with app.app_context():
+        assert ChatHistory.query.filter_by(user_id=erin["user"]).count() == 0
+
+
+def test_admin_chat_storage_page_and_api(app, client, erin):
+    with app.app_context():
+        db.session.add(ChatHistory(
+            user_id=erin["user"], chat_id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            title="Stored", messages_json='[{"role":"user","content":"hello"}]'))
+        admin = User(username="boss-storage", auth_type="local", is_admin=True)
+        admin.set_password("boss-long-password-2")
+        db.session.add(admin)
+        db.session.commit()
+    client.post("/login", data={"username": "boss-storage", "password": "boss-long-password-2"})
+    assert client.get("/admin/chat-storage").status_code == 200
+    listing = client.get("/api/v1/admin/chat-storage").get_json()["data"]
+    assert any(row["user_id"] == erin["user"] and row["chat_count"] == 1 for row in listing)
+    response = client.post(
+        "/admin/chat-storage/purge", data={"user_id": erin["user"], "scope": "all"}
+    )
+    assert response.status_code == 302
+    with app.app_context():
+        assert ChatHistory.query.filter_by(user_id=erin["user"]).count() == 0
 
 
 def test_a_tool_the_user_does_not_have_is_refused(client, erin):

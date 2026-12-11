@@ -44,6 +44,7 @@ BLOCKED_ENDPOINTS = frozenset(
         "admin.user_new",
         "admin.user_edit",
         "admin.user_delete_chat",
+        "admin.chat_storage_purge",
         "admin.vaultwarden_migrate_to_vaultwarden",
         "admin.vaultwarden_snapshot_to_local",
         "admin.user_revoke_tokens",
@@ -55,6 +56,7 @@ BLOCKED_ENDPOINTS = frozenset(
         "api.admin_user_update",
         "api.admin_user_delete",
         "api.admin_user_chat_delete",
+        "api.admin_user_chats_delete",
         "api.admin_user_revoke_tokens",
         "api.admin_access_request_resolve",
         # chat presets carry names other users see (shared / everyone) and
@@ -74,6 +76,8 @@ BLOCKED_ENDPOINTS = frozenset(
         "account.tokens_create",
         "account.tokens_revoke",
         "chat.history_item",
+        "chat.history_active",
+        "chat.history_bulk_delete",
         "chat.history_settings",
     }
 )

@@ -1506,11 +1506,13 @@ the favicon, the AppStream icon and `social-preview.png`).
   only at the front and rear, so it pulls its back end up into a loop and
   then stretches its front forward. It rests stiffly like a twig and
   celebrates when the response arrives.
-- The conversation lives in the browser tab (sessionStorage) until the user
-  explicitly clicks **Save chat**. Saved chats are private per user, can be
-  reopened and continued later, and autosave after later completed turns. The
-  server separately stores persistent tool approvals and the audit entry (`tool_call`,
-  `chat: <tool>`) for each executed tool, not the conversation. The system
+- The conversation autosaves on the server after every completed turn, so
+  signing in again - in the same browser or on another device - resumes the
+  last chat where it stopped. Every chat is listed in the history panel with
+  its server group; reopening it restores that group (or the exact servers if
+  the group was changed or deleted since). The server separately stores
+  persistent tool approvals and the audit entry (`tool_call`,
+  `chat: <tool>`) for each executed tool. The system
   prompt is set by the server and the LLM key never reaches the browser.
   If a model requests an identical tool call after that call already returned
   in the current turn, mcprack retries the answer once with that tool omitted
@@ -1524,7 +1526,7 @@ the favicon, the AppStream icon and `social-preview.png`).
   100% the chat may trim old turns or tool results; if it still cannot fit
   the request, it fails. The segmented meter is inspired by QVUMeter and
   shows an unknown limit when `RECOMMENDED_LLM_CONTEXT_WINDOW` is not configured.
-- **Chat files and saved chats:** attachments and MCP-generated files are held
+- **Chat files and history:** attachments and MCP-generated files are held
   privately by MCprack, so an intranet-only backend never has to be reachable
   by the browser. A file you attach is sent with that message: text files
   (SVG included) go into the prompt, raster images to a vision model
@@ -1536,9 +1538,10 @@ the favicon, the AppStream icon and `social-preview.png`).
   for network servers; `artifact:<id>` is accepted too), and standard MCP
   `image` outputs are displayed inline. The model can list, read and save chat
   files with the `mcprack_files_*` tools, and pull a server's MCP resources
-  into the chat with `mcprack_resources_*`. Saved chats retain their files;
-  users may delete them, and administrators can do so from the user editor or
-  REST API. The quota meter sits beside the context meter.
+  into the chat with `mcprack_resources_*`. Chats keep their files; users may
+  delete one chat, several or all chats, or just a chat's files to free space.
+  Administrators can purge a user's chats from Admin → Chat storage, the user
+  editor or the REST API. The quota meter sits beside the context meter.
 - **Permission:** Admin → Users → *May use the chat* (API: `chat_allowed` on
   `/api/v1/admin/users/<id>`). Allowed by default, so the chat is ready for
   everybody as soon as a working LLM is configured; untick it to take it away
@@ -1573,6 +1576,11 @@ the favicon, the AppStream icon and `social-preview.png`).
 | `CHAT_ARTIFACT_INLINE_IMAGE_MAX_BYTES` | `8388608` | Largest image sent to a vision model |
 | `CHAT_ARTIFACT_BACKEND_BASE_URL` | `PUBLIC_BASE_URL` | Base URL MCP backends fetch chat files from |
 | `CHAT_ARTIFACT_BACKEND_TOKEN_TTL` | `300` | Lifetime of a signed file URL handed to a backend |
+
+Saved chats and their files can be freed from the command line with
+`mcprack chat-cleanup`: it applies every user's retention setting and then
+removes expired files (`--dry-run` only reports what would go). Admin →
+*Chat storage* does the same per user and shows the storage each account uses.
 
 Long conversations are cut to the LLM's context window per request (the tab
 keeps the whole history) - see *Context budget* under

@@ -1500,15 +1500,65 @@ def admin_user_chats(user_id):
     rows = ChatHistory.query.filter_by(user_id=user_id).order_by(
         ChatHistory.updated_at.desc()
     ).all()
+
+    def _count(row):
+        try:
+            return len(json.loads(row.messages_json))
+        except (TypeError, ValueError):
+            return 0
+
     return api_ok([
         {
             "chat_id": row.chat_id,
             "title": row.title,
+            "message_count": _count(row),
+            "preset_id": row.preset_id,
+            "servers": json.loads(row.servers_json) if row.servers_json else None,
             "created_at": _iso(row.created_at),
             "updated_at": _iso(row.updated_at),
         }
         for row in rows
     ])
+
+
+@bp.route("/admin/users/<int:user_id>/chats", methods=["DELETE"])
+@api_admin_required
+def admin_user_chats_delete(user_id):
+    """Delete a user's saved chats, with their files: scope=expired applies
+    their retention setting, scope=all deletes everything."""
+    user = db.get_or_404(User, user_id)
+    scope = (request.args.get("scope") or "expired").strip()
+    if scope not in ("expired", "all"):
+        return api_error(400, "invalid_request", "scope must be 'expired' or 'all'")
+    before = chat_artifacts.storage_usage(user.id)
+    if scope == "all":
+        rows = ChatHistory.query.filter_by(user_id=user.id).all()
+        for row in rows:
+            chat_artifacts.remove_chat(user.id, row.chat_id)
+            db.session.delete(row)
+        user.chat_active_id = None
+        db.session.commit()
+        count = len(rows)
+    else:
+        from .chat import expire_saved_history
+
+        count = expire_saved_history(user)
+    freed = max(0, before - chat_artifacts.storage_usage(user.id))
+    audit.log_audit_event(
+        "admin_change",
+        "success",
+        user=current_user,
+        error_message=f"chat storage of user {user_id} cleaned via API ({scope}): {count} chats",
+    )
+    return api_ok({"deleted": count, "freed_bytes": freed})
+
+
+@bp.route("/admin/chat-storage", methods=["GET"])
+@api_admin_required
+def admin_chat_storage():
+    rows = chat_artifacts.storage_overview()
+    keys = ("user_id", "username", "chat_count", "usage_bytes", "quota_bytes", "retention_days")
+    return api_ok([{key: row[key] for key in keys} for row in rows])
 
 
 @bp.route("/admin/users/<int:user_id>/chats/<chat_id>", methods=["DELETE"])
@@ -1522,8 +1572,11 @@ def admin_user_chat_delete(user_id, chat_id):
     row = ChatHistory.query.filter_by(user_id=user_id, chat_id=chat_id).one_or_none()
     if row is None:
         return api_error(404, "not_found", "saved chat not found")
+    user = db.session.get(User, user_id)
     chat_artifacts.remove_chat(user_id, chat_id)
     db.session.delete(row)
+    if user is not None and user.chat_active_id == chat_id:
+        user.chat_active_id = None
     db.session.commit()
     audit.log_audit_event(
         "admin_change",

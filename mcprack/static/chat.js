@@ -16,6 +16,18 @@
   var STORE = 'mcprack-chat-v1';
   var CHAT_KEY = STORE + '-chat-id';
   var MAX_ROUNDS = 15;
+  // The tab belongs to one account. After a sign-out in the same tab nothing
+  // of the previous user may be shown - or autosaved under the new account.
+  try {
+    if (window.sessionStorage.getItem(STORE + '-user') !== String(d.userId)) {
+      for (var stale = window.sessionStorage.length - 1; stale >= 0; stale--) {
+        var staleKey = window.sessionStorage.key(stale);
+        if (staleKey && staleKey.indexOf(STORE) === 0) window.sessionStorage.removeItem(staleKey);
+      }
+      try { window.localStorage.removeItem(STORE + '-preset'); } catch (e) { /* private mode */ }
+      window.sessionStorage.setItem(STORE + '-user', String(d.userId));
+    }
+  } catch (e) { /* private mode */ }
   var messages = [];
   var toolMeta = {};
   var contextLabel = document.getElementById('chat-context-label');
@@ -29,12 +41,16 @@
   var usageBytes = 0;
   var quotaBytes = 0;
   var savedChats = {};
+  var resumedOnce = false;
   var USAGE_KEY = STORE + '-usage';
   var toolServers = null;  // servers the model picked for the current turn
   // Servers the user left out of this tab's chat (a click on the strip) to
   // free room in a small context window; kept for the tab, not per chat.
   var EXCLUDED_KEY = STORE + '-excluded';
   var excluded = {};
+  // Servers of a reopened chat whose group was changed or deleted: the
+  // preset id is preferred, this snapshot is the fallback (null = all).
+  var chatServers = null;
   // Named server groups: the chat starts with one of them (or with all the
   // user's servers); the choice is kept for the browser.
   var presets = [];
@@ -66,7 +82,7 @@
   // ids of the active group, or null when all the user's servers are in play
   function scopeIds() {
     var preset = activePreset ? findPreset(activePreset) : null;
-    return preset ? preset.server_ids : null;
+    return preset ? preset.server_ids : chatServers;
   }
   var chatId = load(CHAT_KEY);
   if (!chatId) {
@@ -433,12 +449,29 @@
       return true;
     });
     return post(d.historyUrl + '/' + encodeURIComponent(chatId), {
-      title: title, messages: messages
+      title: title, messages: messages, preset: activePreset || null, servers: scopeIds()
     }).then(function () {
       savedChats[chatId] = true;
       save(CHAT_KEY, chatId);
       return loadHistory();
     });
+  }
+
+  // Every chat autosaves, so signing in again - on any browser or device -
+  // continues the last one (the server keeps the pointer, /api/history/active).
+  function autoSave() {
+    if (!messages.some(function (m) { return m.role !== 'note'; })) return Promise.resolve();
+    return saveHistory().catch(function (err) { bubble('error', err.message); });
+  }
+
+  function setActiveChat(id) {
+    if (!d.historyActiveUrl) return Promise.resolve();
+    return fetch(d.historyActiveUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
+      credentials: 'same-origin',
+      body: JSON.stringify({ chat_id: id })
+    }).catch(function () { /* the next save sets it again */ });
   }
 
   function readableBytes(value) {
@@ -486,6 +519,18 @@
       savedChats[chatId] = true;
       toolServers = null;
       if (usage.chat !== chatId) resetUsage();
+      var chat = data.chat || {};
+      if (chat.preset_id && findPreset(chat.preset_id)) {
+        activePreset = String(chat.preset_id);
+        chatServers = null;
+      } else {
+        activePreset = '';
+        chatServers = Array.isArray(chat.servers) ? chat.servers : null;
+      }
+      try { window.localStorage.setItem(PRESET_KEY, activePreset); } catch (e) { /* private mode */ }
+      if (presetSelect) presetSelect.value = activePreset;
+      excluded = {};
+      save(EXCLUDED_KEY, '[]');
       artifacts = data.artifacts || [];
       var byId = {};
       artifacts.forEach(function (item) { byId[item.id] = item; });
@@ -501,6 +546,7 @@
       persist();
       render();
       renderArtifactList();
+      loadServerData();
       input.focus();
     });
   }
@@ -521,9 +567,18 @@
       (data.chats || []).forEach(function (item) {
         savedChats[item.chat_id] = true;
         var row = el('li', 'chat-history-item');
+        var check = document.createElement('input');
+        check.type = 'checkbox';
+        check.className = 'chat-history-check';
+        check.value = item.chat_id;
+        check.setAttribute('aria-label', item.title);
+        row.appendChild(check);
         row.appendChild(el('strong', null, item.title));
+        var group = findPreset(item.preset_id);
+        var groupLabel = group ? group.name : (item.servers ? item.servers.length + ' servers' : '');
         row.appendChild(el('span', 'text-sm text-muted',
-          new Date(item.updated_at).toLocaleString() + ' · ' + item.message_count));
+          new Date(item.updated_at).toLocaleString() + ' · ' + item.message_count +
+          (groupLabel ? ' · ' + groupLabel : '')));
         var open = el('button', 'btn btn-secondary btn-sm', d.tOpen);
         open.type = 'button';
         open.addEventListener('click', function () {
@@ -536,12 +591,28 @@
             method: 'DELETE',
             headers: { 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
             credentials: 'same-origin'
-          }).then(loadHistory).catch(function (err) { bubble('error', err.message); });
+          }).then(function () {
+            if (item.chat_id === chatId) { savedChats[chatId] = false; resetChat(); }
+            return loadHistory();
+          }).catch(function (err) { bubble('error', err.message); });
         });
         row.appendChild(open);
         row.appendChild(remove);
         list.appendChild(row);
       });
+      // Resume after sign-in: the server knows the chat this user left.
+      if (!resumedOnce) {
+        resumedOnce = true;
+        var active = data.active_chat_id;
+        if (active) {
+          savedChats[active] = true;
+          var empty = !messages.some(function (m) { return m.role !== 'note'; });
+          if (active !== chatId && empty) {
+            return openHistory(active).catch(function (err) { bubble('error', err.message); });
+          }
+          if (active === chatId) save(CHAT_KEY, chatId);
+        }
+      }
     });
   }
 
@@ -887,7 +958,7 @@
       b.remove();
       busy(true);
       turn(round).then(function () {
-        var update = savedChats[chatId] ? saveHistory() : Promise.resolve();
+        var update = autoSave();
         return update.then(function () { busy(false); input.focus(); });
       }).catch(function (err) { bubble('error', err.message); busy(false); input.focus(); });
     });
@@ -928,7 +999,7 @@
       persist();
       render();
       bubble('note', d.tCompacted.replace('{count}', res.compacted));
-      var update = savedChats[chatId] ? saveHistory() : Promise.resolve();
+      var update = autoSave();
       return update.then(function () { return true; });
     }).catch(function (err) {
       if (window.pixelCaterpillar) window.pixelCaterpillar.stop();
@@ -1229,7 +1300,7 @@
     bubble('user', text, userMessage.created_at);
     busy(true);
     turn(0).then(function () {
-      var update = savedChats[chatId] ? saveHistory() : Promise.resolve();
+      var update = autoSave();
       return update.then(function () { busy(false); input.focus(); });
     }).catch(function (err) {
       bubble('error', err.message);
@@ -1241,13 +1312,7 @@
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); form.requestSubmit(); }
   });
   input.addEventListener('input', scheduleContext);
-  function newChat() {
-    var previousChatId = chatId;
-    fetch(d.artifactsUrl + '/' + encodeURIComponent(previousChatId), {
-      method: 'DELETE',
-      headers: { 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
-      credentials: 'same-origin'
-    }).catch(function () { /* saved chats keep their files */ });
+  function resetChat() {
     messages = [];
     artifacts = [];
     pendingArtifacts = [];
@@ -1264,12 +1329,49 @@
     renderArtifactList();
     input.focus();
   }
+  function newChat() {
+    var previousChatId = chatId;
+    if (!savedChats[previousChatId]) {
+      fetch(d.artifactsUrl + '/' + encodeURIComponent(previousChatId), {
+        method: 'DELETE',
+        headers: { 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
+        credentials: 'same-origin'
+      }).catch(function () { /* nothing to remove */ });
+    }
+    setActiveChat(null);
+    resetChat();
+  }
+  function deleteCurrentChat() {
+    if (!savedChats[chatId] && !messages.some(function (m) { return m.role !== 'note'; })) return;
+    if (!window.confirm(d.tDeleteChatConfirm)) return;
+    var request = savedChats[chatId]
+      ? fetch(d.historyUrl + '/' + encodeURIComponent(chatId), {
+        method: 'DELETE',
+        headers: { 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
+        credentials: 'same-origin'
+      })
+      : fetch(d.artifactsUrl + '/' + encodeURIComponent(chatId), {
+        method: 'DELETE',
+        headers: { 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
+        credentials: 'same-origin'
+      });
+    request.then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      savedChats[chatId] = false;
+      setActiveChat(null);
+      resetChat();
+      return loadHistory();
+    }).catch(function (err) { bubble('error', err.message); });
+  }
   document.getElementById('chat-new').addEventListener('click', newChat);
+  var deleteChatButton = document.getElementById('chat-delete');
+  if (deleteChatButton) deleteChatButton.addEventListener('click', deleteCurrentChat);
 
   // Switching the group: the old group's tools are summarized away first
   // (compact), so the new group's tools start in a nearly empty context.
   function applyPreset(value, summarized) {
     activePreset = value;
+    chatServers = null;
     try { window.localStorage.setItem(PRESET_KEY, value); } catch (e) { /* private mode */ }
     excluded = {};
     save(EXCLUDED_KEY, '[]');
@@ -1322,8 +1424,54 @@
       messages: messages
     }, null, 2), 'application/json;charset=utf-8', 'json');
   });
-  document.getElementById('chat-save').addEventListener('click', function () {
-    saveHistory().catch(function (err) { bubble('error', err.message); });
+  function deleteChats(payload) {
+    return fetch(d.historyUrl, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
+      credentials: 'same-origin',
+      body: JSON.stringify(payload)
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+        var gone = payload.all || (payload.chat_ids || []).indexOf(chatId) >= 0;
+        if (gone) { savedChats[chatId] = false; resetChat(); }
+        bubble('note', d.tFreed.replace('{bytes}', readableBytes(data.freed_bytes || 0)));
+        return Promise.all([loadHistory(), loadArtifacts().catch(function () {})]);
+      });
+    }).catch(function (err) { bubble('error', err.message); });
+  }
+  var deleteSelected = document.getElementById('chat-history-delete-selected');
+  if (deleteSelected) deleteSelected.addEventListener('click', function () {
+    var ids = Array.prototype.map.call(
+      document.querySelectorAll('#chat-history-list .chat-history-check:checked'),
+      function (box) { return box.value; }
+    );
+    if (!ids.length) return;
+    if (!window.confirm(d.tDeleteSelectedConfirm.replace('{count}', ids.length))) return;
+    deleteChats({ chat_ids: ids });
+  });
+  var deleteAllChats = document.getElementById('chat-history-delete-all');
+  if (deleteAllChats) deleteAllChats.addEventListener('click', function () {
+    if (!window.confirm(d.tDeleteAllConfirm)) return;
+    deleteChats({ all: true });
+  });
+  var deleteAllFiles = document.getElementById('chat-artifacts-delete-all');
+  if (deleteAllFiles) deleteAllFiles.addEventListener('click', function () {
+    if (!window.confirm(d.tDeleteFilesConfirm)) return;
+    fetch(d.artifactsUrl + '/' + encodeURIComponent(chatId), {
+      method: 'DELETE',
+      headers: { 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
+      credentials: 'same-origin'
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+        artifacts = [];
+        pendingArtifacts = [];
+        renderArtifactList();
+        loadArtifacts().catch(function () {});
+        bubble('note', d.tFreed.replace('{bytes}', readableBytes(data.freed_bytes || 0)));
+      });
+    }).catch(function (err) { bubble('error', err.message); });
   });
   var historyRetention = document.getElementById('chat-history-retention');
   if (historyRetention) {

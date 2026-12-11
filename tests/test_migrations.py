@@ -31,6 +31,9 @@ HARDENING_MIGRATIONS = [
     ("add_llm_gateway", "add_user_server_preferences", "llm_models", "price_output"),
     ("add_llm_reasoning_options", "add_llm_gateway", "llm_models", "reasoning_efforts"),
     ("add_llm_reasoning_options", "add_llm_gateway", "llm_models", "thinking_toggle"),
+    ("add_chat_resume_scope", "add_llm_openrouter", "users", "chat_active_id"),
+    ("add_chat_resume_scope", "add_llm_openrouter", "chat_history", "preset_id"),
+    ("add_chat_resume_scope", "add_llm_openrouter", "chat_history", "servers_json"),
 ]
 
 

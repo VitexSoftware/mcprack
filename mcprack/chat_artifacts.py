@@ -131,6 +131,47 @@ def storage_usage(user_id):
     return sum(path.stat().st_size for path in parent.glob("*/*") if path.is_file() and not path.name.endswith(".json"))
 
 
+def storage_overview():
+    """Per-user chat history and file storage for the administrator page and
+    API. Conversation content is never included - only counts and sizes."""
+    from sqlalchemy import func
+
+    counts = dict(
+        db.session.query(ChatHistory.user_id, func.count(ChatHistory.id))
+        .group_by(ChatHistory.user_id)
+        .all()
+    )
+    last_seen = dict(
+        db.session.query(ChatHistory.user_id, func.max(ChatHistory.updated_at))
+        .group_by(ChatHistory.user_id)
+        .all()
+    )
+    root = root_dir()
+    default_quota = int(current_app.config.get("CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES", 0))
+    rows = []
+    for user in User.query.order_by(User.username).all():
+        has_files = (root / f"u{int(user.id)}").is_dir()
+        if not counts.get(user.id) and not has_files:
+            continue
+        quota = (
+            max(0, int(user.chat_artifact_quota_mb)) * 1024 * 1024
+            if user.chat_artifact_quota_mb is not None
+            else default_quota
+        )
+        rows.append({
+            "user": user,
+            "user_id": user.id,
+            "username": user.username,
+            "chat_count": int(counts.get(user.id, 0)),
+            "usage_bytes": storage_usage(user.id),
+            "quota_bytes": quota,
+            "retention_days": user.chat_history_retention_days,
+            "last_activity": last_seen.get(user.id),
+        })
+    rows.sort(key=lambda row: row["usage_bytes"], reverse=True)
+    return rows
+
+
 def from_upload(user_id, chat_id, uploaded: FileStorage):
     limit = int(current_app.config.get("CHAT_ARTIFACT_MAX_BYTES", 16 * 1024 * 1024))
     data = uploaded.stream.read(limit + 1)
@@ -279,9 +320,12 @@ def remove_chat(user_id, chat_id):
 
 
 def cleanup_expired():
+    """Remove expired artifacts of chats that are not saved. Returns the
+    number of bytes freed."""
     ttl = int(current_app.config.get("CHAT_ARTIFACT_TTL_SECONDS", 24 * 60 * 60))
     cutoff = time.time() - ttl
     root = root_dir()
+    freed = 0
     saved = {
         (row.user_id, row.chat_id)
         for row in ChatHistory.query.with_entities(
@@ -299,14 +343,20 @@ def cleanup_expired():
         except (IndexError, ValueError):
             continue
         if created < cutoff and (user_id, chat_id) not in saved:
+            content = path.with_name(path.name[:-5])
+            try:
+                freed += content.stat().st_size
+            except OSError:
+                pass
+            content.unlink(missing_ok=True)
             path.unlink(missing_ok=True)
-            path.with_name(path.name[:-5]).unlink(missing_ok=True)
     for chat in root.glob("u*/*"):
         if chat.is_dir():
             try:
                 chat.rmdir()
             except OSError:
                 pass
+    return freed
 
 
 def backend_reference(user_id, chat_id, artifact_id, base_url):

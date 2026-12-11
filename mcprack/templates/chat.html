@@ -45,7 +45,7 @@
         <div class="chat-more-menu">
           <label class="text-sm"><input type="checkbox" id="chat-auto-readonly"> {{ _('Auto-approve read-only tools') }}</label>
           <button type="button" id="chat-compact" class="btn btn-secondary" title="{{ _('Replace the conversation with its summary to free the context window (/compact)') }}">{{ _('Compact') }}</button>
-          <button type="button" id="chat-save" class="btn btn-secondary">{{ _('Save chat') }}</button>
+          <button type="button" id="chat-delete" class="btn btn-secondary">{{ _('Delete chat') }}</button>
           <button type="button" id="chat-download-md" class="btn btn-secondary">{{ _('Download Markdown') }}</button>
           <button type="button" id="chat-download-html" class="btn btn-secondary" title="{{ _('One self-contained file: images, styles and an expandable JSON view included; works offline.') }}">{{ _('Download HTML') }}</button>
           <button type="button" id="chat-download-json" class="btn btn-secondary">{{ _('Download JSON') }}</button>
@@ -78,9 +78,9 @@
   </details>
 
   <details id="chat-history" class="chat-history">
-    <summary>{{ _('Saved chats') }}</summary>
+    <summary>{{ _('Chat history') }}</summary>
     <div class="chat-history-settings">
-      <label for="chat-history-retention">{{ _('Keep saved chats for') }}</label>
+      <label for="chat-history-retention">{{ _('Keep chats for') }}</label>
       <select id="chat-history-retention" class="form-control">
         <option value="0">{{ _('Until I delete them') }}</option>
         <option value="30">{{ _('30 days') }}</option>
@@ -89,11 +89,16 @@
         <option value="365">{{ _('1 year') }}</option>
       </select>
     </div>
+    <div class="chat-history-actions">
+      <button type="button" id="chat-history-delete-selected" class="btn btn-secondary btn-sm">{{ _('Delete selected') }}</button>
+      <button type="button" id="chat-history-delete-all" class="btn btn-secondary btn-sm">{{ _('Delete all') }}</button>
+    </div>
     <ul id="chat-history-list" class="chat-history-list"></ul>
   </details>
   </div>
 
   <div id="chat"
+       data-user-id="{{ current_user.id }}"
        data-approvals-url="{{ url_for('chat.approvals') }}"
        data-revoke-url="{{ url_for('chat.revoke_approvals') }}"
        data-t-revoke="{{ _('Revoke') }}"
@@ -106,6 +111,7 @@
        data-artifacts-url="{{ url_for('chat.artifact_list') }}"
        data-artifact-upload-url="{{ url_for('chat.artifact_upload') }}"
        data-history-url="{{ url_for('chat.history_list') }}"
+       data-history-active-url="{{ url_for('chat.history_active') }}"
        data-history-settings-url="{{ url_for('chat.history_settings') }}"
        data-tools-url="{{ url_for('chat.tools') }}"
        data-render-url="{{ url_for('chat.render_markdown') }}"
@@ -121,10 +127,13 @@
        data-t-remove="{{ _('Remove') }}"
        data-t-next-message="{{ _('next message') }}"
        data-t-download="{{ _('Download') }}"
-       data-t-save="{{ _('Save') }}"
-       data-t-saved="{{ _('Saved chat') }}"
        data-t-open="{{ _('Open') }}"
        data-t-delete="{{ _('Delete') }}"
+       data-t-delete-chat-confirm="{{ _('Delete this chat and all of its files?') }}"
+       data-t-delete-selected-confirm="{{ _('Delete {count} selected chat(s) and all of their files?') }}"
+       data-t-delete-all-confirm="{{ _('Delete every saved chat and all of their files?') }}"
+       data-t-delete-files-confirm="{{ _('Delete all files of this chat? The conversation stays, but it can no longer use them.') }}"
+       data-t-freed="{{ _('Freed {bytes}.') }}"
        data-t-thinking="{{ _('Thinking…') }}"
        data-t-readonly="{{ _('read-only') }}"
        data-t-tool="{{ _('Tool call') }}"
@@ -223,6 +232,7 @@
           {{ _('Attach files') }}
           <input type="file" id="chat-artifact-upload" class="hidden" multiple>
         </label>
+        <button type="button" id="chat-artifacts-delete-all" class="btn btn-secondary btn-sm">{{ _('Delete all files') }}</button>
       </div>
       <ul id="chat-artifact-list" class="chat-artifact-list"></ul>
     </div>

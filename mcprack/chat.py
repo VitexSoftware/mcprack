@@ -1237,21 +1237,40 @@ def _builtin_tools():
 
 
 
-def _expire_saved_history():
-    days = int(current_user.chat_history_retention_days or 0)
+def expire_saved_history(user):
+    """Delete one user's chats older than their retention setting, with their
+    files. Clears the resume pointer when it named an expired chat."""
+    days = int(user.chat_history_retention_days or 0)
     if days <= 0:
         return 0
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     expired = ChatHistory.query.filter(
-        ChatHistory.user_id == current_user.id,
+        ChatHistory.user_id == user.id,
         ChatHistory.updated_at < cutoff,
     ).all()
+    expired_ids = {history.chat_id for history in expired}
     for history in expired:
-        chat_artifacts.remove_chat(current_user.id, history.chat_id)
+        chat_artifacts.remove_chat(user.id, history.chat_id)
         db.session.delete(history)
+    if user.chat_active_id in expired_ids:
+        user.chat_active_id = None
     if expired:
         db.session.commit()
     return len(expired)
+
+
+def _expire_saved_history():
+    return expire_saved_history(current_user)
+
+
+def _servers_snapshot(history):
+    if not history.servers_json:
+        return None
+    try:
+        servers = json.loads(history.servers_json)
+    except ValueError:
+        return None
+    return servers if isinstance(servers, list) else None
 
 
 def _history_summary(history):
@@ -1260,6 +1279,8 @@ def _history_summary(history):
         "chat_id": history.chat_id,
         "title": history.title,
         "message_count": len(messages),
+        "preset_id": history.preset_id,
+        "servers": _servers_snapshot(history),
         "created_at": _aware(history.created_at).isoformat(),
         "updated_at": _aware(history.updated_at).isoformat(),
     }
@@ -1275,9 +1296,15 @@ def history_list():
     rows = ChatHistory.query.filter_by(user_id=current_user.id).order_by(
         ChatHistory.updated_at.desc()
     ).all()
+    active = current_user.chat_active_id
+    if active and all(row.chat_id != active for row in rows):
+        current_user.chat_active_id = None
+        db.session.commit()
+        active = None
     return jsonify(
         chats=[_history_summary(row) for row in rows],
         retention_days=int(current_user.chat_history_retention_days or 0),
+        active_chat_id=active,
     )
 
 
@@ -1324,10 +1351,14 @@ def history_item(chat_id):
         if request.method == "DELETE":
             if history is None:
                 return _error("saved chat not found", 404)
+            before = chat_artifacts.storage_usage(current_user.id)
             chat_artifacts.remove_chat(current_user.id, chat_id)
             db.session.delete(history)
+            if current_user.chat_active_id == chat_id:
+                current_user.chat_active_id = None
             db.session.commit()
-            return jsonify(deleted=True)
+            freed = max(0, before - chat_artifacts.storage_usage(current_user.id))
+            return jsonify(deleted=True, freed_bytes=freed)
 
         body = request.get_json(silent=True) or {}
         messages = _clean_messages(body.get("messages"))
@@ -1335,6 +1366,25 @@ def history_item(chat_id):
         if not title:
             first = next((m["content"] for m in messages if m["role"] == "user"), "")
             title = (first or _("Saved chat"))[:80]
+        preset_id = body.get("preset")
+        if preset_id in (None, ""):
+            preset_id = None
+        else:
+            try:
+                preset_id = int(preset_id)
+            except (TypeError, ValueError):
+                return _error("malformed server group")
+            if preset_id < 0:
+                return _error("malformed server group")
+        servers = body.get("servers")
+        if servers is not None:
+            if (
+                not isinstance(servers, list)
+                or len(servers) > MAX_PRESET_SERVERS
+                or not all(isinstance(item, int) and not isinstance(item, bool) for item in servers)
+            ):
+                return _error("malformed server list")
+            servers = list(dict.fromkeys(servers))
         available = {item["id"] for item in chat_artifacts.list_for_chat(current_user.id, chat_id)}
         for raw, clean in zip(body.get("messages") or [], messages):
             raw_artifacts = raw.get("artifacts") if isinstance(raw, dict) else None
@@ -1356,10 +1406,72 @@ def history_item(chat_id):
             history.title = title
             history.messages_json = json.dumps(messages, ensure_ascii=False)
             history.updated_at = datetime.now(timezone.utc)
+        history.preset_id = preset_id
+        history.servers_json = json.dumps(servers) if servers is not None else None
+        current_user.chat_active_id = chat_id
         db.session.commit()
         return jsonify(chat=_history_summary(history))
     except (ChatError, chat_artifacts.ChatArtifactError, ValueError) as exc:
         return _error(str(exc))
+
+
+@bp.route("/api/history/active", methods=["PUT"])
+@login_required
+def history_active():
+    """Set (or, with chat_id null, clear) the chat /chat resumes after sign-in."""
+    denied = _forbidden()
+    if denied:
+        return denied
+    body = request.get_json(silent=True) or {}
+    raw = body.get("chat_id")
+    if raw is None:
+        current_user.chat_active_id = None
+        db.session.commit()
+        return jsonify(active_chat_id=None)
+    try:
+        chat_id = chat_artifacts.validate_chat_id(raw)
+    except chat_artifacts.ChatArtifactError as exc:
+        return _error(str(exc))
+    if ChatHistory.query.filter_by(user_id=current_user.id, chat_id=chat_id).first() is None:
+        return _error("saved chat not found", 404)
+    current_user.chat_active_id = chat_id
+    db.session.commit()
+    return jsonify(active_chat_id=chat_id)
+
+
+@bp.route("/api/history", methods=["DELETE"])
+@login_required
+def history_bulk_delete():
+    """Delete several saved chats at once (`chat_ids`) or all of them (`all`),
+    each with its files. Returns how many chats and bytes went away."""
+    denied = _forbidden()
+    if denied:
+        return denied
+    body = request.get_json(silent=True) or {}
+    if body.get("all"):
+        rows = ChatHistory.query.filter_by(user_id=current_user.id).all()
+    else:
+        raw = body.get("chat_ids")
+        if not isinstance(raw, list) or not raw or len(raw) > 1000:
+            return _error("chat_ids must be a non-empty list")
+        try:
+            wanted = {chat_artifacts.validate_chat_id(item) for item in raw}
+        except chat_artifacts.ChatArtifactError as exc:
+            return _error(str(exc))
+        rows = ChatHistory.query.filter(
+            ChatHistory.user_id == current_user.id,
+            ChatHistory.chat_id.in_(wanted),
+        ).all()
+    before = chat_artifacts.storage_usage(current_user.id)
+    deleted = [row.chat_id for row in rows]
+    for row in rows:
+        chat_artifacts.remove_chat(current_user.id, row.chat_id)
+        db.session.delete(row)
+    if current_user.chat_active_id in deleted:
+        current_user.chat_active_id = None
+    db.session.commit()
+    freed = max(0, before - chat_artifacts.storage_usage(current_user.id))
+    return jsonify(deleted=len(deleted), freed_bytes=freed)
 
 
 @bp.route("/api/artifacts", methods=["GET"])
@@ -1427,8 +1539,10 @@ def artifact_delete(chat_id, artifact_id):
     if denied:
         return denied
     try:
+        before = chat_artifacts.storage_usage(current_user.id)
         chat_artifacts.remove(current_user.id, chat_id, artifact_id)
-        return jsonify(deleted=True)
+        freed = max(0, before - chat_artifacts.storage_usage(current_user.id))
+        return jsonify(deleted=True, freed_bytes=freed)
     except chat_artifacts.ChatArtifactError as exc:
         return _error(str(exc), 404)
 
@@ -1441,12 +1555,12 @@ def artifact_delete_chat(chat_id):
         return denied
     try:
         chat_id = chat_artifacts.validate_chat_id(chat_id)
-        if ChatHistory.query.filter_by(
-            user_id=current_user.id, chat_id=chat_id
-        ).first() is not None:
-            return _error("saved chat files cannot be deleted; delete the saved chat first")
+        before = chat_artifacts.storage_usage(current_user.id)
+        # Files may be dropped while the conversation stays saved; its
+        # messages then reference artifacts that are no longer available.
         chat_artifacts.remove_chat(current_user.id, chat_id)
-        return jsonify(deleted=True)
+        freed = max(0, before - chat_artifacts.storage_usage(current_user.id))
+        return jsonify(deleted=True, freed_bytes=freed)
     except chat_artifacts.ChatArtifactError as exc:
         return _error(str(exc))
 

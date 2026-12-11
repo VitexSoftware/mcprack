@@ -3145,6 +3145,7 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 }
 
 .chat-history-settings,
+.chat-history-actions,
 .chat-history-item {
   display: flex;
   flex-wrap: wrap;

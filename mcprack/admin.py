@@ -1799,9 +1799,13 @@ def user_edit(user_id):
         row.server_id for row in UserServerOverride.query.filter_by(user_id=user.id).all()
     }
     templates = ConfigTemplate.query.order_by(ConfigTemplate.name).all()
-    saved_chats = ChatHistory.query.filter_by(user_id=user.id).order_by(
-        ChatHistory.updated_at.desc()
-    ).all()
+    saved_chats_total = ChatHistory.query.filter_by(user_id=user.id).count()
+    saved_chats = (
+        ChatHistory.query.filter_by(user_id=user.id)
+        .order_by(ChatHistory.updated_at.desc())
+        .limit(20)
+        .all()
+    )
 
     return render_template(
         "admin/user_form.html",
@@ -1813,6 +1817,7 @@ def user_edit(user_id):
         templates=templates,
         clients=list(catalog.RENDERERS.keys()),
         saved_chats=saved_chats,
+        saved_chats_total=saved_chats_total,
     )
 
 
@@ -1829,6 +1834,8 @@ def user_delete_chat(user_id, chat_id):
         return jsonify(error={"code": "not_found", "message": "saved chat not found"}), 404
     chat_artifacts.remove_chat(user.id, chat_id)
     db.session.delete(history)
+    if user.chat_active_id == chat_id:
+        user.chat_active_id = None
     db.session.commit()
     audit.log_audit_event(
         "admin_change",
@@ -1837,6 +1844,52 @@ def user_delete_chat(user_id, chat_id):
         error_message=f"saved chat '{chat_id}' of user '{user.username}' deleted",
     )
     return jsonify(deleted=True)
+
+
+@bp.route("/chat-storage")
+@admin_required
+def chat_storage():
+    """Per-user chat history and file storage, so an administrator can see
+    and free what the chat keeps."""
+    rows = chat_artifacts.storage_overview()
+    return render_template(
+        "admin/chat_storage.html",
+        rows=rows,
+        total_bytes=sum(row["usage_bytes"] for row in rows),
+        total_chats=sum(row["chat_count"] for row in rows),
+    )
+
+
+@bp.route("/chat-storage/purge", methods=["POST"])
+@admin_required
+def chat_storage_purge():
+    user = db.get_or_404(User, request.form.get("user_id", type=int))
+    scope = request.form.get("scope", "expired")
+    if scope not in ("expired", "all"):
+        flash("Unknown cleanup scope.", "error")
+        return redirect(url_for("admin.chat_storage"))
+    before = chat_artifacts.storage_usage(user.id)
+    if scope == "all":
+        rows = ChatHistory.query.filter_by(user_id=user.id).all()
+        for row in rows:
+            chat_artifacts.remove_chat(user.id, row.chat_id)
+            db.session.delete(row)
+        user.chat_active_id = None
+        db.session.commit()
+        count = len(rows)
+    else:
+        from .chat import expire_saved_history
+
+        count = expire_saved_history(user)
+    freed = max(0, before - chat_artifacts.storage_usage(user.id))
+    audit.log_audit_event(
+        "admin_change",
+        "success",
+        user=current_user,
+        error_message=f"chat storage of '{user.username}' cleaned ({scope}): {count} chats",
+    )
+    flash(f"Removed {count} chat(s) of '{user.username}', {freed} bytes freed.", "success")
+    return redirect(url_for("admin.chat_storage"))
 
 
 @bp.route("/users/<int:user_id>/revoke-tokens", methods=["POST"])
