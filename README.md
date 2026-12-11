@@ -1533,11 +1533,17 @@ the favicon, the AppStream icon and `social-preview.png`).
   Signing in again - in the same browser or on another device - resumes the
   last chat where it stopped. A tab that was left behind cannot overwrite a
   newer version of the same chat: its save is refused and it reloads the
-  server's version. Every chat is listed in the history panel with
-  its server group; reopening it restores that group (or the exact servers if
-  the group was changed or deleted since) and the servers that were left out
-  of it. **Keep** asks for a name and lists the chat under **Chat** in the
-  Workspace menu; clicking that name reopens the same session. The server separately stores
+  server's version. Saved chats sit in a sidebar next to the conversation
+  (a drawer on narrow screens), the way ChatGPT and Claude Desktop list them:
+  searchable, grouped by date (Today, Yesterday, Previous 7 days, Previous 30
+  days, Older), with pinned chats on top. Each entry has its own menu to
+  rename it, pin or unpin it, export it as Markdown or JSON, or delete it; a
+  Select mode ticks several chats for bulk deletion, and the retention
+  setting applies to all of them. Opening a chat restores its server group
+  (or the exact servers if the group was changed or deleted since) and the
+  servers that were left out of it. **Keep** (the floppy-disk button) asks
+  for a name and lists the chat under **Chat** in the Workspace menu;
+  clicking that name reopens the same session. The server separately stores
   persistent tool approvals and the audit entry (`tool_call`,
   `chat: <tool>`) for each executed tool. The system
   prompt is set by the server and the LLM key never reaches the browser.

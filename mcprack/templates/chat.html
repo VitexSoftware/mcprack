@@ -39,7 +39,15 @@
         <select id="chat-effort" class="form-control chat-model-select"
                 title="{{ _('How much the model thinks. Less is faster and cheaper.') }}"></select>
       </div>
-      <button type="button" id="chat-keep" class="btn btn-secondary" title="{{ _('Name this chat and keep it in the workspace menu') }}">{{ _('Keep') }}</button>
+      <button type="button" id="chat-keep" class="btn btn-secondary" title="{{ _('Name this chat and keep it in the workspace menu') }}">
+        <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 3h11l3 3v15H5zM8 3v6h7V3M8 13h8v8H8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        {{ _('Keep') }}
+      </button>
+      <button type="button" id="chat-sessions-toggle" class="btn btn-secondary chat-sessions-toggle"
+              aria-controls="chat-sessions" aria-expanded="false" title="{{ _('Saved chats') }}">
+        <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 9h8M8 12h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        {{ _('Chats') }}
+      </button>
       <button type="button" id="chat-new" class="btn btn-primary chat-new" title="{{ _('Start a new chat (/clear)') }}">{{ _('New chat') }}</button>
       <details class="chat-more">
         <summary class="btn btn-secondary">{{ _('More') }}</summary>
@@ -70,17 +78,26 @@
   <p class="text-sm text-muted chat-empty-hint">{{ _('You have no MCP servers selected, so the assistant has no tools.') }} <a href="{{ url_for('catalog.servers') }}">{{ _('Browse MCP servers') }}</a></p>
   {% endif %}
 
-  <div class="chat-extras">
-  <details id="chat-approvals" class="chat-approvals">
-    <summary>{{ _('Always-run tools') }}</summary>
-    <p class="text-sm text-muted">{{ _('These tools run without asking. An approval lapses when the tool or its server changes, when you lose access to the server, or after %(days)s days.', days=config.get('CHAT_TOOL_APPROVAL_DAYS', 90)) if config.get('CHAT_TOOL_APPROVAL_DAYS', 90) else _('These tools run without asking. An approval lapses when the tool or its server changes, or when you lose access to the server.') }}</p>
-    <ul id="chat-approvals-list" class="chat-approvals-list"></ul>
-    <button type="button" id="chat-approvals-revoke-all" class="btn btn-secondary" hidden>{{ _('Revoke all') }}</button>
-  </details>
-
-  <details id="chat-history" class="chat-history">
-    <summary>{{ _('Chat history') }}</summary>
-    <div class="chat-history-settings">
+  <div class="chat-workspace">
+  <aside id="chat-sessions" class="chat-sessions" aria-label="{{ _('Saved chats') }}">
+    <div class="chat-sessions-head">
+      <strong>{{ _('Chats') }}</strong>
+      <button type="button" id="chat-sessions-new" class="btn btn-primary btn-sm">{{ _('New chat') }}</button>
+      <button type="button" id="chat-sessions-close" class="chat-sessions-close" aria-label="{{ _('Close') }}">×</button>
+    </div>
+    <input type="search" id="chat-sessions-search" class="form-control chat-sessions-search"
+           placeholder="{{ _('Search chats') }}" aria-label="{{ _('Search chats') }}" autocomplete="off">
+    <div class="chat-sessions-toolbar">
+      <button type="button" id="chat-sessions-manage" class="btn btn-secondary btn-sm"
+              aria-pressed="false">{{ _('Select') }}</button>
+      <button type="button" id="chat-history-delete-selected" class="btn btn-secondary btn-sm" hidden>{{ _('Delete selected') }}</button>
+      <button type="button" id="chat-history-delete-all" class="btn btn-secondary btn-sm">{{ _('Delete all') }}</button>
+    </div>
+    <div class="chat-sessions-scroll">
+      <ul id="chat-history-list" class="chat-history-list"></ul>
+      <p id="chat-history-empty" class="chat-sessions-empty" hidden>{{ _('No saved chats yet.') }}</p>
+    </div>
+    <div class="chat-sessions-settings">
       <label for="chat-history-retention">{{ _('Keep chats for') }}</label>
       <select id="chat-history-retention" class="form-control">
         <option value="0">{{ _('Until I delete them') }}</option>
@@ -90,11 +107,16 @@
         <option value="365">{{ _('1 year') }}</option>
       </select>
     </div>
-    <div class="chat-history-actions">
-      <button type="button" id="chat-history-delete-selected" class="btn btn-secondary btn-sm">{{ _('Delete selected') }}</button>
-      <button type="button" id="chat-history-delete-all" class="btn btn-secondary btn-sm">{{ _('Delete all') }}</button>
-    </div>
-    <ul id="chat-history-list" class="chat-history-list"></ul>
+  </aside>
+  <button type="button" id="chat-sessions-scrim" class="chat-sessions-scrim" aria-label="{{ _('Close') }}" tabindex="-1"></button>
+
+  <div class="chat-main">
+  <div class="chat-extras">
+  <details id="chat-approvals" class="chat-approvals">
+    <summary>{{ _('Always-run tools') }}</summary>
+    <p class="text-sm text-muted">{{ _('These tools run without asking. An approval lapses when the tool or its server changes, when you lose access to the server, or after %(days)s days.', days=config.get('CHAT_TOOL_APPROVAL_DAYS', 90)) if config.get('CHAT_TOOL_APPROVAL_DAYS', 90) else _('These tools run without asking. An approval lapses when the tool or its server changes, or when you lose access to the server.') }}</p>
+    <ul id="chat-approvals-list" class="chat-approvals-list"></ul>
+    <button type="button" id="chat-approvals-revoke-all" class="btn btn-secondary" hidden>{{ _('Revoke all') }}</button>
   </details>
   </div>
 
@@ -115,6 +137,24 @@
        data-initial-chat="{{ initial_chat }}"
        data-t-kept="{{ _('Chat “{name}” is now in the workspace menu.') }}"
        data-t-keep-empty="{{ _('Send a message first - there is nothing to keep yet.') }}"
+       data-t-today="{{ _('Today') }}"
+       data-t-yesterday="{{ _('Yesterday') }}"
+       data-t-previous-seven="{{ _('Previous 7 days') }}"
+       data-t-previous-thirty="{{ _('Previous 30 days') }}"
+       data-t-older="{{ _('Older') }}"
+       data-t-pinned="{{ _('Pinned') }}"
+       data-t-pinned-title="{{ _('Pinned chat') }}"
+       data-t-no-chats="{{ _('No saved chats yet.') }}"
+       data-t-no-matches="{{ _('No chats match your search.') }}"
+       data-t-rename="{{ _('Rename') }}"
+       data-t-pin="{{ _('Pin') }}"
+       data-t-unpin="{{ _('Unpin') }}"
+       data-t-export-md="{{ _('Export Markdown') }}"
+       data-t-export-json="{{ _('Export JSON') }}"
+       data-t-chat-actions="{{ _('Chat actions') }}"
+       data-t-select="{{ _('Select') }}"
+       data-t-done="{{ _('Done') }}"
+       data-t-select-chat="{{ _('Select chat') }}"
        data-history-url="{{ url_for('chat.history_list') }}"
        data-history-active-url="{{ url_for('chat.history_active') }}"
        data-history-settings-url="{{ url_for('chat.history_settings') }}"
@@ -277,6 +317,8 @@
         </div>
       </div>
     </div>
+  </div>
+  </div>
   </div>
   {% endif %}
 </section>

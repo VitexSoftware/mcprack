@@ -78,6 +78,7 @@ BLOCKED_ENDPOINTS = frozenset(
         "chat.history_item",
         "chat.history_active",
         "chat.history_keep",
+        "chat.history_pin",
         "chat.history_bulk_delete",
         "chat.history_settings",
     }

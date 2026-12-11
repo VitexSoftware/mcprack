@@ -41,6 +41,12 @@
   var usageBytes = 0;
   var quotaBytes = 0;
   var savedChats = {};
+  // The chat session sidebar: the last /api/history payload, the search
+  // filter and whether selection (bulk delete) mode is on.
+  var historyItems = [];
+  var historyActiveId = null;
+  var historyManaging = false;
+  var historySearch = '';
   var resumedOnce = false;
   // The conversation lives on the server. chatRevision is the version this
   // tab last saw; a save with an older one is refused (chat.history_item).
@@ -282,6 +288,16 @@
     scroll();
   }
   function busy(on) { send.disabled = on; input.disabled = on; }
+
+  // The chat session sidebar is a column on wide screens and a drawer on
+  // narrow ones (CSS decides; this only toggles the class).
+  var chatPage = document.querySelector('.chat-page');
+  var sessionsToggle = document.getElementById('chat-sessions-toggle');
+  function setSessionsOpen(open) {
+    if (!chatPage) return;
+    chatPage.classList.toggle('chat-sessions-open', open);
+    if (sessionsToggle) sessionsToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
 
   function post(url, body, method) {
     return fetch(url, {
@@ -630,6 +646,9 @@
       hydrating = true;
       chatId = chatIdToOpen;
       savedChats[chatId] = true;
+      historyActiveId = chatId;
+      markActiveHistory();
+      setSessionsOpen(false);
       // The pointer follows the chat the user is looking at, so a later
       // sign-in (another tab or device) resumes this one.
       setActiveChat(chatId);
@@ -693,6 +712,199 @@
     });
   }
 
+  // --- chat session sidebar ---------------------------------------------------------
+  function sessionLabel(item) {
+    return item.name || item.title || 'Chat';
+  }
+  function sessionTime(value) {
+    var date = timestamp(value);
+    if (!date) return '';
+    return date.toDateString() === new Date().toDateString()
+      ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : date.toLocaleDateString();
+  }
+  function sessionDay(value) {
+    var date = timestamp(value);
+    if (!date) return null;
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  }
+  function sessionGroup(item) {
+    var day = sessionDay(item.updated_at);
+    if (day === null) return d.tOlder;
+    var days = Math.round((sessionDay(new Date().toISOString()) - day) / 86400000);
+    if (days <= 0) return d.tToday;
+    if (days === 1) return d.tYesterday;
+    if (days <= 7) return d.tPreviousSeven;
+    if (days <= 30) return d.tPreviousThirty;
+    return d.tOlder;
+  }
+  function historyRow(item) {
+    var row = el('li', 'chat-session-item');
+    row.dataset.chatId = item.chat_id;
+    if (item.chat_id === (historyActiveId || chatId)) row.classList.add('is-active');
+    if (item.pinned) row.classList.add('is-pinned');
+    var check = document.createElement('input');
+    check.type = 'checkbox';
+    check.className = 'chat-history-check';
+    check.value = item.chat_id;
+    check.setAttribute('aria-label', d.tSelectChat + ': ' + sessionLabel(item));
+    row.appendChild(check);
+    var open = el('button', 'chat-session-open');
+    open.type = 'button';
+    open.title = sessionLabel(item);
+    open.appendChild(el('span', 'chat-session-title', sessionLabel(item)));
+    var group = findPreset(item.preset_id);
+    var groupLabel = group ? group.name : (item.servers ? item.servers.length + ' servers' : '');
+    var meta = [sessionTime(item.updated_at), String(item.message_count || 0)];
+    if (groupLabel) meta.push(groupLabel);
+    open.appendChild(el('span', 'chat-session-meta', meta.join(' · ')));
+    open.addEventListener('click', function () {
+      openHistory(item.chat_id).catch(function (err) { bubble('error', err.message); });
+    });
+    row.appendChild(open);
+    if (item.pinned) {
+      var pin = el('span', 'chat-session-pin', '★');
+      pin.title = d.tPinnedTitle;
+      pin.setAttribute('aria-label', d.tPinnedTitle);
+      row.appendChild(pin);
+    }
+    row.appendChild(historyMenu(item, row));
+    return row;
+  }
+  function historyMenu(item, row) {
+    var menu = el('details', 'chat-session-menu');
+    var summary = el('summary', 'chat-session-menu-toggle', '⋯');
+    summary.setAttribute('aria-label', d.tChatActions);
+    summary.title = d.tChatActions;
+    menu.appendChild(summary);
+    var list = el('div', 'chat-session-menu-list');
+    function action(label, handler, danger) {
+      var button = el('button', 'chat-session-menu-item' + (danger ? ' is-danger' : ''), label);
+      button.type = 'button';
+      button.addEventListener('click', function () { menu.open = false; handler(); });
+      list.appendChild(button);
+    }
+    action(d.tRename, function () { startRename(row, item); });
+    action(item.pinned ? d.tUnpin : d.tPin, function () { togglePin(item); });
+    action(d.tExportMd, function () { exportHistoryItem(item, 'md'); });
+    action(d.tExportJson, function () { exportHistoryItem(item, 'json'); });
+    action(d.tDelete, function () { deleteHistoryItem(item); }, true);
+    menu.appendChild(list);
+    return menu;
+  }
+  function startRename(row, item) {
+    var title = row.querySelector('.chat-session-title');
+    if (!title) return;
+    var renameInput = document.createElement('input');
+    renameInput.className = 'form-control chat-session-rename';
+    renameInput.maxLength = 100;
+    renameInput.value = item.name || item.title || '';
+    title.replaceWith(renameInput);
+    renameInput.focus();
+    renameInput.select();
+    var finished = false;
+    function finish(keep) {
+      if (finished) return;
+      finished = true;
+      var name = renameInput.value.trim();
+      if (!keep || !name || name === (item.name || '')) { renderHistory(); return; }
+      post(d.historyUrl + '/' + encodeURIComponent(item.chat_id) + '/keep', { name: name }, 'PUT')
+        .then(function (data) {
+          if (data.chat) item.name = data.chat.name;
+          addKeptToNav(item.chat_id, name);
+          return loadHistory();
+        })
+        .catch(function (err) { bubble('error', err.message); renderHistory(); });
+    }
+    renameInput.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+      else if (ev.key === 'Escape') { finish(false); }
+    });
+    renameInput.addEventListener('blur', function () { finish(true); });
+  }
+  function togglePin(item) {
+    return post(d.historyUrl + '/' + encodeURIComponent(item.chat_id) + '/pin',
+      { pinned: !item.pinned }, 'PUT')
+      .then(function (data) {
+        item.pinned = !!(data.chat && data.chat.pinned);
+        return loadHistory();
+      })
+      .catch(function (err) { bubble('error', err.message); });
+  }
+  function deleteHistoryItem(item) {
+    if (item.chat_id === chatId) { deleteCurrentChat(); return; }
+    if (!window.confirm(d.tDeleteChatConfirm)) return;
+    fetch(d.historyUrl + '/' + encodeURIComponent(item.chat_id), {
+      method: 'DELETE',
+      headers: { 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
+      credentials: 'same-origin'
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      savedChats[item.chat_id] = false;
+      return loadHistory();
+    }).catch(function (err) { bubble('error', err.message); });
+  }
+  function exportHistoryItem(item, kind) {
+    fetch(d.historyUrl + '/' + encodeURIComponent(item.chat_id), {
+      headers: { 'Accept': 'application/json' }, credentials: 'same-origin'
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (data) {
+      var heading = sessionLabel(item);
+      if (kind === 'json') {
+        download(JSON.stringify({
+          format: 'mcprack-chat', version: 1, exported_at: new Date().toISOString(),
+          title: heading, chat_id: item.chat_id, messages: data.messages || []
+        }, null, 2), 'application/json;charset=utf-8', 'json', heading);
+      } else {
+        download(markdownFromMessages(data.messages || [], heading),
+          'text/markdown;charset=utf-8', 'md', heading);
+      }
+    }).catch(function (err) { bubble('error', err.message); });
+  }
+  function markActiveHistory() {
+    Array.prototype.forEach.call(
+      document.querySelectorAll('#chat-history-list .chat-session-item'),
+      function (row) {
+        row.classList.toggle('is-active', row.dataset.chatId === historyActiveId);
+      }
+    );
+  }
+  function renderHistory() {
+    var list = document.getElementById('chat-history-list');
+    if (!list) return;
+    var empty = document.getElementById('chat-history-empty');
+    var query = historySearch.trim().toLocaleLowerCase();
+    var items = historyItems.filter(function (item) {
+      if (!query) return true;
+      return sessionLabel(item).toLocaleLowerCase().indexOf(query) >= 0;
+    });
+    list.textContent = '';
+    if (empty) {
+      empty.hidden = items.length > 0;
+      empty.textContent = historyItems.length ? d.tNoMatches : d.tNoChats;
+    }
+    var groups = [];
+    var pinned = items.filter(function (item) { return item.pinned; });
+    if (pinned.length) groups.push([d.tPinned, pinned]);
+    var buckets = {};
+    var order = [];
+    items.forEach(function (item) {
+      if (item.pinned) return;
+      var label = sessionGroup(item);
+      if (!buckets[label]) { buckets[label] = []; order.push(label); }
+      buckets[label].push(item);
+    });
+    order.forEach(function (label) { groups.push([label, buckets[label]]); });
+    groups.forEach(function (group) {
+      var head = el('li', 'chat-session-group', group[0]);
+      head.setAttribute('role', 'presentation');
+      list.appendChild(head);
+      group[1].forEach(function (item) { list.appendChild(historyRow(item)); });
+    });
+  }
+
   function loadHistory() {
     if (!d.historyUrl) return Promise.resolve();
     return fetch(d.historyUrl, {
@@ -703,47 +915,11 @@
     }).then(function (data) {
       var retention = document.getElementById('chat-history-retention');
       if (retention) retention.value = String(data.retention_days);
-      var list = document.getElementById('chat-history-list');
-      if (!list) return;
-      list.textContent = '';
-      (data.chats || []).forEach(function (item) {
-        savedChats[item.chat_id] = true;
-        var row = el('li', 'chat-history-item');
-        var check = document.createElement('input');
-        check.type = 'checkbox';
-        check.className = 'chat-history-check';
-        check.value = item.chat_id;
-        check.setAttribute('aria-label', item.title);
-        row.appendChild(check);
-        row.appendChild(el('strong', null, item.title));
-        var group = findPreset(item.preset_id);
-        var groupLabel = group ? group.name : (item.servers ? item.servers.length + ' servers' : '');
-        row.appendChild(el('span', 'text-sm text-muted',
-          new Date(item.updated_at).toLocaleString() + ' · ' + item.message_count +
-          (groupLabel ? ' · ' + groupLabel : '')));
-        var open = el('button', 'btn btn-secondary btn-sm', d.tOpen);
-        open.type = 'button';
-        open.addEventListener('click', function () {
-          openHistory(item.chat_id).catch(function (err) { bubble('error', err.message); });
-        });
-        var remove = el('button', 'btn btn-secondary btn-sm', d.tDelete);
-        remove.type = 'button';
-        remove.addEventListener('click', function () {
-          if (item.chat_id === chatId) { deleteCurrentChat(); return; }
-          fetch(d.historyUrl + '/' + encodeURIComponent(item.chat_id), {
-            method: 'DELETE',
-            headers: { 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
-            credentials: 'same-origin'
-          }).then(function (r) {
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            savedChats[item.chat_id] = false;
-            return loadHistory();
-          }).catch(function (err) { bubble('error', err.message); });
-        });
-        row.appendChild(open);
-        row.appendChild(remove);
-        list.appendChild(row);
-      });
+      historyItems = data.chats || [];
+      historyItems.forEach(function (item) { savedChats[item.chat_id] = true; });
+      historyActiveId = data.active_chat_id || null;
+      if (savedChats[chatId]) historyActiveId = chatId;
+      renderHistory();
       // Resume: the server knows the chat this user left, in any tab or device.
       // (The tab no longer restores a conversation from sessionStorage.)
       if (!resumedOnce) {
@@ -1306,23 +1482,26 @@
       });
   }
 
-  function download(content, mime, extension) {
+  function download(content, mime, extension, base) {
     var url = URL.createObjectURL(new Blob([content], { type: mime }));
     var anchor = document.createElement('a');
+    var slug = String(base || 'mcprack-chat').toLowerCase()
+      .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
     anchor.href = url;
-    anchor.download = 'mcprack-chat-' + new Date().toISOString().slice(0, 10) + '.' + extension;
+    anchor.download = (slug || 'mcprack-chat') + '-' + new Date().toISOString().slice(0, 10) + '.' + extension;
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
     URL.revokeObjectURL(url);
   }
-  function markdownExport() {
-    var lines = ['# ' + d.tExportTitle, ''];
-    messages.forEach(function (message) {
+  function markdownFromMessages(list, heading) {
+    var lines = ['# ' + (heading || d.tExportTitle), ''];
+    list.forEach(function (message) {
       var date = timestamp(message.created_at);
-      var heading = message.role === 'user' ? 'User' : (message.role === 'tool' ? 'Tool result' : 'Assistant');
-      if (date) heading += ' - ' + date.toLocaleString();
-      lines.push('## ' + heading, '', message.content || '');
+      var role = message.role === 'user' ? 'User' : (message.role === 'tool' ? 'Tool result' : 'Assistant');
+      if (date) role += ' - ' + date.toLocaleString();
+      lines.push('## ' + role, '', message.content || '');
       (message.tool_calls || []).forEach(function (call) {
         var meta = toolMeta[call.function.name] || {};
         lines.push('', '### Tool call: ' + (meta.title || call.function.name), '', '```json',
@@ -1331,6 +1510,9 @@
       lines.push('');
     });
     return lines.join('\n');
+  }
+  function markdownExport() {
+    return markdownFromMessages(messages, d.tExportTitle);
   }
 
   // --- self-contained HTML export -------------------------------------------------------
@@ -1476,6 +1658,8 @@
     artifacts = [];
     pendingArtifacts = [];
     chatId = newChatId();
+    historyActiveId = null;
+    markActiveHistory();
     chatRevision = 0;
     pendingConflict = false;
     conflictRetries = 0;
@@ -1543,16 +1727,16 @@
   var keepDialog = document.getElementById('chat-keep-dialog');
   var keepForm = document.getElementById('chat-keep-form');
   var keepName = document.getElementById('chat-keep-name');
-  function addKeptToNav(name) {
+  function addKeptToNav(targetId, name) {
     var list = document.getElementById('chat-kept-list');
     if (!list) return;
     Array.prototype.forEach.call(list.querySelectorAll('li[data-chat-id]'), function (row) {
-      if (row.dataset.chatId === chatId) row.remove();  // keeping again renames
+      if (row.dataset.chatId === targetId) row.remove();  // keeping again renames
     });
     var row = el('li');
-    row.dataset.chatId = chatId;
+    row.dataset.chatId = targetId;
     var link = el('a', 'nav-subitem', name);
-    link.href = d.chatUrl + '?chat=' + encodeURIComponent(chatId);
+    link.href = d.chatUrl + '?chat=' + encodeURIComponent(targetId);
     row.appendChild(link);
     list.appendChild(row);
   }
@@ -1584,7 +1768,7 @@
       }).then(function (data) {
         if (!data) return;
         chatRevision = (data.chat && data.chat.revision) || chatRevision;
-        addKeptToNav(name);
+        addKeptToNav(chatId, name);
         closeKeepDialog();
         bubble('note', d.tKept.replace('{name}', name));
         loadHistory().catch(function () { /* the panel is optional */ });
@@ -1673,6 +1857,48 @@
       });
     }).catch(function (err) { bubble('error', err.message); });
   }
+  var sessionsManage = document.getElementById('chat-sessions-manage');
+  function setManaging(on) {
+    historyManaging = on;
+    var sidebar = document.getElementById('chat-sessions');
+    if (sidebar) sidebar.classList.toggle('is-managing', on);
+    if (sessionsManage) {
+      sessionsManage.textContent = on ? d.tDone : d.tSelect;
+      sessionsManage.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    var selectedButton = document.getElementById('chat-history-delete-selected');
+    if (selectedButton) selectedButton.hidden = !on;
+    if (!on) {
+      Array.prototype.forEach.call(
+        document.querySelectorAll('#chat-history-list .chat-history-check:checked'),
+        function (box) { box.checked = false; }
+      );
+    }
+  }
+  if (sessionsManage) sessionsManage.addEventListener('click', function () { setManaging(!historyManaging); });
+  var sessionsSearch = document.getElementById('chat-sessions-search');
+  if (sessionsSearch) sessionsSearch.addEventListener('input', function () {
+    historySearch = sessionsSearch.value;
+    renderHistory();
+  });
+  if (sessionsToggle) sessionsToggle.addEventListener('click', function () {
+    setSessionsOpen(!(chatPage && chatPage.classList.contains('chat-sessions-open')));
+  });
+  var sessionsClose = document.getElementById('chat-sessions-close');
+  if (sessionsClose) sessionsClose.addEventListener('click', function () { setSessionsOpen(false); });
+  var sessionsScrim = document.getElementById('chat-sessions-scrim');
+  if (sessionsScrim) sessionsScrim.addEventListener('click', function () { setSessionsOpen(false); });
+  var sessionsNew = document.getElementById('chat-sessions-new');
+  if (sessionsNew) sessionsNew.addEventListener('click', function () {
+    setSessionsOpen(false);
+    newChat();
+  });
+  // Only one item's action menu is open at a time.
+  document.addEventListener('click', function (ev) {
+    Array.prototype.forEach.call(document.querySelectorAll('.chat-session-menu[open]'), function (menu) {
+      if (!menu.contains(ev.target)) menu.open = false;
+    });
+  });
   var deleteSelected = document.getElementById('chat-history-delete-selected');
   if (deleteSelected) deleteSelected.addEventListener('click', function () {
     var ids = Array.prototype.map.call(
@@ -1681,12 +1907,12 @@
     );
     if (!ids.length) return;
     if (!window.confirm(d.tDeleteSelectedConfirm.replace('{count}', ids.length))) return;
-    deleteChats({ chat_ids: ids });
+    deleteChats({ chat_ids: ids }).then(function () { setManaging(false); });
   });
   var deleteAllChats = document.getElementById('chat-history-delete-all');
   if (deleteAllChats) deleteAllChats.addEventListener('click', function () {
     if (!window.confirm(d.tDeleteAllConfirm)) return;
-    deleteChats({ all: true });
+    deleteChats({ all: true }).then(function () { setManaging(false); });
   });
   var deleteAllFiles = document.getElementById('chat-artifacts-delete-all');
   if (deleteAllFiles) deleteAllFiles.addEventListener('click', function () {

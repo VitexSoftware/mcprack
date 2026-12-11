@@ -57,10 +57,9 @@ def test_chat_resumes_the_server_side_conversation(live_app, browser):
     _wait_text(browser, "remember the first chat")
 
     # Opening another saved chat moves the pointer; a reload resumes that one.
-    browser.css("#chat-history summary")[0].click()
-    for row in browser.css("#chat-history-list li"):
+    for row in browser.css("#chat-history-list li.chat-session-item"):
         if "Second" in row.text:
-            row.find_element(By.CSS_SELECTOR, "button").click()
+            row.find_element(By.CSS_SELECTOR, ".chat-session-open").click()
             break
     _wait_text(browser, "remember the second chat")
     WebDriverWait(browser.driver, 10).until(lambda _: _active_chat(live_app, user_id) == CHAT_B)

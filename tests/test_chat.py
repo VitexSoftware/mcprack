@@ -748,6 +748,61 @@ def test_kept_chats_are_private_to_their_owner(app, client, erin):
     ).status_code == 404
 
 
+def test_pinned_chat_sorts_first_and_toggles(app, client, erin):
+    _login(client)
+    older = "99999999-9999-4999-8999-999999999991"
+    newer = "99999999-9999-4999-8999-999999999992"
+    for chat_id, text in ((older, "older"), (newer, "newer")):
+        assert client.put(f"/chat/api/history/{chat_id}", json={
+            "messages": [{"role": "user", "content": text}]}).status_code == 200
+    # The most recently touched chat comes first by default.
+    assert [c["chat_id"] for c in client.get("/chat/api/history").get_json()["chats"]] == [newer, older]
+    pinned = client.put(f"/chat/api/history/{older}/pin", json={"pinned": True})
+    assert pinned.status_code == 200
+    assert pinned.get_json()["chat"]["pinned"] is True
+    listed = client.get("/chat/api/history").get_json()["chats"]
+    assert [c["chat_id"] for c in listed] == [older, newer]
+    assert listed[0]["pinned"] is True and listed[1]["pinned"] is False
+    # An empty body toggles the state.
+    toggled = client.put(f"/chat/api/history/{older}/pin", json={})
+    assert toggled.get_json()["chat"]["pinned"] is False
+    assert [c["chat_id"] for c in client.get("/chat/api/history").get_json()["chats"]] == [newer, older]
+
+
+def test_keeping_a_chat_does_not_reorder_the_session_list(app, client, erin):
+    _login(client)
+    older = "99999999-9999-4999-8999-999999999996"
+    newer = "99999999-9999-4999-8999-999999999997"
+    for chat_id, text in ((older, "older"), (newer, "newer")):
+        assert client.put(f"/chat/api/history/{chat_id}", json={
+            "messages": [{"role": "user", "content": text}]}).status_code == 200
+    assert [c["chat_id"] for c in client.get("/chat/api/history").get_json()["chats"]] == [newer, older]
+    # Renaming is not activity: the chat keeps its place in the list.
+    assert client.put(f"/chat/api/history/{older}/keep", json={"name": "Renamed"}).status_code == 200
+    assert [c["chat_id"] for c in client.get("/chat/api/history").get_json()["chats"]] == [newer, older]
+
+
+def test_pin_rejects_foreign_chats_and_malformed_state(app, client, erin):
+    _login(client)
+    chat_id = "99999999-9999-4999-8999-999999999993"
+    client.put(f"/chat/api/history/{chat_id}", json={
+        "messages": [{"role": "user", "content": "mine"}]})
+    assert client.put(f"/chat/api/history/{chat_id}/pin", json={"pinned": "yes"}).status_code == 400
+    assert client.put("/chat/api/history/99999999-9999-4999-8999-999999999994/pin",
+                      json={"pinned": True}).status_code == 404
+    foreign = "99999999-9999-4999-8999-999999999995"
+    with app.app_context():
+        other = User(username="gina", auth_type="local")
+        other.set_password("gina-long-password-1")
+        db.session.add(other)
+        db.session.flush()
+        db.session.add(ChatHistory(
+            user_id=other.id, chat_id=foreign, title="Not mine",
+            messages_json='[{"role":"user","content":"x"}]'))
+        db.session.commit()
+    assert client.put(f"/chat/api/history/{foreign}/pin", json={"pinned": True}).status_code == 404
+
+
 def test_active_chat_can_be_cleared_and_only_owns_chats(app, client, erin):
     _login(client)
     chat_id = "77777777-7777-4777-8777-777777777777"

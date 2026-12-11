@@ -1309,6 +1309,7 @@ def _history_summary(history):
         "chat_id": history.chat_id,
         "title": history.title,
         "name": history.name,
+        "pinned": bool(history.pinned),
         "message_count": len(messages),
         "preset_id": history.preset_id,
         "servers": _servers_snapshot(history),
@@ -1327,7 +1328,7 @@ def history_list():
         return denied
     _expire_saved_history()
     rows = ChatHistory.query.filter_by(user_id=current_user.id).order_by(
-        ChatHistory.updated_at.desc()
+        ChatHistory.pinned.desc(), ChatHistory.updated_at.desc()
     ).all()
     active = current_user.chat_active_id
     if active and all(row.chat_id != active for row in rows):
@@ -1539,6 +1540,41 @@ def history_keep(chat_id):
     if clash is not None:
         return _error("you already have a kept chat with this name")
     history.name = name
+    # Renaming is not activity: keep the timestamp so the chat does not jump
+    # to the top of the session list (the column's onupdate would rewrite it).
+    history.updated_at = ChatHistory.updated_at
+    db.session.commit()
+    return jsonify(chat=_history_summary(history))
+
+
+@bp.route("/api/history/<chat_id>/pin", methods=["PUT"])
+@login_required
+def history_pin(chat_id):
+    """Pin or unpin a saved chat. Pinned chats stay at the top of the chat
+    session list, above the date groups. `{"pinned": true|false}` sets the
+    state; an empty body toggles it."""
+    denied = _forbidden()
+    if denied:
+        return denied
+    try:
+        chat_id = chat_artifacts.validate_chat_id(chat_id)
+    except chat_artifacts.ChatArtifactError as exc:
+        return _error(str(exc))
+    history = ChatHistory.query.filter_by(
+        user_id=current_user.id, chat_id=chat_id
+    ).one_or_none()
+    if history is None:
+        return _error("saved chat not found", 404)
+    body = request.get_json(silent=True) or {}
+    pinned = body.get("pinned")
+    if pinned is None:
+        pinned = not history.pinned
+    elif not isinstance(pinned, bool):
+        return _error("malformed pinned state")
+    history.pinned = pinned
+    # Pinning must not make the chat look recent: keep its timestamp (the
+    # column's onupdate would otherwise rewrite it and reorder the list).
+    history.updated_at = ChatHistory.updated_at
     db.session.commit()
     return jsonify(chat=_history_summary(history))
 

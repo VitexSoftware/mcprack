@@ -570,6 +570,9 @@ class ChatHistory(db.Model):
     # chats are listed under Chat in the workspace menu; NULL ones stay in
     # the chat history panel only.
     name = db.Column(db.String(100), nullable=True)
+    # Pinned chats stay at the top of the chat session list
+    # (chat.history_pin), like ChatGPT's pinned conversations.
+    pinned = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     # Server ids the user left out of this chat (the strip's disabled
     # members), restored when the chat is reopened.
     excluded_json = db.Column(db.Text, nullable=True)

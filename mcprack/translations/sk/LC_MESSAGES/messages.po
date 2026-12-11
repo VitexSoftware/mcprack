@@ -3235,6 +3235,72 @@ msgstr "Spustite toto <em>pred</em> plánovaným výpadkom Vaultwardenu. Kópia 
 msgid "Both actions require <code>BW_SERVER</code> to be configured and reachable."
 msgstr "Obe akcie vyžadujú, aby bol <code>BW_SERVER</code> nakonfigurovaný a dostupný."
 
+msgid "Chats"
+msgstr "Chaty"
+
+msgid "Search chats"
+msgstr "Hľadať chaty"
+
+msgid "Select chat"
+msgstr "Vybrať chat"
+
+msgid "Chat actions"
+msgstr "Akcie chatu"
+
+msgid "Done"
+msgstr "Hotovo"
+
+msgid "Delete selected"
+msgstr "Vymazať vybrané"
+
+msgid "Delete all"
+msgstr "Vymazať všetko"
+
+msgid "No saved chats yet."
+msgstr "Zatiaľ žiadne uložené chaty."
+
+msgid "No chats match your search."
+msgstr "Žiadne chaty nezodpovedajú hľadaniu."
+
+msgid "Close"
+msgstr "Zavrieť"
+
+msgid "Today"
+msgstr "Dnes"
+
+msgid "Yesterday"
+msgstr "Včera"
+
+msgid "Previous 7 days"
+msgstr "Posledných 7 dní"
+
+msgid "Previous 30 days"
+msgstr "Posledných 30 dní"
+
+msgid "Older"
+msgstr "Staršie"
+
+msgid "Pinned"
+msgstr "Pripnuté"
+
+msgid "Pinned chat"
+msgstr "Pripnutý chat"
+
+msgid "Rename"
+msgstr "Premenovať"
+
+msgid "Pin"
+msgstr "Pripnúť"
+
+msgid "Unpin"
+msgstr "Odopnúť"
+
+msgid "Export Markdown"
+msgstr "Exportovať Markdown"
+
+msgid "Export JSON"
+msgstr "Exportovať JSON"
+
 #~ msgid "Install"
 #~ msgstr "Inštalácia"
 
