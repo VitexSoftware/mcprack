@@ -2294,5 +2294,32 @@ msgstr ""
 msgid "Retry"
 msgstr ""
 
+msgid "This chat was changed in another tab or device."
+msgstr ""
+
+msgid "The tool call was interrupted when this chat was reopened."
+msgstr ""
+
+msgid "Keep"
+msgstr ""
+
+msgid "Name this chat and keep it in the workspace menu"
+msgstr ""
+
+msgid "Chat “{name}” is now in the workspace menu."
+msgstr ""
+
+msgid "Send a message first - there is nothing to keep yet."
+msgstr ""
+
+msgid "Keep this chat"
+msgstr ""
+
+msgid "It will appear under Chat in the workspace menu."
+msgstr ""
+
+msgid "Chat name"
+msgstr ""
+
 msgid "Documentation"
 msgstr ""

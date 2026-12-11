@@ -67,6 +67,7 @@ MAX_INLINE_ARTIFACTS = 12  # files attached to one user message
 MAX_LLM_RESPONSE_BYTES = 4 * 1024 * 1024
 TOOLS_TTL_SECONDS = 120
 MAX_PRESET_SERVERS = 50
+MAX_EXCLUDED_SERVERS = 500  # servers left out of one chat (the strip)
 MAX_PRESET_SHARES = 50
 MAX_PRESETS_PER_USER = 100
 AGENT_MAX_MESSAGES = 40  # policy-agent keeps only the last 40
@@ -896,7 +897,8 @@ def _error(message, status=400):
 @bp.app_context_processor
 def _chat_drawer_context():
     """`chat_drawer` for base.html: the offcanvas chat on every page, for a
-    signed-in browser session that may chat (not on /chat itself)."""
+    signed-in browser session that may chat (not on /chat itself). Also the
+    user's kept chats, listed under Chat in the workspace menu."""
     try:
         show = (
             current_user.is_authenticated
@@ -907,7 +909,16 @@ def _chat_drawer_context():
         )
     except RuntimeError:  # outside a request
         show = False
-    return {"chat_drawer": bool(show), "chat_available": chat_available}
+    kept = []
+    try:
+        if current_user.is_authenticated and current_user.chat_allowed and chat_available():
+            kept = ChatHistory.query.filter(
+                ChatHistory.user_id == current_user.id,
+                ChatHistory.name.isnot(None),
+            ).order_by(ChatHistory.name).all()
+    except RuntimeError:  # outside a request
+        pass
+    return {"chat_drawer": bool(show), "chat_available": chat_available, "kept_chats": kept}
 
 
 def _page_context():
@@ -937,6 +948,13 @@ def index():
     ]
     context = _page_context()
     price_input, price_output, credit_unit = _chat_prices(context.get("llm"))
+    # A link from the workspace menu (/chat/?chat=<id>) opens that kept chat.
+    initial_chat = request.args.get("chat") or ""
+    if initial_chat:
+        try:
+            initial_chat = chat_artifacts.validate_chat_id(initial_chat)
+        except chat_artifacts.ChatArtifactError:
+            initial_chat = ""
     return render_template(
         "chat.html",
         chat_models=_chat_models(),
@@ -944,6 +962,7 @@ def index():
         strip_servers=strip,
         chat_presets=_presets_payload(current_user),
         initial_preset=request.args.get("group", type=int),
+        initial_chat=initial_chat,
         price_input=price_input,
         price_output=price_output,
         credit_unit=credit_unit,
@@ -1273,14 +1292,28 @@ def _servers_snapshot(history):
     return servers if isinstance(servers, list) else None
 
 
+def _excluded_snapshot(history):
+    """Server ids the user left out of this chat; [] when nothing is stored."""
+    if not history.excluded_json:
+        return []
+    try:
+        value = json.loads(history.excluded_json)
+    except ValueError:
+        return []
+    return [item for item in value if isinstance(item, int)] if isinstance(value, list) else []
+
+
 def _history_summary(history):
     messages = json.loads(history.messages_json)
     return {
         "chat_id": history.chat_id,
         "title": history.title,
+        "name": history.name,
         "message_count": len(messages),
         "preset_id": history.preset_id,
         "servers": _servers_snapshot(history),
+        "excluded": _excluded_snapshot(history),
+        "revision": history.revision or 1,
         "created_at": _aware(history.created_at).isoformat(),
         "updated_at": _aware(history.updated_at).isoformat(),
     }
@@ -1361,6 +1394,25 @@ def history_item(chat_id):
             return jsonify(deleted=True, freed_bytes=freed)
 
         body = request.get_json(silent=True) or {}
+        expected = body.get("revision")
+        if expected in (None, ""):
+            expected = None
+        else:
+            try:
+                expected = int(expected)
+            except (TypeError, ValueError):
+                return _error("malformed revision")
+            if expected < 0:
+                return _error("malformed revision")
+        # The browser saves after every step with the revision it last saw;
+        # an older tab must not silently replace a newer conversation.
+        if expected is not None and history is not None and expected != (history.revision or 1):
+            return jsonify(
+                error=_("This chat was changed in another tab or device."),
+                conflict=True,
+                chat=_history_summary(history),
+                messages=json.loads(history.messages_json),
+            ), 409
         messages = _clean_messages(body.get("messages"))
         title = str(body.get("title") or "").strip()[:200]
         if not title:
@@ -1385,6 +1437,18 @@ def history_item(chat_id):
             ):
                 return _error("malformed server list")
             servers = list(dict.fromkeys(servers))
+        excluded = body.get("excluded")
+        if excluded is not None:
+            if (
+                not isinstance(excluded, list)
+                or len(excluded) > MAX_EXCLUDED_SERVERS
+                or not all(
+                    isinstance(item, int) and not isinstance(item, bool) and item > 0
+                    for item in excluded
+                )
+            ):
+                return _error("malformed excluded server list")
+            excluded = list(dict.fromkeys(excluded))
         available = {item["id"] for item in chat_artifacts.list_for_chat(current_user.id, chat_id)}
         for raw, clean in zip(body.get("messages") or [], messages):
             raw_artifacts = raw.get("artifacts") if isinstance(raw, dict) else None
@@ -1400,14 +1464,18 @@ def history_item(chat_id):
                 chat_id=chat_id,
                 title=title,
                 messages_json=json.dumps(messages, ensure_ascii=False),
+                revision=1,
             )
             db.session.add(history)
         else:
             history.title = title
             history.messages_json = json.dumps(messages, ensure_ascii=False)
+            history.revision = (history.revision or 1) + 1
             history.updated_at = datetime.now(timezone.utc)
         history.preset_id = preset_id
         history.servers_json = json.dumps(servers) if servers is not None else None
+        if excluded is not None:
+            history.excluded_json = json.dumps(excluded) if excluded else None
         current_user.chat_active_id = chat_id
         db.session.commit()
         return jsonify(chat=_history_summary(history))
@@ -1437,6 +1505,42 @@ def history_active():
     current_user.chat_active_id = chat_id
     db.session.commit()
     return jsonify(active_chat_id=chat_id)
+
+
+@bp.route("/api/history/<chat_id>/keep", methods=["PUT"])
+@login_required
+def history_keep(chat_id):
+    """Name a saved chat. Named chats are listed under Chat in the workspace
+    menu; opening one restores its conversation, server group and excluded
+    servers. Keeping an already named chat renames it."""
+    denied = _forbidden()
+    if denied:
+        return denied
+    try:
+        chat_id = chat_artifacts.validate_chat_id(chat_id)
+    except chat_artifacts.ChatArtifactError as exc:
+        return _error(str(exc))
+    history = ChatHistory.query.filter_by(
+        user_id=current_user.id, chat_id=chat_id
+    ).one_or_none()
+    if history is None:
+        return _error("saved chat not found", 404)
+    body = request.get_json(silent=True) or {}
+    name = str(body.get("name") or "").strip()
+    if not name:
+        return _error("the chat needs a name")
+    if len(name) > 100:
+        return _error("the name is too long")
+    clash = ChatHistory.query.filter(
+        ChatHistory.user_id == current_user.id,
+        ChatHistory.name == name,
+        ChatHistory.chat_id != chat_id,
+    ).first()
+    if clash is not None:
+        return _error("you already have a kept chat with this name")
+    history.name = name
+    db.session.commit()
+    return jsonify(chat=_history_summary(history))
 
 
 @bp.route("/api/history", methods=["DELETE"])

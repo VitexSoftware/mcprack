@@ -1810,6 +1810,8 @@ ol.wizard {
   padding: var(--space-lg);
 }
 
+#chat-keep-dialog { max-width: 420px; }
+
 .modal-scroll {
   max-height: 60vh;
   overflow-y: auto;
@@ -2387,6 +2389,30 @@ ol.wizard {
 .nav-item.active .nav-icon { color: var(--color-accent); }
 .nav-icon { flex-shrink: 0; }
 .nav-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+
+/* Kept chats under the Chat item (chat.history_keep) */
+.nav-submenu {
+  list-style: none;
+  margin: 0 0 2px;
+  padding: 0 0 0 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.nav-subitem {
+  display: block;
+  padding: 4px var(--space-md);
+  border-radius: 8px;
+  color: var(--color-text-tertiary);
+  font-size: var(--fs-xs);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-subitem:hover { background: var(--color-bg-secondary); color: var(--color-text); text-decoration: none; }
+.nav-subitem.active { color: var(--color-text); font-weight: var(--fw-medium); box-shadow: inset 2px 0 0 var(--color-accent); }
+.sidebar-collapsed .nav-submenu { display: none; }
 
 .sidebar-toggle {
   width: 30px;

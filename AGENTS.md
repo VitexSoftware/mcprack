@@ -122,11 +122,16 @@ The `cline` format (`config_formats.render_cline_config`) emits
 `BEARER_CLIENTS`. `mcprack-sync-cline` (sibling repo) also writes the
 advertised LLM into `~/.cline/data/settings/providers.json`.
 
-The web chat (`chat.py`) is stateless: the browser sends the conversation,
-`_clean_messages` rebuilds it from known fields (no `system` role from the
-browser), and tools run via `probe.rpc()` against the caller's **path-token
-aggregate URL** — never in-process, so the relay's ACL/selection/credential
-checks apply. Keep it that way; do not give the chat shell or file access on
+The web chat (`chat.py`) is stateless per request: the browser sends the
+conversation, `_clean_messages` rebuilds it from known fields (no `system` role
+from the browser), and tools run via `probe.rpc()` against the caller's
+**path-token aggregate URL** — never in-process, so the relay's
+ACL/selection/credential checks apply. The server keeps the saved copy in
+`ChatHistory` with a `revision` (`chat.history_item`): `static/chat.js` saves
+after every step and resumes the active chat from the server on load, not from
+sessionStorage. `ChatHistory.name` (set by Keep, `chat.history_keep`) lists a
+chat under Chat in the workspace menu; `excluded_json` restores the strip's
+disabled servers when it is reopened. Keep it that way; do not give the chat shell or file access on
 the mcprack host.
 
 Config download (`/download/<client>`, `/view/<client>`,

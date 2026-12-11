@@ -190,6 +190,13 @@ PROXY_TOKEN_MAX_AGE_SECONDS=7776000
 #AGGREGATE_LEGACY_TOOL_NAMES=true
 #CHAT_TOOL_APPROVAL_DAYS=90
 
+# --- Branding ---
+# Mascot images used in empty states, on the auth pages and on the error page.
+# Paths are used as <img src> directly; custom artwork usually goes to
+# /usr/lib/mcprack/mcprack/static/ and is referenced as /static/<file>.
+#MASCOT_IMAGE=/static/caterpillar-small.png
+#MASCOT_HERO_IMAGE=/static/caterpillar-hero.png
+
 # --- Recommended agent and LLM (Cline CLI + mcprack-sync-cline) ---
 # Advertised to users (catalog page, GET /api/v1/me/agent) and written into
 # Cline by `mcprack-sync-cline sync`. The key is given to every user.

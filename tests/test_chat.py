@@ -650,6 +650,104 @@ def test_saved_chat_keeps_group_and_resumes_after_sign_in(app, client, erin):
     assert client.get("/chat/api/history").get_json()["active_chat_id"] == chat_id
 
 
+def test_saved_chat_revision_guards_concurrent_tabs(app, client, erin):
+    _login(client)
+    chat_id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    first = client.put(f"/chat/api/history/{chat_id}", json={
+        "messages": [{"role": "user", "content": "hello"}]})
+    assert first.status_code == 200
+    revision = first.get_json()["chat"]["revision"]
+    assert revision == 1
+
+    updated = client.put(f"/chat/api/history/{chat_id}", json={
+        "revision": revision,
+        "messages": [
+            {"role": "user", "content": "hello"},
+            {"role": "assistant", "content": "Done"},
+        ],
+    })
+    assert updated.status_code == 200
+    assert updated.get_json()["chat"]["revision"] == revision + 1
+
+    # A second tab that still holds the old revision must not overwrite it.
+    stale = client.put(f"/chat/api/history/{chat_id}", json={
+        "revision": revision,
+        "messages": [{"role": "user", "content": "stale tab"}],
+    })
+    assert stale.status_code == 409
+    conflict = stale.get_json()
+    assert conflict["conflict"] is True
+    assert conflict["chat"]["revision"] == revision + 1
+    assert conflict["messages"][1]["content"] == "Done"
+
+    restored = client.get(f"/chat/api/history/{chat_id}").get_json()
+    assert [m["content"] for m in restored["messages"]] == ["hello", "Done"]
+    assert restored["chat"]["revision"] == revision + 1
+
+
+def test_kept_chat_is_named_listed_in_the_menu_and_reopens(app, client, erin):
+    _login(client)
+    chat_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1"
+    saved = client.put(f"/chat/api/history/{chat_id}", json={
+        "messages": [{"role": "user", "content": "hello"}],
+        "preset": 7,
+        "servers": [3, 5],
+        "excluded": [5, 5],
+    })
+    assert saved.status_code == 200
+    assert client.put(f"/chat/api/history/{chat_id}/keep", json={"name": "  "}).status_code == 400
+    kept = client.put(f"/chat/api/history/{chat_id}/keep", json={"name": "Taxes"})
+    assert kept.status_code == 200
+    assert kept.get_json()["chat"]["name"] == "Taxes"
+
+    # The workspace menu on every page lists it under Chat.
+    html = client.get("/").get_data(as_text=True)
+    assert 'id="chat-kept-list"' in html
+    assert "Taxes" in html and f'href="/chat/?chat={chat_id}"' in html
+
+    # /chat/?chat=<id> opens exactly that session.
+    page = client.get(f"/chat/?chat={chat_id}").get_data(as_text=True)
+    assert f'data-initial-chat="{chat_id}"' in page
+
+    restored = client.get(f"/chat/api/history/{chat_id}").get_json()
+    assert restored["chat"]["name"] == "Taxes"
+    assert restored["chat"]["preset_id"] == 7
+    assert restored["chat"]["servers"] == [3, 5]
+    assert restored["chat"]["excluded"] == [5]
+
+    other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2"
+    client.put(f"/chat/api/history/{other}", json={"messages": [{"role": "user", "content": "x"}]})
+    client.put(f"/chat/api/history/{other}/keep", json={"name": "Invoices"})
+    assert client.put(
+        f"/chat/api/history/{other}/keep", json={"name": "Taxes"}
+    ).status_code == 400
+
+
+def test_kept_chats_are_private_to_their_owner(app, client, erin):
+    _login(client)
+    with app.app_context():
+        other = User(username="henry", auth_type="local")
+        other.set_password("henry-long-password-1")
+        db.session.add(other)
+        db.session.flush()
+        db.session.add(ChatHistory(
+            user_id=other.id,
+            chat_id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3",
+            title="Not mine",
+            name="Secret chat",
+            messages_json='[{"role":"user","content":"x"}]',
+        ))
+        db.session.commit()
+    html = client.get("/").get_data(as_text=True)
+    assert 'id="chat-kept-list"' in html
+    assert "Secret chat" not in html
+    # and a foreign chat cannot be kept or opened
+    assert client.put(
+        "/chat/api/history/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3/keep",
+        json={"name": "Mine now"},
+    ).status_code == 404
+
+
 def test_active_chat_can_be_cleared_and_only_owns_chats(app, client, erin):
     _login(client)
     chat_id = "77777777-7777-4777-8777-777777777777"

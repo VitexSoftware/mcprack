@@ -136,8 +136,17 @@ much of one text file reaches the prompt and
 `CHAT_ARTIFACT_INLINE_IMAGE_MAX_BYTES` how large an image may be for a vision
 model. Context and quota progress bars share the composer row at equal width.
 
-Chats autosave after every completed turn and reopen where the user left
-them after a new sign-in. A chat keeps its files, remembers the server group
+The conversation lives on the server (the browser keeps only UI preferences)
+and is saved after every step - the user's message, each assistant reply,
+each tool result - so a closed tab or a crash loses at most the reply still in
+flight. Chats reopen where the user left them after a new sign-in, in any tab
+or device, and a stale tab cannot overwrite a newer version: its save is
+refused (HTTP 409, `revision`) and it reloads the server's state. A chat also
+remembers its server group and the servers left out of it, so reopening
+restores the same working set. **Keep** gives a chat a name (`PUT
+/chat/api/history/{chat_id}/keep` with `{"name": ...}`); named chats are listed
+under Chat in the Workspace menu and open via `/chat/?chat={chat_id}`. Names
+are per user and unique. A chat keeps its files, remembers the server group
 it ran with, and can be reopened later. Users choose chat retention and can
 delete one chat, several or all chats, or only a chat's files. Administrators
 can purge chats from Admin → Chat storage (per user, with the storage each

@@ -34,6 +34,30 @@ Prioritized suggestions (not committed roadmap). Highest leverage first.
 16. **Keep architecture SVG in sync** when auth modes change (README path: `mcprack/static/mcprack-architecture.svg`).
 17. **Debian Suggests vs real packages** — keep verifying with `apt-cache policy` as the mcp-server rename rolls out.
 
+## Client onboarding notes
+
+### OpenCode console cannot add a mcp.vitexsoftware.com MCP server (OAuth DCR refused) — 2026-12-11
+
+Target: `https://mcp.vitexsoftware.com/proxy/mcp/aggregate/p/4`. The OpenCode
+console says “mcp.vitexsoftware.com turned down Console’s automatic setup” and
+asks for a pre-registered OAuth app with redirect
+`https://opencode.ai/console/auth/integrations/callback`.
+
+Cause: the console tries DCR (`/oauth/register` is advertised and open), but
+`oauth_policy.py` only accepts loopback redirects, HTTPS hosts in
+`OAUTH_ALLOWED_REDIRECT_HOSTS` (default `claude.ai,claude.com`), or allowed
+prefixes → `400 invalid_redirect_uri`. There is also no admin UI/CLI to
+pre-create an OAuth client; clients are only rows in `oauth_clients`.
+
+Options, in order of preference:
+
+1. Use the local OpenCode app instead of the console (works today): loopback
+   callback is accepted. `opencode mcp add develop --url <url>`, then `/mcps` → sign in.
+2. Add `opencode.ai` to `OAUTH_ALLOWED_REDIRECT_HOSTS` in `/etc/mcprack/env` on
+   the instance and restart. Widens who may register clients; needs a ticket.
+3. Pre-register a client by inserting into `oauth_clients` with that redirect
+   URI and paste client ID/secret into the console (manual DB state, fragile).
+
 ## Security hardening — still open
 
 From the November 2026 audit (`docs/AUDIT-2026-11.md`, status table in §13). Everything not listed here is done.

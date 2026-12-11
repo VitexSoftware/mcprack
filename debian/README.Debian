@@ -48,6 +48,17 @@ connects to it, so this isn't something a public admin account should be able
 to change), while catalog browsing/selection/config download keep working
 normally. Restart the service after changing this.
 
+### Branding (optional)
+
+Replace the bundled caterpillar mascot with your own artwork:
+
+    MASCOT_IMAGE=/static/my-mascot.png       # default: /static/caterpillar-small.png
+    MASCOT_HERO_IMAGE=/static/my-hero.png    # default: /static/caterpillar-hero.png
+
+The values are used directly as the `<img src>`. Files referenced as
+`/static/<file>` belong in `/usr/lib/mcprack/mcprack/static/`; empty values
+fall back to the bundled images.
+
 ### Exposing mcprack to the public internet
 
 By default mcprack is intranet-oriented. To run it as an internet-facing

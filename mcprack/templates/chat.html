@@ -39,6 +39,7 @@
         <select id="chat-effort" class="form-control chat-model-select"
                 title="{{ _('How much the model thinks. Less is faster and cheaper.') }}"></select>
       </div>
+      <button type="button" id="chat-keep" class="btn btn-secondary" title="{{ _('Name this chat and keep it in the workspace menu') }}">{{ _('Keep') }}</button>
       <button type="button" id="chat-new" class="btn btn-primary chat-new" title="{{ _('Start a new chat (/clear)') }}">{{ _('New chat') }}</button>
       <details class="chat-more">
         <summary class="btn btn-secondary">{{ _('More') }}</summary>
@@ -110,6 +111,10 @@
        data-tool-url="{{ url_for('chat.tool') }}"
        data-artifacts-url="{{ url_for('chat.artifact_list') }}"
        data-artifact-upload-url="{{ url_for('chat.artifact_upload') }}"
+       data-chat-url="{{ url_for('chat.index') }}"
+       data-initial-chat="{{ initial_chat }}"
+       data-t-kept="{{ _('Chat “{name}” is now in the workspace menu.') }}"
+       data-t-keep-empty="{{ _('Send a message first - there is nothing to keep yet.') }}"
        data-history-url="{{ url_for('chat.history_list') }}"
        data-history-active-url="{{ url_for('chat.history_active') }}"
        data-history-settings-url="{{ url_for('chat.history_settings') }}"
@@ -130,6 +135,8 @@
        data-t-open="{{ _('Open') }}"
        data-t-delete="{{ _('Delete') }}"
        data-t-delete-chat-confirm="{{ _('Delete this chat and all of its files?') }}"
+       data-t-chat-conflict="{{ _('This chat was changed in another tab or device.') }}"
+       data-t-interrupted="{{ _('The tool call was interrupted when this chat was reopened.') }}"
        data-t-delete-selected-confirm="{{ _('Delete {count} selected chat(s) and all of their files?') }}"
        data-t-delete-all-confirm="{{ _('Delete every saved chat and all of their files?') }}"
        data-t-delete-files-confirm="{{ _('Delete all files of this chat? The conversation stays, but it can no longer use them.') }}"
@@ -275,6 +282,18 @@
 </section>
 
 {% if llm %}
+<dialog id="chat-keep-dialog" class="dialog-card">
+  <form id="chat-keep-form">
+    <h2>{{ _('Keep this chat') }}</h2>
+    <p class="text-sm text-muted">{{ _('It will appear under Chat in the workspace menu.') }}</p>
+    <label for="chat-keep-name">{{ _('Chat name') }}</label>
+    <input id="chat-keep-name" class="form-control" maxlength="100" required>
+    <div class="mt-lg flex-end">
+      <button type="submit" class="btn btn-primary">{{ _('Keep') }}</button>
+      <button type="button" id="chat-keep-cancel" class="btn btn-secondary">{{ _('Cancel') }}</button>
+    </div>
+  </form>
+</dialog>
 <script src="{{ url_for('static', filename='pixel-caterpillar.js') }}"></script>
 <script src="{{ url_for('static', filename='chat.js') }}"></script>
 {% endif %}

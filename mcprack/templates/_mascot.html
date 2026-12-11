@@ -2,7 +2,8 @@
    {% from "_mascot.html" import mascot, empty_state %}
    {{ mascot('hero') }} / {{ mascot('small') }} / {% call empty_state() %}text{% endcall %} #}
 {% macro mascot(size='small', cls='') -%}
-<img src="{{ url_for('static', filename='caterpillar-hero.png' if size == 'hero' else 'caterpillar-small.png') }}"
+{%- set default_image = '/static/caterpillar-hero.png' if size == 'hero' else '/static/caterpillar-small.png' -%}
+<img src="{{ config.get('MASCOT_HERO_IMAGE' if size == 'hero' else 'MASCOT_IMAGE') or default_image }}"
      alt="" class="mascot mascot-{{ size }} {{ cls }}" {% if size == 'hero' %}width="800" height="450"{% else %}width="320" height="180"{% endif %} decoding="async" loading="lazy">
 {%- endmacro %}
 

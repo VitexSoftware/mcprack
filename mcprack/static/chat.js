@@ -1,5 +1,6 @@
-// mcprack web chat: the conversation lives in this tab (sessionStorage); the
-// server asks the LLM and runs approved tool calls through the user's relay.
+// mcprack web chat: the server owns the conversation (ChatHistory, resumed via
+// /chat/api/history); only UI preferences stay in the browser. The server asks
+// the LLM and runs approved tool calls through the user's relay.
 // Everything the LLM or a tool returns is inserted as text, never as HTML -
 // except assistant replies, which the server renders from Markdown with raw
 // HTML escaped (chat._markdown_html); the browser never builds HTML itself.
@@ -14,7 +15,6 @@
   var send = document.getElementById('chat-send');
   var autoRo = document.getElementById('chat-auto-readonly');
   var STORE = 'mcprack-chat-v1';
-  var CHAT_KEY = STORE + '-chat-id';
   var MAX_ROUNDS = 15;
   // The tab belongs to one account. After a sign-out in the same tab nothing
   // of the previous user may be shown - or autosaved under the new account.
@@ -42,6 +42,17 @@
   var quotaBytes = 0;
   var savedChats = {};
   var resumedOnce = false;
+  // The conversation lives on the server. chatRevision is the version this
+  // tab last saw; a save with an older one is refused (chat.history_item).
+  var chatRevision = 0;
+  var hydrating = false;      // applying a server payload: do not save it back
+  var inTurn = false;         // an LLM/tool round is running
+  var pendingConflict = false;
+  var saveTimer = null;
+  var saveWanted = false;
+  var saving = false;
+  var saveChain = Promise.resolve();
+  var conflictRetries = 0;
   var USAGE_KEY = STORE + '-usage';
   var toolServers = null;  // servers the model picked for the current turn
   // Servers the user left out of this tab's chat (a click on the strip) to
@@ -84,15 +95,16 @@
     var preset = activePreset ? findPreset(activePreset) : null;
     return preset ? preset.server_ids : chatServers;
   }
-  var chatId = load(CHAT_KEY);
-  if (!chatId) {
-    chatId = window.crypto && crypto.randomUUID ? crypto.randomUUID() :
+  function newChatId() {
+    return window.crypto && crypto.randomUUID ? crypto.randomUUID() :
       'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
         var r = Math.random() * 16 | 0;
         return (c === 'x' ? r : (r & 3 | 8)).toString(16);
       });
-    save(CHAT_KEY, chatId);
   }
+  // A draft id until /api/history says which chat this user left (or the user
+  // sends the first message). Nothing about it is kept in the browser.
+  var chatId = newChatId();
 
   if (window.ResizeObserver) {
     new ResizeObserver(function () {
@@ -102,13 +114,12 @@
 
   function load(key) { try { return window.sessionStorage.getItem(key); } catch (e) { return null; } }
   function save(key, value) { try { window.sessionStorage.setItem(key, value); } catch (e) { /* private mode */ } }
-  try { messages = JSON.parse(load(STORE) || '[]'); if (!Array.isArray(messages)) messages = []; } catch (e) { messages = []; }
   try {
     (JSON.parse(load(EXCLUDED_KEY) || '[]') || []).forEach(function (id) { excluded[String(id)] = true; });
   } catch (e) { excluded = {}; }
   autoRo.checked = load(STORE + '-auto') === '1';
   autoRo.addEventListener('change', function () { save(STORE + '-auto', autoRo.checked ? '1' : '0'); });
-  function persist() { save(STORE, JSON.stringify(messages)); scheduleContext(); }
+  function persist() { scheduleContext(); requestSave(); }
 
   // Model and reasoning the user picked; kept across tabs and chats
   // (localStorage) and sent with every LLM request. An unknown stored value
@@ -272,9 +283,9 @@
   }
   function busy(on) { send.disabled = on; input.disabled = on; }
 
-  function post(url, body) {
+  function post(url, body, method) {
     return fetch(url, {
-      method: 'POST',
+      method: method || 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
       credentials: 'same-origin',
       body: JSON.stringify(body)
@@ -283,6 +294,7 @@
         if (!r.ok) {
           var err = new Error(data.error || ('HTTP ' + r.status));
           err.status = r.status;
+          err.data = data;
           throw err;
         }
         return data;
@@ -426,12 +438,14 @@
   }
 
   function loadArtifacts() {
-    return fetch(d.artifactsUrl + '?chat_id=' + encodeURIComponent(chatId), {
+    var target = chatId;
+    return fetch(d.artifactsUrl + '?chat_id=' + encodeURIComponent(target), {
       headers: { 'Accept': 'application/json' }, credentials: 'same-origin'
     }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     }).then(function (data) {
+      if (chatId !== target) return;  // the tab resumed another chat meanwhile
       artifacts = data.artifacts || [];
       usageBytes = data.usage_bytes || 0;
       quotaBytes = data.quota_bytes || 0;
@@ -441,27 +455,122 @@
     });
   }
 
-  function saveHistory() {
+  // Server ids the user left out of this chat (the strip's disabled members).
+  function excludedIds() {
+    return Object.keys(excluded).filter(function (id) { return excluded[id]; })
+      .map(Number).filter(function (id) { return id > 0; });
+  }
+
+  function saveTitle() {
     var title = '';
     messages.some(function (message) {
       if (message.role !== 'user') return false;
       title = message.content.trim().slice(0, 80);
       return true;
     });
-    return post(d.historyUrl + '/' + encodeURIComponent(chatId), {
-      title: title, messages: messages, preset: activePreset || null, servers: scopeIds()
-    }).then(function () {
-      savedChats[chatId] = true;
-      save(CHAT_KEY, chatId);
-      return loadHistory();
-    });
+    return title;
   }
 
-  // Every chat autosaves, so signing in again - on any browser or device -
-  // continues the last one (the server keeps the pointer, /api/history/active).
-  function autoSave() {
-    if (!messages.some(function (m) { return m.role !== 'note'; })) return Promise.resolve();
-    return saveHistory().catch(function (err) { bubble('error', err.message); });
+  // Compare a saved (cleaned) message with the browser's copy. The server
+  // keeps only the protocol fields, so timestamps and artifact details are
+  // ignored here.
+  function messageKey(message) {
+    var calls = (message.tool_calls || []).map(function (call) {
+      var fn = call.function || {};
+      return [call.id, fn.name, fn.arguments].join(':');
+    }).join('|');
+    return [message.role, message.tool_call_id || '', message.content || '',
+      (message.artifact_ids || []).join(','), calls].join('\u0000');
+  }
+
+  function isPrefix(shorter, longer) {
+    if (shorter.length > longer.length) return false;
+    for (var i = 0; i < shorter.length; i++) {
+      if (messageKey(shorter[i]) !== messageKey(longer[i])) return false;
+    }
+    return true;
+  }
+
+  // The server owns the conversation: every step (the user's message, an
+  // assistant reply, each tool result) is saved, so a closed tab or a crash
+  // loses at most the reply that was still in flight.
+  function requestSave() {
+    if (hydrating) return;
+    if (!messages.some(function (message) { return message.role !== 'note'; })) return;
+    saveWanted = true;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () { runSave(); }, 300);
+  }
+
+  function runSave() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (!saveWanted || saving || pendingConflict) return saveChain;
+    saveWanted = false;
+    saving = true;
+    var target = chatId;
+    var body = {
+      title: saveTitle(), messages: messages, preset: activePreset || null,
+      servers: scopeIds(), excluded: excludedIds()
+    };
+    if (chatRevision) body.revision = chatRevision;
+    saveChain = post(d.historyUrl + '/' + encodeURIComponent(target), body, 'PUT')
+      .then(function (data) {
+        if (chatId !== target) return;  // the tab moved to another chat meanwhile
+        conflictRetries = 0;
+        chatRevision = (data.chat && data.chat.revision) || chatRevision;
+        savedChats[target] = true;
+      })
+      .catch(function (err) {
+        if (chatId !== target) return;
+        if (err.status === 409) handleConflict(err.data || {});
+        else { saveWanted = true; bubble('error', err.message); }
+      })
+      .then(function () {
+        saving = false;
+        if (saveWanted && !pendingConflict) return runSave();
+      });
+    return saveChain;
+  }
+
+  function handleConflict(data) {
+    var serverMessages = data.messages || [];
+    var serverRevision = (data.chat && data.chat.revision) || 0;
+    conflictRetries++;
+    if (conflictRetries <= 3 && serverRevision && isPrefix(serverMessages, messages)) {
+      // The server knows only a prefix of ours: our newer messages sit on top
+      // of its copy, so saving them again with its revision is safe.
+      chatRevision = serverRevision;
+      saveWanted = true;
+      return;
+    }
+    saveWanted = false;
+    if (!pendingConflict) bubble('note', d.tChatConflict);
+    pendingConflict = true;
+    reloadIfIdle();
+  }
+
+  // Load the server's version when this tab is not in the middle of a round;
+  // during one, the note stays until the turn is over.
+  function reloadIfIdle() {
+    if (!pendingConflict || inTurn || hydrating) return;
+    pendingConflict = false;
+    openHistory(chatId).catch(function (err) { bubble('error', err.message); });
+  }
+
+  // Save the current state now (end of a turn, before the tab closes).
+  function flushSave() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (messages.some(function (message) { return message.role !== 'note'; })) saveWanted = true;
+    return runSave();
+  }
+
+  // Drop a queued save (a chat that is being deleted must not come back).
+  function cancelSaves() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    saveWanted = false;
   }
 
   function setActiveChat(id) {
@@ -515,11 +624,21 @@
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     }).then(function (data) {
+      // A running round owns the tab's conversation; replacing it now would
+      // pull the messages out from under the turn.
+      if (inTurn) return;
+      hydrating = true;
       chatId = chatIdToOpen;
       savedChats[chatId] = true;
+      // The pointer follows the chat the user is looking at, so a later
+      // sign-in (another tab or device) resumes this one.
+      setActiveChat(chatId);
       toolServers = null;
+      pendingConflict = false;
+      conflictRetries = 0;
       if (usage.chat !== chatId) resetUsage();
       var chat = data.chat || {};
+      chatRevision = chat.revision || 0;
       if (chat.preset_id && findPreset(chat.preset_id)) {
         activePreset = String(chat.preset_id);
         chatServers = null;
@@ -529,8 +648,10 @@
       }
       try { window.localStorage.setItem(PRESET_KEY, activePreset); } catch (e) { /* private mode */ }
       if (presetSelect) presetSelect.value = activePreset;
+      // The servers this chat had left out come back with it.
       excluded = {};
-      save(EXCLUDED_KEY, '[]');
+      (chat.excluded || []).forEach(function (id) { excluded[String(id)] = true; });
+      save(EXCLUDED_KEY, JSON.stringify(Object.keys(excluded)));
       artifacts = data.artifacts || [];
       var byId = {};
       artifacts.forEach(function (item) { byId[item.id] = item; });
@@ -542,12 +663,33 @@
         }
         return message;
       });
-      save(CHAT_KEY, chatId);
+      // A tab closed during tool approval leaves an assistant tool call with
+      // no result, and the LLM API rejects a conversation like that. Mark the
+      // missing ones as interrupted (in memory; saved with the next step).
+      var answered = {};
+      messages.forEach(function (message) {
+        if (message.role === 'tool') answered[message.tool_call_id] = true;
+      });
+      var repaired = [];
+      messages.forEach(function (message) {
+        repaired.push(message);
+        if (message.role !== 'assistant') return;
+        (message.tool_calls || []).forEach(function (call) {
+          if (answered[call.id]) return;
+          repaired.push({ role: 'tool', tool_call_id: call.id, content: d.tInterrupted });
+          answered[call.id] = true;
+        });
+      });
+      messages = repaired;
       persist();
+      hydrating = false;
       render();
       renderArtifactList();
       loadServerData();
       input.focus();
+    }).catch(function (err) {
+      hydrating = false;
+      throw err;
     });
   }
 
@@ -587,12 +729,14 @@
         var remove = el('button', 'btn btn-secondary btn-sm', d.tDelete);
         remove.type = 'button';
         remove.addEventListener('click', function () {
+          if (item.chat_id === chatId) { deleteCurrentChat(); return; }
           fetch(d.historyUrl + '/' + encodeURIComponent(item.chat_id), {
             method: 'DELETE',
             headers: { 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
             credentials: 'same-origin'
-          }).then(function () {
-            if (item.chat_id === chatId) { savedChats[chatId] = false; resetChat(); }
+          }).then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            savedChats[item.chat_id] = false;
             return loadHistory();
           }).catch(function (err) { bubble('error', err.message); });
         });
@@ -600,17 +744,18 @@
         row.appendChild(remove);
         list.appendChild(row);
       });
-      // Resume after sign-in: the server knows the chat this user left.
+      // Resume: the server knows the chat this user left, in any tab or device.
+      // (The tab no longer restores a conversation from sessionStorage.)
       if (!resumedOnce) {
         resumedOnce = true;
-        var active = data.active_chat_id;
+        // A link from the workspace menu wins over the last active chat.
+        var active = d.initialChat || data.active_chat_id;
         if (active) {
           savedChats[active] = true;
           var empty = !messages.some(function (m) { return m.role !== 'note'; });
-          if (active !== chatId && empty) {
+          if (active !== chatId && empty && !inTurn) {
             return openHistory(active).catch(function (err) { bubble('error', err.message); });
           }
-          if (active === chatId) save(CHAT_KEY, chatId);
         }
       }
     });
@@ -957,10 +1102,14 @@
       if (send.disabled) return;
       b.remove();
       busy(true);
+      inTurn = true;
       turn(round).then(function () {
-        var update = autoSave();
-        return update.then(function () { busy(false); input.focus(); });
-      }).catch(function (err) { bubble('error', err.message); busy(false); input.focus(); });
+        return flushSave().then(function () {
+          inTurn = false; reloadIfIdle(); busy(false); input.focus();
+        });
+      }).catch(function (err) {
+        inTurn = false; reloadIfIdle(); bubble('error', err.message); busy(false); input.focus();
+      });
     });
     row.appendChild(retryBtn);
     b.appendChild(row);
@@ -985,6 +1134,7 @@
     var conversation = messages.filter(function (m) { return m.role !== 'note'; });
     if (!conversation.length) { bubble('note', d.tCompactNothing); return Promise.resolve(false); }
     busy(true);
+    inTurn = true;
     var status = bubble('note', d.tCompacting);
     if (window.pixelCaterpillar) window.pixelCaterpillar.start();
     return post(d.compactUrl, withModel({ messages: conversation, chat_id: chatId })).then(function (res) {
@@ -999,14 +1149,15 @@
       persist();
       render();
       bubble('note', d.tCompacted.replace('{count}', res.compacted));
-      var update = autoSave();
-      return update.then(function () { return true; });
+      return flushSave().then(function () { return true; });
     }).catch(function (err) {
       if (window.pixelCaterpillar) window.pixelCaterpillar.stop();
       status.remove();
       bubble('error', err.message, new Date().toISOString());
       return false;
-    }).then(function (ok) { busy(false); input.focus(); return ok; });
+    }).then(function (ok) {
+      inTurn = false; reloadIfIdle(); busy(false); input.focus(); return ok;
+    });
   }
 
   function runCommand(text) {
@@ -1299,10 +1450,18 @@
     messages.push(userMessage); persist();
     bubble('user', text, userMessage.created_at);
     busy(true);
+    inTurn = true;
     turn(0).then(function () {
-      var update = autoSave();
-      return update.then(function () { busy(false); input.focus(); });
+      return flushSave().then(function () {
+        inTurn = false;
+        reloadIfIdle();
+        loadHistory().catch(function () { /* the panel is optional */ });
+        busy(false);
+        input.focus();
+      });
     }).catch(function (err) {
+      inTurn = false;
+      reloadIfIdle();
       bubble('error', err.message);
       busy(false);
       input.focus();
@@ -1316,12 +1475,13 @@
     messages = [];
     artifacts = [];
     pendingArtifacts = [];
-    chatId = window.crypto && crypto.randomUUID ? crypto.randomUUID() :
-      'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
-        var r = Math.random() * 16 | 0;
-        return (c === 'x' ? r : (r & 3 | 8)).toString(16);
-      });
-    save(CHAT_KEY, chatId);
+    chatId = newChatId();
+    chatRevision = 0;
+    pendingConflict = false;
+    conflictRetries = 0;
+    saveWanted = false;
+    clearTimeout(saveTimer);
+    saveTimer = null;
     toolServers = null;
     persist();
     resetUsage();
@@ -1330,6 +1490,7 @@
     input.focus();
   }
   function newChat() {
+    if (inTurn) return;  // the running round still writes into this conversation
     var previousChatId = chatId;
     if (!savedChats[previousChatId]) {
       fetch(d.artifactsUrl + '/' + encodeURIComponent(previousChatId), {
@@ -1338,27 +1499,37 @@
         credentials: 'same-origin'
       }).catch(function () { /* nothing to remove */ });
     }
-    setActiveChat(null);
-    resetChat();
+    // Save what is pending first: clearing the active pointer after it keeps
+    // the old chat from becoming "the last chat" again.
+    flushSave().catch(function () { /* runSave already reported it */ }).then(function () {
+      return setActiveChat(null);
+    }).then(function () {
+      resetChat();
+    });
   }
   function deleteCurrentChat() {
+    if (inTurn) return;
     if (!savedChats[chatId] && !messages.some(function (m) { return m.role !== 'note'; })) return;
     if (!window.confirm(d.tDeleteChatConfirm)) return;
-    var request = savedChats[chatId]
-      ? fetch(d.historyUrl + '/' + encodeURIComponent(chatId), {
-        method: 'DELETE',
-        headers: { 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
-        credentials: 'same-origin'
-      })
-      : fetch(d.artifactsUrl + '/' + encodeURIComponent(chatId), {
-        method: 'DELETE',
-        headers: { 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
-        credentials: 'same-origin'
-      });
-    request.then(function (r) {
+    var target = chatId;
+    cancelSaves();
+    saveChain.catch(function () { /* the chat is going away anyway */ }).then(function () {
+      return savedChats[target]
+        ? fetch(d.historyUrl + '/' + encodeURIComponent(target), {
+          method: 'DELETE',
+          headers: { 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
+          credentials: 'same-origin'
+        })
+        : fetch(d.artifactsUrl + '/' + encodeURIComponent(target), {
+          method: 'DELETE',
+          headers: { 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
+          credentials: 'same-origin'
+        });
+    }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      savedChats[chatId] = false;
-      setActiveChat(null);
+      savedChats[target] = false;
+      return setActiveChat(null);
+    }).then(function () {
       resetChat();
       return loadHistory();
     }).catch(function (err) { bubble('error', err.message); });
@@ -1366,6 +1537,62 @@
   document.getElementById('chat-new').addEventListener('click', newChat);
   var deleteChatButton = document.getElementById('chat-delete');
   if (deleteChatButton) deleteChatButton.addEventListener('click', deleteCurrentChat);
+
+  // Keep: give the chat a name and list it under Chat in the workspace menu.
+  var keepButton = document.getElementById('chat-keep');
+  var keepDialog = document.getElementById('chat-keep-dialog');
+  var keepForm = document.getElementById('chat-keep-form');
+  var keepName = document.getElementById('chat-keep-name');
+  function addKeptToNav(name) {
+    var list = document.getElementById('chat-kept-list');
+    if (!list) return;
+    Array.prototype.forEach.call(list.querySelectorAll('li[data-chat-id]'), function (row) {
+      if (row.dataset.chatId === chatId) row.remove();  // keeping again renames
+    });
+    var row = el('li');
+    row.dataset.chatId = chatId;
+    var link = el('a', 'nav-subitem', name);
+    link.href = d.chatUrl + '?chat=' + encodeURIComponent(chatId);
+    row.appendChild(link);
+    list.appendChild(row);
+  }
+  function closeKeepDialog() {
+    if (!keepDialog) return;
+    if (keepDialog.close) keepDialog.close();
+    else keepDialog.removeAttribute('open');
+  }
+  if (keepButton && keepDialog) {
+    keepButton.addEventListener('click', function () {
+      if (!messages.some(function (m) { return m.role !== 'note'; })) {
+        bubble('note', d.tKeepEmpty);
+        return;
+      }
+      keepName.value = '';
+      if (keepDialog.showModal) keepDialog.showModal();
+      else keepDialog.setAttribute('open', '');
+      keepName.focus();
+    });
+    document.getElementById('chat-keep-cancel').addEventListener('click', closeKeepDialog);
+    keepForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var name = keepName.value.trim();
+      if (!name) { keepName.focus(); return; }
+      keepButton.disabled = true;
+      flushSave().then(function () {
+        if (!savedChats[chatId]) return null;  // runSave already showed the error
+        return post(d.historyUrl + '/' + encodeURIComponent(chatId) + '/keep', { name: name }, 'PUT');
+      }).then(function (data) {
+        if (!data) return;
+        chatRevision = (data.chat && data.chat.revision) || chatRevision;
+        addKeptToNav(name);
+        closeKeepDialog();
+        bubble('note', d.tKept.replace('{name}', name));
+        loadHistory().catch(function () { /* the panel is optional */ });
+      }).catch(function (err) {
+        bubble('error', err.message);
+      }).then(function () { keepButton.disabled = false; });
+    });
+  }
 
   // Switching the group: the old group's tools are summarized away first
   // (compact), so the new group's tools start in a nearly empty context.
@@ -1425,11 +1652,17 @@
     }, null, 2), 'application/json;charset=utf-8', 'json');
   });
   function deleteChats(payload) {
-    return fetch(d.historyUrl, {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
-      credentials: 'same-origin',
-      body: JSON.stringify(payload)
+    var touchesCurrent = payload.all || (payload.chat_ids || []).indexOf(chatId) >= 0;
+    if (touchesCurrent) cancelSaves();
+    // Let a save that is already in flight finish before its chat is deleted.
+    var ready = touchesCurrent ? saveChain.catch(function () {}) : Promise.resolve();
+    return ready.then(function () {
+      return fetch(d.historyUrl, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRFToken': d.csrf },
+        credentials: 'same-origin',
+        body: JSON.stringify(payload)
+      });
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (data) {
         if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
@@ -1476,7 +1709,7 @@
   var historyRetention = document.getElementById('chat-history-retention');
   if (historyRetention) {
     historyRetention.addEventListener('change', function () {
-      post(d.historySettingsUrl, { retention_days: Number(historyRetention.value) })
+      post(d.historySettingsUrl, { retention_days: Number(historyRetention.value) }, 'PUT')
         .then(loadHistory)
         .catch(function (err) { bubble('error', err.message); });
     });

@@ -1,0 +1,118 @@
+"""Web chat resumes its conversation from the server, not from the tab."""
+
+import json
+
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support.ui import WebDriverWait
+
+from e2e_seed import USER
+
+CHAT_A = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01"
+CHAT_B = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02"
+CHAT_C = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee03"
+
+
+def _wait_text(browser, text, timeout=10):
+    WebDriverWait(browser.driver, timeout).until(
+        lambda d: text in d.find_element(By.TAG_NAME, "body").text
+    )
+
+
+def _active_chat(live_app, user_id):
+    with live_app.app_context():
+        from mcprack.models import User
+
+        return User.query.filter_by(id=user_id).one().chat_active_id
+
+
+def test_chat_resumes_the_server_side_conversation(live_app, browser):
+    with live_app.app_context():
+        from mcprack.extensions import db
+        from mcprack.models import ChatHistory, User
+
+        user = User.query.filter_by(username=USER[0]).one()
+        db.session.add_all([
+            ChatHistory(
+                user_id=user.id, chat_id=CHAT_A, title="First",
+                messages_json='[{"role":"user","content":"remember the first chat"}]',
+                revision=1,
+            ),
+            ChatHistory(
+                user_id=user.id, chat_id=CHAT_B, title="Second",
+                messages_json='[{"role":"user","content":"remember the second chat"}]',
+                revision=1,
+            ),
+        ])
+        user.chat_active_id = CHAT_A
+        db.session.commit()
+        user_id = user.id
+
+    browser.login(USER)
+    browser.open("/chat/")
+    _wait_text(browser, "remember the first chat")
+
+    # An empty tab (no sessionStorage) still resumes the server's active chat.
+    browser.driver.execute_script("window.sessionStorage.clear();")
+    browser.open("/chat/")
+    _wait_text(browser, "remember the first chat")
+
+    # Opening another saved chat moves the pointer; a reload resumes that one.
+    browser.css("#chat-history summary")[0].click()
+    for row in browser.css("#chat-history-list li"):
+        if "Second" in row.text:
+            row.find_element(By.CSS_SELECTOR, "button").click()
+            break
+    _wait_text(browser, "remember the second chat")
+    WebDriverWait(browser.driver, 10).until(lambda _: _active_chat(live_app, user_id) == CHAT_B)
+    browser.driver.execute_script("window.sessionStorage.clear();")
+    browser.open("/chat/")
+    _wait_text(browser, "remember the second chat")
+
+
+def test_keep_names_the_chat_and_lists_it_in_the_workspace_menu(live_app, browser):
+    with live_app.app_context():
+        from mcprack.extensions import db
+        from mcprack.models import ChatHistory, User, UserServerSelection
+
+        user = User.query.filter_by(username=USER[0]).one()
+        server_id = UserServerSelection.query.filter_by(user_id=user.id).first().server_id
+        db.session.add(ChatHistory(
+            user_id=user.id, chat_id=CHAT_C, title="To keep",
+            messages_json='[{"role":"user","content":"keep me around"}]',
+            excluded_json=json.dumps([server_id]),
+            revision=1,
+        ))
+        db.session.commit()
+
+    browser.login(USER)
+    browser.open("/chat/?chat=" + CHAT_C)
+    _wait_text(browser, "keep me around")
+    # The servers left out of the chat come back with it.
+    WebDriverWait(browser.driver, 10).until(
+        lambda d: d.find_elements(By.CSS_SELECTOR, ".chat-server-item.is-excluded")
+    )
+
+    browser.css("#chat-keep")[0].click()
+    browser.wait_css("#chat-keep-name").send_keys("My kept chat")
+    browser.css("#chat-keep-form button[type=submit]")[0].click()
+
+    WebDriverWait(browser.driver, 10).until(
+        lambda d: any(
+            link.text == "My kept chat"
+            for link in d.find_elements(By.CSS_SELECTOR, "#chat-kept-list .nav-subitem")
+        )
+    )
+    link = [item for item in browser.css("#chat-kept-list .nav-subitem") if item.text == "My kept chat"][0]
+    assert "?chat=" + CHAT_C in link.get_attribute("href")
+
+    with live_app.app_context():
+        from mcprack.models import ChatHistory
+
+        assert ChatHistory.query.filter_by(chat_id=CHAT_C).one().name == "My kept chat"
+
+    # The menu entry reopens the same session.
+    browser.driver.get(link.get_attribute("href"))
+    _wait_text(browser, "keep me around")
+    WebDriverWait(browser.driver, 10).until(
+        lambda d: d.find_elements(By.CSS_SELECTOR, ".chat-server-item.is-excluded")
+    )

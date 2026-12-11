@@ -563,6 +563,16 @@ class ChatHistory(db.Model):
     # later) and a snapshot of the actual server ids (NULL = all selected).
     preset_id = db.Column(db.Integer, nullable=True)
     servers_json = db.Column(db.Text, nullable=True)
+    # Bumped on every update. The browser sends the revision it last saw, so
+    # a stale tab cannot overwrite a newer conversation (chat.history_item).
+    revision = db.Column(db.Integer, nullable=False, default=1, server_default="1")
+    # A name the user gave the chat with Keep (chat.history_keep). Non-NULL
+    # chats are listed under Chat in the workspace menu; NULL ones stay in
+    # the chat history panel only.
+    name = db.Column(db.String(100), nullable=True)
+    # Server ids the user left out of this chat (the strip's disabled
+    # members), restored when the chat is reopened.
+    excluded_json = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
     updated_at = db.Column(db.DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 

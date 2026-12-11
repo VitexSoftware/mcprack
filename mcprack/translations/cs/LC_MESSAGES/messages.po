@@ -3557,3 +3557,30 @@ msgstr "Seznam zdrojů MCP"
 
 msgid "Read an MCP resource"
 msgstr "Přečíst zdroj MCP"
+
+msgid "This chat was changed in another tab or device."
+msgstr "Tento chat byl změněn v jiné kartě nebo zařízení."
+
+msgid "The tool call was interrupted when this chat was reopened."
+msgstr "Volání nástroje bylo přerušeno při znovuotevření chatu."
+
+msgid "Keep"
+msgstr "Ponechat"
+
+msgid "Name this chat and keep it in the workspace menu"
+msgstr "Pojmenovat tento chat a ponechat ho v menu pracovního prostoru"
+
+msgid "Chat “{name}” is now in the workspace menu."
+msgstr "Chat „{name}“ je nyní v menu pracovního prostoru."
+
+msgid "Send a message first - there is nothing to keep yet."
+msgstr "Nejprve pošlete zprávu - zatím není co ponechat."
+
+msgid "Keep this chat"
+msgstr "Ponechat tento chat"
+
+msgid "It will appear under Chat in the workspace menu."
+msgstr "Zobrazí se pod položkou Chat v menu pracovního prostoru."
+
+msgid "Chat name"
+msgstr "Název chatu"

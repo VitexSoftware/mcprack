@@ -162,6 +162,14 @@ class Config:
     # you only ever generate configs for such servers from the web UI.
     PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "")
 
+    # --- Branding ---
+    # Mascot images shown in empty states, on the auth pages and on the error
+    # page. Paths are used as the <img src> directly, so they may point at
+    # anything the deployment serves (put custom artwork in mcprack/static/).
+    # Empty values fall back to the bundled caterpillar images.
+    MASCOT_IMAGE = os.environ.get("MASCOT_IMAGE", "/static/caterpillar-small.png")
+    MASCOT_HERO_IMAGE = os.environ.get("MASCOT_HERO_IMAGE", "/static/caterpillar-hero.png")
+
     # The agent mcprack recommends to its users (catalog card shown first and
     # marked "recommended", `GET /api/v1/me/agent`). `cline` = Cline CLI with
     # `mcprack-sync-cline`; any other RENDERERS key works too.

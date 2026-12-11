@@ -296,6 +296,21 @@ Open http://127.0.0.1:5000, log in with the admin account you just created,
 register a server under **Servers**, then visit the catalog to select it and
 download a config.
 
+### Mascot / branding
+
+The caterpillar mascot can be replaced without touching templates:
+
+```bash
+MASCOT_IMAGE=/static/my-mascot.png        # auth/empty-state mascot (default: /static/caterpillar-small.png)
+MASCOT_HERO_IMAGE=/static/my-hero.png     # login and error page hero (default: /static/caterpillar-hero.png)
+```
+
+Set them in `.env` for development or `/etc/mcprack/env` in production (then
+restart mcprack). The value is used directly as the `<img src>`, so it can be
+any path the deployment serves; put custom artwork in `mcprack/static/` and
+reference it as `/static/<file>`. Empty values fall back to the bundled
+images.
+
 ### Local preview with the LLM server
 
 `make` targets run a preview instance on http://localhost:18765 against a
@@ -1512,11 +1527,17 @@ the favicon, the AppStream icon and `social-preview.png`).
   only at the front and rear, so it pulls its back end up into a loop and
   then stretches its front forward. It rests stiffly like a twig and
   celebrates when the response arrives.
-- The conversation autosaves on the server after every completed turn, so
-  signing in again - in the same browser or on another device - resumes the
-  last chat where it stopped. Every chat is listed in the history panel with
+- The conversation is kept on the server, not in the browser, and is saved
+  after every step (your message, each assistant reply, each tool result), so
+  a closed tab or a crash loses at most the reply that was still in flight.
+  Signing in again - in the same browser or on another device - resumes the
+  last chat where it stopped. A tab that was left behind cannot overwrite a
+  newer version of the same chat: its save is refused and it reloads the
+  server's version. Every chat is listed in the history panel with
   its server group; reopening it restores that group (or the exact servers if
-  the group was changed or deleted since). The server separately stores
+  the group was changed or deleted since) and the servers that were left out
+  of it. **Keep** asks for a name and lists the chat under **Chat** in the
+  Workspace menu; clicking that name reopens the same session. The server separately stores
   persistent tool approvals and the audit entry (`tool_call`,
   `chat: <tool>`) for each executed tool. The system
   prompt is set by the server and the LLM key never reaches the browser.
