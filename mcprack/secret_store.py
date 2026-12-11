@@ -31,6 +31,7 @@ from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from flask import current_app
 
 from . import audit
+from . import config_macros
 from . import env_policy
 from . import vaultwarden
 
@@ -429,7 +430,10 @@ def _compose_env(server, default_secrets, user_secrets, user_non_secret):
     env.update(user_secrets)
     # User's non-secret overrides take precedence over inherited admin config
     env.update(user_non_secret)
-    return env
+    # Installation-wide macros (`{MCPRACK_LLM_URL}`) are expanded on every
+    # read; per-user macros (`{{MCPRACK_LLM_KEY}}`) need the spawn context and
+    # stay literal here (see user_proxy._expand_user_macros).
+    return config_macros.expand_instance_env(env)
 
 
 def _drop_denied(server, values):

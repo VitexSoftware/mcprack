@@ -158,6 +158,35 @@ an explicit `secret_keys` array on the API `PUT` (an empty array clears
 everything rule 3 would have kept), or untick the box in the web editor.
 `mcprack user override reset` followed by a fresh `set` also works.
 
+### Configuration macros
+
+A value may be a macro instead of a fixed string (both in the admin's server
+configuration and in a user's override):
+
+- `{MCPRACK_LLM_URL}` — the LLM gateway address, `PUBLIC_BASE_URL` +
+  `/llm/v1`. It is expanded every time the configuration is read; the macro
+  stays stored, so it follows a change of `PUBLIC_BASE_URL`.
+- `{MCPRACK_LLM_KEY}` — a personal LLM gateway key of the user the server
+  instance runs for. It is minted at the first spawn of that user's instance
+  and reused while the token is valid (the raw key lives only in the private
+  proxy state under `/run/mcprack`), so the gateway ledger `llm_usage` counts
+  the server's calls to that user. It appears on `/account/llm` as
+  `llm:mcp-<server name>` and can be revoked there; the next spawn mints a
+  new one. Only stdio servers (started by mcprack as a local command) get it.
+
+Example for an agent tool that speaks the OpenAI API:
+
+```bash
+OPENAI_BASE_URL={MCPRACK_LLM_URL}
+OPENAI_API_KEY={MCPRACK_LLM_KEY}
+LOCAL_MODEL_NAME=qwen3.5-27b
+```
+
+An unknown macro is left untouched, so a typo stays visible in the process
+environment. `{MCPRACK_LLM_KEY}` needs a configured gateway
+(`LLM_UPSTREAM_*` or `LLM_OPENROUTER_*`), and both macros need
+`PUBLIC_BASE_URL`.
+
 ## Quick path: template + fine-tuning
 
 1. Create a template once for a class of user (e.g. "field-support"):

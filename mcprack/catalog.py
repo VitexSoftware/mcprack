@@ -902,6 +902,10 @@ def _resolve_bearer_proxy_user():
 
 
 _MAX_CLIENT_ERROR_CHARS = 500
+# Gateway/API keys have a recognisable shape; masking them by shape as well
+# as by value catches a key that was resolved after the env snapshot was
+# taken (the per-user macro is expanded at spawn time).
+_TOKEN_SHAPE = re.compile(r"mcpk_[A-Za-z0-9_-]{16,}")
 
 
 def _redact_env_values(text, env):
@@ -912,7 +916,7 @@ def _redact_env_values(text, env):
     so it must not become a credential read-back channel."""
     for value in sorted((v for v in (env or {}).values() if v and len(str(v)) > 3), key=len, reverse=True):
         text = text.replace(str(value), "***")
-    return text
+    return _TOKEN_SHAPE.sub("***", text)
 
 
 def _serve_user_proxy_mcp(user, server_id, require_selection=True):

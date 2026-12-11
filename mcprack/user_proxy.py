@@ -1,5 +1,6 @@
 import contextlib
 import fcntl
+import hashlib
 import http.client
 import json
 import logging
@@ -852,6 +853,92 @@ def _effective_args(server, args, env_keys=()):
     return list(args[:-1]) + flags + list(args[-1:])
 
 
+def _previous_env(paths, server_name):
+    """The env of the instance that last ran for this pair, from its config
+    file - the only place the resolved per-user macros survive a restart."""
+    try:
+        data = json.loads(paths["config"].read_text())
+        return (data.get("mcpServers") or {}).get(server_name, {}).get("env") or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _llm_key_usable(raw, user_id):
+    """Whether `raw` is still a live LLM gateway key of `user_id`."""
+    from . import llm_gateway
+    from .models import ApiToken
+
+    if not isinstance(raw, str) or not raw.startswith("mcpk_"):
+        return False
+    token = ApiToken.query.filter_by(token_hash=hashlib.sha256(raw.encode()).hexdigest()).first()
+    return (
+        token is not None
+        and token.user_id == user_id
+        and token.revoked_at is None
+        and not token.is_expired
+        and token.allows_any((llm_gateway.LLM_SCOPE,))
+    )
+
+
+def _expand_user_macros(env, paths, server_name, user_id):
+    """Resolve per-user `{NAME}` macros in a spawn environment.
+
+    `{MCPRACK_LLM_KEY}` becomes a personal LLM gateway key, so the gateway
+    ledger counts this server's tokens to the user it runs for. The key is
+    minted once and then read back from the instance's previous config while
+    its token is still valid: a restart must not revoke the key of a tool call
+    that is still running, and a new key on every relay would also make the
+    desired config differ every time - restarting the proxy on every request.
+
+    Called under the (user, server) lock, so two workers cannot mint
+    competing keys for the same pair."""
+    from . import config_macros, llm_gateway
+    from .extensions import db
+    from .models import User
+
+    names = config_macros.user_macro_names(env)
+    if not names:
+        return env
+
+    values = {}
+    if "MCPRACK_LLM_KEY" in names:
+        if not llm_gateway.enabled():
+            logger.warning(
+                "server '%s' uses {MCPRACK_LLM_KEY} but the LLM gateway has no upstream configured",
+                server_name,
+            )
+        else:
+            macro_keys = [
+                key for key, value in env.items()
+                if "{MCPRACK_LLM_KEY}" in str(value)
+            ]
+            previous = _previous_env(paths, server_name)
+            candidates = {previous.get(key) for key in macro_keys} - {None}
+            raw = next(iter(candidates)) if len(candidates) == 1 else None
+            if not (raw and _llm_key_usable(raw, user_id)):
+                user = db.session.get(User, user_id)
+                if user is not None:
+                    try:
+                        raw, _token = llm_gateway.mint_llm_key(user, client=f"mcp-{server_name}")
+                    except Exception as exc:
+                        db.session.rollback()
+                        logger.exception(
+                            "could not mint an LLM gateway key for user %s, server '%s'",
+                            user_id, server_name,
+                        )
+                        raise UserProxyError(
+                            f"Could not mint an LLM gateway key for '{server_name}': {exc}",
+                            kind="llm_key",
+                            public=f"The LLM gateway key for '{server_name}' could not be created.{_ASK_ADMIN}",
+                        ) from exc
+                    logger.info(
+                        "minted an LLM gateway key for user %s, server '%s'", user_id, server_name
+                    )
+            if raw:
+                values["MCPRACK_LLM_KEY"] = raw
+    return config_macros.expand_user_env(env, values)
+
+
 def ensure_user_server_proxy(user_id, server_id, server_name, command, args, env, server=None):
     """Return the port of a live proxy for this (user, server), starting or
     restarting it as needed, and raise UserProxyError when it will not come
@@ -879,6 +966,7 @@ def ensure_user_server_proxy(user_id, server_id, server_name, command, args, env
 
     with _serialized(user_id, server_id):
         paths = _paths(user_id, server_id)
+        env = _expand_user_macros(env, paths, server_name, user_id)
         recorded_port = _read_port(paths["port"])
         port = recorded_port if recorded_port else _port_for(user_id, server_id)
 

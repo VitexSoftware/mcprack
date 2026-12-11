@@ -1,3 +1,13 @@
+mcprack (1.13.0-1) UNRELEASED; urgency=medium
+
+  * Configuration macros in server env values: {MCPRACK_LLM_URL} expands to
+    PUBLIC_BASE_URL + /llm/v1 and {MCPRACK_LLM_KEY} to a personal LLM gateway
+    key of the user the server instance runs for (minted on first spawn,
+    reused while valid), so an MCP server such as cc-token-saver uses the
+    gateway and its tokens are counted per user in llm_usage.
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Fri, 11 Dec 2026 05:00:00 +0100
+
 mcprack (1.11.0-1) UNRELEASED; urgency=medium
 
   * LLM gateway /llm/v1: OpenAI-compatible proxy in front of llama-
