@@ -15,6 +15,7 @@
 ![Packaging: deb](https://img.shields.io/badge/packaging-.deb-red?logo=debian&logoColor=white)
 ![MCP: Model Context Protocol](https://img.shields.io/badge/MCP-Model%20Context%20Protocol-orange)
 ![Self-hosted](https://img.shields.io/badge/deployment-self--hosted%20%2F%20intranet-informational)
+[![wakatime](https://wakatime.com/badge/user/5abba9ca-813e-43ac-9b5f-b1cfdf3dc1c7/project/c5e6dd4e-2729-4ff0-916a-fc9d98fe2d1c.svg)](https://wakatime.com/badge/user/5abba9ca-813e-43ac-9b5f-b1cfdf3dc1c7/project/c5e6dd4e-2729-4ff0-916a-fc9d98fe2d1c)
 
 </div>
 
