@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import fcntl
 import json
 import mimetypes
 import os
@@ -153,6 +154,80 @@ def from_base64(user_id, chat_id, name, mime_type, encoded):
     return _write_bytes(user_id, chat_id, name, mime_type, data, "mcp")
 
 
+def from_text(user_id, chat_id, name, mime_type, text, source="agent"):
+    """A file the chat itself creates (an LLM tool writing its output)."""
+    if not isinstance(text, str):
+        raise ChatArtifactError("file content must be text")
+    return _write_bytes(
+        user_id,
+        chat_id,
+        name,
+        mime_type or "text/plain",
+        text.encode("utf-8"),
+        source,
+    )
+
+
+_TEXT_MIME_TYPES = {
+    "application/json",
+    "application/xml",
+    "application/yaml",
+    "application/x-yaml",
+    "application/toml",
+    "application/csv",
+    "application/sql",
+    "application/javascript",
+    "application/x-javascript",
+    "application/x-ndjson",
+    "application/x-sh",
+    "application/x-httpd-php",
+    # SVG is XML text: the model reads and writes it as text, and a browser
+    # must never run it from our origin (see _inline_safe in chat.py).
+    "image/svg+xml",
+}
+_TEXT_MIME_SUFFIXES = ("+json", "+xml", "+yaml")
+
+
+def is_text(mime_type):
+    """Can this artifact be put into a prompt as text?"""
+    mime = str(mime_type or "").split(";", 1)[0].strip().lower()
+    return (
+        mime.startswith("text/")
+        or mime in _TEXT_MIME_TYPES
+        or mime.endswith(_TEXT_MIME_SUFFIXES)
+    )
+
+
+def read_bytes(user_id, chat_id, artifact_id, limit):
+    """(metadata, at most `limit` bytes) of a file the caller owns."""
+    item, path = metadata(user_id, chat_id, artifact_id)
+    limit = max(0, int(limit))
+    with path.open("rb") as handle:
+        data = handle.read(limit + 1)
+    return item, data
+
+
+def inline_text(user_id, chat_id, artifact_id, limit):
+    """(metadata, text, truncated) for a text-like artifact, or (metadata,
+    None, False) for binary content the prompt cannot carry."""
+    item, data = read_bytes(user_id, chat_id, artifact_id, limit)
+    if not is_text(item["mime_type"]):
+        return item, None, False
+    limit = max(0, int(limit))
+    truncated = len(data) > limit
+    return item, data[:limit].decode("utf-8", "replace"), truncated
+
+
+def image_data_url(user_id, chat_id, artifact_id, limit):
+    """(metadata, data URL) for an image small enough to send to a vision
+    model, or (metadata, None)."""
+    item, data = read_bytes(user_id, chat_id, artifact_id, limit)
+    if not str(item["mime_type"]).startswith("image/") or len(data) > int(limit):
+        return item, None
+    encoded = base64.b64encode(data[: int(limit)]).decode("ascii")
+    return item, f"data:{item['mime_type']};base64,{encoded}"
+
+
 def metadata(user_id, chat_id, artifact_id):
     artifact_id = validate_artifact_id(artifact_id)
     path = chat_dir(user_id, chat_id) / artifact_id
@@ -258,4 +333,3 @@ def parse_backend_reference(token):
         return int(payload["u"]), validate_chat_id(payload["c"]), validate_artifact_id(payload["a"])
     except (BadSignature, SignatureExpired, KeyError, TypeError, ValueError) as exc:
         raise ChatArtifactError("invalid or expired artifact reference") from exc
-import fcntl

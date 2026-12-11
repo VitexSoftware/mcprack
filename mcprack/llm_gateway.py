@@ -450,6 +450,7 @@ def engine_for(up, model):
         "api_key": up["api_key"] or "none",
         "headers": dict(up.get("headers") or {}),
         "upstream_provider": model.provider or "local",
+        "supports_vision": bool(model.supports_vision),
         "reasoning_efforts": model.efforts(),
         "thinking_toggle": bool(model.thinking_toggle),
         "ledger_model": model,

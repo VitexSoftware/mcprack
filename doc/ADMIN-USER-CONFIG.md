@@ -113,14 +113,28 @@ The server strip under the chat shows only the servers the user subscribed to.
 ### Chat files, quotas and saved chats
 
 Chat files are private MCprack storage, not links to intranet MCP backends.
-The model uses `artifact_id` values; MCprack resolves them to a same-host path
-for stdio servers or a short-lived signed download URL for network servers.
-Standard MCP image content is stored as an artifact and shown inline.
+Files you attach are sent with that message: text files (SVG included) go
+into the prompt, raster images to a model marked `supports_vision`, and any
+file stays available to tools by `artifact_id`. MCprack resolves an
+`artifact_id` (or `artifact:<id>`)
+to a same-host path for stdio servers or a short-lived signed download URL for
+network servers; `CHAT_ARTIFACT_BACKEND_BASE_URL` sets the base of that URL for
+backends that cannot use `PUBLIC_BASE_URL`. Standard MCP image content is
+stored as an artifact and shown inline.
+
+The model also gets a few tools of the chat itself, next to the MCP servers'
+tools: `mcprack_files_list`, `mcprack_files_read` and `mcprack_files_write`
+(list, read and save files of this chat - a saved file can be downloaded by the
+user and passed to tools later) and `mcprack_resources_list` /
+`mcprack_resources_read` (pull a resource of a selected MCP server into the
+chat). Reads are read-only; saving a file needs the usual approval.
 
 The default total quota is `CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES` (256 MiB) per
 user. Admin → Users → edit can override it in MB, leave it blank to inherit the
-default, or set `0` to disable files. Context and quota progress bars share the
-composer row at equal width.
+default, or set `0` to disable files. `CHAT_ARTIFACT_INLINE_MAX_BYTES` bounds how
+much of one text file reaches the prompt and
+`CHAT_ARTIFACT_INLINE_IMAGE_MAX_BYTES` how large an image may be for a vision
+model. Context and quota progress bars share the composer row at equal width.
 
 Chats remain tab-local until the user clicks **Save chat**. Once saved, that
 chat keeps its files, can be reopened later, and autosaves after completed

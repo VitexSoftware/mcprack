@@ -94,7 +94,7 @@ def test_too_many_tools_route_to_the_servers_the_message_needs(client, small):
     data = resp.get_json()
     router, answer = small["calls"]["llm"]
     assert "InvokeAI" in router["messages"][1]["content"] and "AbraFlexi" in router["messages"][1]["content"]
-    names = {t["function"]["name"] for t in answer["tools"]}
+    names = {t["function"]["name"] for t in answer["tools"] if not t["function"]["name"].startswith("mcprack_")}
     assert names and all(name.startswith("invokeai_") for name in names)
     assert data["tool_servers"] == [small["ids"]["invokeai"]]
     assert "InvokeAI" in data["note"]
@@ -172,7 +172,7 @@ def test_excluded_servers_are_left_out_of_the_request(client, small):
     })
     assert resp.status_code == 200
     assert len(small["calls"]["llm"]) == 1  # both tools fit now: no routing request
-    names = {t["function"]["name"] for t in small["calls"]["llm"][0]["tools"]}
+    names = {t["function"]["name"] for t in small["calls"]["llm"][0]["tools"] if not t["function"]["name"].startswith("mcprack_")}
     assert names and all(name.startswith("invokeai_") for name in names)
     context = client.post("/chat/api/context", json={
         "messages": [{"role": "user", "content": "x"}], "servers": [small["ids"]["invokeai"]],

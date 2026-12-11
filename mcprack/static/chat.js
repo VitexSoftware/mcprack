@@ -25,6 +25,7 @@
   var contextTimer;
   var contextVersion = 0;
   var artifacts = [];
+  var pendingArtifacts = [];
   var usageBytes = 0;
   var quotaBytes = 0;
   var savedChats = {};
@@ -357,20 +358,24 @@
     }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       artifacts = artifacts.filter(function (candidate) { return candidate.id !== item.id; });
+      pendingArtifacts = pendingArtifacts.filter(function (candidate) { return candidate.id !== item.id; });
       usageBytes = Math.max(0, usageBytes - (item.size || 0));
       renderArtifactList();
       updateQuotaMeter();
     });
   }
 
-  function addArtifact(item) {
+  function addArtifact(item, asPending) {
     if (!artifacts.some(function (candidate) { return candidate.id === item.id; })) {
       artifacts.push(item);
       usageBytes += item.size || 0;
-      renderArtifactList();
-      updateQuotaMeter();
-      scheduleContext();
     }
+    if (asPending && !pendingArtifacts.some(function (candidate) { return candidate.id === item.id; })) {
+      pendingArtifacts.push(item);
+    }
+    renderArtifactList();
+    updateQuotaMeter();
+    scheduleContext();
   }
 
   function renderArtifactList() {
@@ -382,13 +387,16 @@
       return;
     }
     list.hidden = false;
+    var pendingIds = {};
+    pendingArtifacts.forEach(function (item) { pendingIds[item.id] = true; });
     artifacts.forEach(function (item) {
-      var row = el('li', 'chat-artifact-item');
+      var row = el('li', 'chat-artifact-item' + (pendingIds[item.id] ? ' is-pending' : ''));
       var link = el('a', null, item.name || item.id);
       link.href = item.url;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       row.appendChild(link);
+      if (pendingIds[item.id]) row.appendChild(el('span', 'badge badge-info', d.tNextMessage));
       row.appendChild(el('span', 'text-sm text-muted', item.id));
       var remove = el('button', 'btn btn-secondary btn-sm', d.tRemove);
       remove.type = 'button';
@@ -556,7 +564,7 @@
           }).then(function (r) {
             return r.json().catch(function () { return {}; }).then(function (data) {
               if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
-              addArtifact(data.artifact);
+              addArtifact(data.artifact, true);
             });
           });
         });
@@ -669,9 +677,15 @@
     return card;
   }
 
+  // Images the browser may show from our origin; SVG is a text/download only
+  // (it can run script when opened directly).
+  function previewableArtifact(item) {
+    return !!(item && item.mime_type && /^image\/(png|jpe?g|gif|webp|bmp)$/.test(item.mime_type));
+  }
+
   function renderArtifact(parent, item) {
     var wrap = el('div', 'chat-tool-artifact');
-    if (item.mime_type && item.mime_type.indexOf('image/') === 0 && item.source === 'mcp') {
+    if (previewableArtifact(item)) {
       var image = el('img', 'chat-tool-artifact-image');
       image.src = item.url;
       image.alt = item.name;
@@ -698,7 +712,7 @@
     // A generated image is the answer the user waits for: show it in the
     // conversation, not only inside the collapsed result.
     (items || []).forEach(function (item) {
-      if (!item || item.source !== 'mcp' || !item.mime_type || item.mime_type.indexOf('image/') !== 0) return;
+      if (!previewableArtifact(item)) return;
       var link = el('a', 'chat-tool-image');
       link.href = item.url;
       link.target = '_blank';
@@ -735,7 +749,7 @@
       function finish(text, isError, items) {
         setToolRunning(card, false);
         showResult(card, text, isError, items);
-        (items || []).forEach(addArtifact);
+        (items || []).forEach(function (item) { addArtifact(item); });
         resolve({
           role: 'tool', tool_call_id: call.id, content: text,
           artifacts: items || []
@@ -1199,13 +1213,18 @@
   form.addEventListener('submit', function (ev) {
     ev.preventDefault();
     var text = input.value.trim();
-    if ((!text && !artifacts.length) || send.disabled) return;
+    if ((!text && !pendingArtifacts.length) || send.disabled) return;
     if (text.charAt(0) === '/' && runCommand(text)) { input.value = ''; return; }
     toolServers = null;
-    if (!text) text = 'Process the attached file' + (artifacts.length > 1 ? 's' : '') + '.';
+    if (!text) text = 'Process the attached file' + (pendingArtifacts.length > 1 ? 's' : '') + '.';
     if (!messages.length) log.textContent = '';
     input.value = '';
     var userMessage = { role: 'user', content: text, created_at: new Date().toISOString() };
+    if (pendingArtifacts.length) {
+      userMessage.artifact_ids = pendingArtifacts.map(function (item) { return item.id; });
+      pendingArtifacts = [];
+      renderArtifactList();
+    }
     messages.push(userMessage); persist();
     bubble('user', text, userMessage.created_at);
     busy(true);
@@ -1231,6 +1250,7 @@
     }).catch(function () { /* saved chats keep their files */ });
     messages = [];
     artifacts = [];
+    pendingArtifacts = [];
     chatId = window.crypto && crypto.randomUUID ? crypto.randomUUID() :
       'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
         var r = Math.random() * 16 | 0;

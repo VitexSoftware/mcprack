@@ -1397,6 +1397,7 @@ RECOMMENDED_LLM_CONTEXT_WINDOW=131072                   # the server's real -c; 
 #RECOMMENDED_LLM_API_KEY=none                           # handed to every user!
 #RECOMMENDED_LLM_REASONING_EFFORTS=low,medium,high      # web chat: effort picker
 #RECOMMENDED_LLM_THINKING_TOGGLE=true                   # web chat: "Off" (enable_thinking=false)
+#RECOMMENDED_LLM_SUPPORTS_VISION=true                   # web chat: send attached images
 ```
 
 **Context budget.** Set `RECOMMENDED_LLM_CONTEXT_WINDOW` to exactly what the
@@ -1525,10 +1526,19 @@ the favicon, the AppStream icon and `social-preview.png`).
   shows an unknown limit when `RECOMMENDED_LLM_CONTEXT_WINDOW` is not configured.
 - **Chat files and saved chats:** attachments and MCP-generated files are held
   privately by MCprack, so an intranet-only backend never has to be reachable
-  by the browser. Tools receive an `artifact_id` resolved on the server, and
-  standard MCP `image` outputs are displayed inline. Saved chats retain their
-  files; users may delete them, and administrators can do so from the user
-  editor or REST API. The quota meter sits beside the context meter.
+  by the browser. A file you attach is sent with that message: text files
+  (SVG included) go into the prompt, raster images to a vision model
+  (`supports_vision`), other binary files stay available by `artifact_id`.
+  Downloads are served inline only for types a browser renders safely (PNG,
+  JPEG, GIF, WebP, BMP, plain text, PDF); SVG, HTML and the rest are
+  attachments, never script running in MCprack's origin. Tools receive an `artifact_id`
+  resolved on the server (a path for stdio servers, a short-lived signed URL
+  for network servers; `artifact:<id>` is accepted too), and standard MCP
+  `image` outputs are displayed inline. The model can list, read and save chat
+  files with the `mcprack_files_*` tools, and pull a server's MCP resources
+  into the chat with `mcprack_resources_*`. Saved chats retain their files;
+  users may delete them, and administrators can do so from the user editor or
+  REST API. The quota meter sits beside the context meter.
 - **Permission:** Admin → Users → *May use the chat* (API: `chat_allowed` on
   `/api/v1/admin/users/<id>`). Allowed by default, so the chat is ready for
   everybody as soon as a working LLM is configured; untick it to take it away
@@ -1559,6 +1569,10 @@ the favicon, the AppStream icon and `social-preview.png`).
 | `CHAT_ARTIFACT_MAX_BYTES` | `16777216` | Maximum size of one artifact |
 | `CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES` | `268435456` | Default total quota per user |
 | `CHAT_ARTIFACT_TTL_SECONDS` | `86400` | Expiry for files in chats that were not saved |
+| `CHAT_ARTIFACT_INLINE_MAX_BYTES` | `65536` | Text of one file the chat puts into the prompt |
+| `CHAT_ARTIFACT_INLINE_IMAGE_MAX_BYTES` | `8388608` | Largest image sent to a vision model |
+| `CHAT_ARTIFACT_BACKEND_BASE_URL` | `PUBLIC_BASE_URL` | Base URL MCP backends fetch chat files from |
+| `CHAT_ARTIFACT_BACKEND_TOKEN_TTL` | `300` | Lifetime of a signed file URL handed to a backend |
 
 Long conversations are cut to the LLM's context window per request (the tab
 keeps the whole history) - see *Context budget* under
@@ -1603,7 +1617,10 @@ A model can also offer reasoning control, shown as a second picker:
 --reasoning-efforts low,medium,high --thinking-toggle`, the admin API
 `/api/v1/admin/llm/models` (`reasoning_efforts` as a list or a comma-separated
 string), or, without the gateway, `RECOMMENDED_LLM_REASONING_EFFORTS` and
-`RECOMMENDED_LLM_THINKING_TOGGLE=true`.
+`RECOMMENDED_LLM_THINKING_TOGGLE=true`. A model that can view images is marked
+with `supports_vision` (admin API/`mcprack llm model set --vision`), or
+`RECOMMENDED_LLM_SUPPORTS_VISION=true` without the gateway; attached images
+are then sent as image parts instead of being only listed.
 
 ### Claude Code
 

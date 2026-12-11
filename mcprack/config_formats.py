@@ -515,6 +515,8 @@ def recommended_llm(cfg, user=None):
         llm["reasoning_efforts"] = efforts
     if str(cfg.get("RECOMMENDED_LLM_THINKING_TOGGLE") or "").strip().lower() in ("1", "true", "yes", "on"):
         llm["thinking_toggle"] = True
+    if str(cfg.get("RECOMMENDED_LLM_SUPPORTS_VISION") or "").strip().lower() in ("1", "true", "yes", "on"):
+        llm["supports_vision"] = True
     price_input = float(cfg.get("CHAT_PRICE_INPUT_PER_MTOK") or 0)
     price_output = float(cfg.get("CHAT_PRICE_OUTPUT_PER_MTOK") or 0)
     if price_input or price_output:

@@ -63,6 +63,7 @@ MAX_MESSAGE_CHARS = 100_000
 MAX_TOTAL_CHARS = 600_000
 MAX_TOOLS = 128
 MAX_TOOL_RESULT_CHARS = 30_000
+MAX_INLINE_ARTIFACTS = 12  # files attached to one user message
 MAX_LLM_RESPONSE_BYTES = 4 * 1024 * 1024
 TOOLS_TTL_SECONDS = 120
 MAX_PRESET_SERVERS = 50
@@ -621,7 +622,22 @@ def _clean_messages(raw):
             raise ChatError("a message is missing or too long")
         total += len(content)
         if role == "user":
-            cleaned.append({"role": "user", "content": content})
+            message = {"role": "user", "content": content}
+            attached = item.get("artifact_ids")
+            if attached is not None:
+                if (
+                    not isinstance(attached, list)
+                    or len(attached) > MAX_INLINE_ARTIFACTS
+                    or not all(isinstance(artifact_id, str) for artifact_id in attached)
+                ):
+                    raise ChatError("malformed message attachments")
+                for artifact_id in attached:
+                    try:
+                        chat_artifacts.validate_artifact_id(artifact_id)
+                    except chat_artifacts.ChatArtifactError as exc:
+                        raise ChatError("malformed message attachments") from exc
+                message["artifact_ids"] = list(dict.fromkeys(attached))
+            cleaned.append(message)
         elif role == "tool":
             call_id = item.get("tool_call_id")
             if not isinstance(call_id, str) or not call_id or len(call_id) > 128:
@@ -680,6 +696,32 @@ def _server_label(scope, server_id):
     return str(server_id)
 
 
+def _scope_server(scope, name):
+    """The server in scope a tool argument names (name or label)."""
+    wanted = str(name or "").strip().lower()
+    for server in scope:
+        if wanted and wanted in (server.name.lower(), (server.label or "").lower()):
+            return server
+    raise ChatError(f"unknown MCP server: {wanted[:100] or '(empty)'}")
+
+
+def _tool_meta(entry, servers_by_id):
+    """One tool entry as the chat page shows it (icon and page of its server)."""
+    server = servers_by_id.get(entry["server_id"])
+    return {
+        "title": entry["title"],
+        "server": entry["server"],
+        "server_id": entry["server_id"],
+        "server_icon_url": url_for("catalog.server_icon", server_id=server.id) if server else None,
+        "server_page_url": url_for("catalog.server_page", server_uuid=server.uuid) if server else None,
+        "read_only": entry["read_only"],
+        "always_approved": entry["always_approved"],
+        "destructive": entry["destructive"],
+        "tool_name": entry["name"],
+    }
+
+
+
 def _tools_budget(budget, system, messages):
     """Tokens the tool definitions may take: their configured share of the
     input budget, or more when the conversation leaves room for it."""
@@ -719,20 +761,23 @@ def _route_servers(llm, entries, scope, messages, timeout, usage):
     return None
 
 
-def _plan_request_tools(llm, entries, scope, messages, system, budget, routed, usage, timeout):
+def _plan_request_tools(llm, entries, scope, messages, system, budget, routed, usage, timeout, extra_tools=()):
     """(tools for the LLM, routed server ids or None, left-out server ids).
 
     All tools when they fit their budget; else the servers the model picked
     for this turn (`routed`, from the page, or a routing request), always
-    with the servers whose tools it already called in this turn."""
+    with the servers whose tools it already called in this turn. `extra_tools`
+    (the chat's own file tools) are always sent and their size is reserved
+    from the MCP tools' budget."""
+    extra_tools = list(extra_tools)
     if not entries:
-        return [], None, []
+        return extra_tools, None, []
     if budget is None:
-        return _llm_tools(entries), None, []
-    tools_budget = _tools_budget(budget, system, messages)
+        return [*_llm_tools(entries), *extra_tools], None, []
+    tools_budget = max(0, _tools_budget(budget, system, messages) - _estimate_tokens(extra_tools))
     tools, _sent, left_out, _compacted = chat_context.plan_tools(entries, tools_budget)
     if not left_out:
-        return tools, None, []
+        return [*tools, *extra_tools], None, []
     scope_ids = {server.id for server in scope}
     if routed is not None:
         chosen = [sid for sid in routed if sid in scope_ids]
@@ -745,7 +790,7 @@ def _plan_request_tools(llm, entries, scope, messages, system, budget, routed, u
     wanted = must + [sid for sid in chosen if sid not in must]
     tools, sent, _left, _compacted = chat_context.plan_tools(entries, tools_budget, wanted)
     every = chat_context.server_order(entries)
-    return tools, sent, [sid for sid in every if sid not in sent]
+    return [*tools, *extra_tools], sent, [sid for sid in every if sid not in sent]
 
 
 def _tool_call_signature(call):
@@ -995,11 +1040,201 @@ def _artifact_prompt(items):
         "User-provided or MCP-created chat files are available by artifact_id.",
         "To use one as a tool file/path argument, pass its exact artifact_id as the string value;",
         "mcprack resolves it securely before the MCP backend receives the call.",
+        "Use mcprack_files_list and mcprack_files_read to see the files in this chat,",
+        "and mcprack_files_write to save an answer or generated text as a downloadable file.",
         "Available artifacts:",
     ]
     for item in items:
         lines.append(f"- artifact_id={item['id']} name={item['name']} mime={item['mime_type']} size={item['size']}")
     return "\n".join(lines)
+
+
+def _attachment_block(item, text, truncated):
+    header = (
+        f"[Attached file: {item['name']} ({item['mime_type']}, {item['size']} bytes, "
+        f"artifact_id={item['id']})]"
+    )
+    if text is None:
+        return (
+            f"{header}\nThe content is binary and is not shown here. Pass artifact_id={item['id']} "
+            "as an argument of a tool that accepts a file, or read it with mcprack_files_read."
+        )
+    note = ""
+    if truncated:
+        note = (
+            f"\n[... shortened; read the rest with mcprack_files_read(artifact_id=\"{item['id']}\") "
+            "or pass the artifact_id to a tool]"
+        )
+    return f"{header}\n```\n{text}{note}\n```"
+
+
+def _inline_attachments(messages, llm, chat_id):
+    """Put the files attached to the latest user message into it.
+
+    The browser sends artifact ids only; the content is read here from private
+    storage. Text is appended to the message and images become content parts
+    when the model supports vision. Older messages keep their text - the model
+    can re-read a file with the chat file tools. Returns (messages, image
+    data URLs); the per-message artifact ids never reach the LLM."""
+    stripped, attached = [], {}
+    for index, message in enumerate(messages):
+        ids = message.get("artifact_ids")
+        stripped.append({key: value for key, value in message.items() if key != "artifact_ids"})
+        if ids:
+            attached[index] = ids
+    last_user = max((index for index, message in enumerate(messages) if message["role"] == "user"), default=None)
+    last = last_user if last_user in attached else None
+    if chat_id is None or last is None:
+        return stripped, []
+    available = {item["id"]: item for item in chat_artifacts.list_for_chat(current_user.id, chat_id)}
+    text_limit = int(current_app.config.get("CHAT_ARTIFACT_INLINE_MAX_BYTES", 64 * 1024))
+    image_limit = int(current_app.config.get("CHAT_ARTIFACT_INLINE_IMAGE_MAX_BYTES", 8 * 1024 * 1024))
+    blocks, images = [], []
+    for artifact_id in attached[last]:
+        item = available.get(artifact_id)
+        if item is None:
+            blocks.append(f"[Attached file {artifact_id} is no longer available]")
+            continue
+        try:
+            if str(item["mime_type"]).startswith("image/") and not chat_artifacts.is_text(item["mime_type"]):
+                url = None
+                if llm.get("supports_vision"):
+                    _item, url = chat_artifacts.image_data_url(
+                        current_user.id, chat_id, artifact_id, image_limit
+                    )
+                if url:
+                    images.append(url)
+                    blocks.append(f"[Attached image: {item['name']} (artifact_id={item['id']})]")
+                else:
+                    reason = "it is too large to send" if llm.get("supports_vision") else "this model cannot view images"
+                    blocks.append(
+                        f"[Attached image: {item['name']} ({item['mime_type']}, {item['size']} bytes, "
+                        f"artifact_id={item['id']}) - {reason}; pass the artifact_id to a tool that accepts it]"
+                    )
+            else:
+                _item, text, truncated = chat_artifacts.inline_text(
+                    current_user.id, chat_id, artifact_id, text_limit
+                )
+                blocks.append(_attachment_block(item, text, truncated))
+        except chat_artifacts.ChatArtifactError:
+            blocks.append(f"[Attached file {artifact_id} is no longer available]")
+    message = dict(stripped[last])
+    message["content"] = (message["content"] + "\n\n" + "\n\n".join(blocks)).strip()
+    stripped[last] = message
+    return stripped, images
+
+
+def _attach_images(messages, images):
+    """Wrap the latest user message into text + image parts (vision models)."""
+    if not images:
+        return messages
+    last = max((index for index, message in enumerate(messages) if message["role"] == "user"), default=None)
+    if last is None or not isinstance(messages[last].get("content"), str):
+        return messages
+    updated = list(messages)
+    message = dict(updated[last])
+    message["content"] = [
+        {"type": "text", "text": message["content"]},
+        *[{"type": "image_url", "image_url": {"url": url}} for url in images],
+    ]
+    updated[last] = message
+    return updated
+
+
+def _builtin_tools():
+    """Tools the chat itself offers next to the MCP servers' tools: the files
+    of this chat and the resources of a server in scope."""
+    return {
+        "mcprack_files_list": {
+            "server_id": None,
+            "server": "mcprack",
+            "name": "mcprack_files_list",
+            "title": _("List chat files"),
+            "description": "List the files in this chat: artifact id, name, MIME type, size and origin.",
+            "schema": {"type": "object", "properties": {}},
+            "read_only": True,
+            "destructive": False,
+            "fingerprint": "builtin:files-list",
+            "always_approved": False,
+            "builtin": "files_list",
+        },
+        "mcprack_files_read": {
+            "server_id": None,
+            "server": "mcprack",
+            "name": "mcprack_files_read",
+            "title": _("Read a chat file"),
+            "description": "Read one file of this chat by its artifact id.",
+            "schema": {
+                "type": "object",
+                "properties": {"artifact_id": {"type": "string", "description": "The artifact id from mcprack_files_list."}},
+                "required": ["artifact_id"],
+            },
+            "read_only": True,
+            "destructive": False,
+            "fingerprint": "builtin:files-read",
+            "always_approved": False,
+            "builtin": "files_read",
+        },
+        "mcprack_files_write": {
+            "server_id": None,
+            "server": "mcprack",
+            "name": "mcprack_files_write",
+            "title": _("Save a chat file"),
+            "description": "Save text (an answer, report, code, CSV...) as a file in this chat, so the user can download it and tools can use it.",
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "File name, e.g. report.md."},
+                    "mime_type": {"type": "string", "description": "MIME type; defaults to text/plain."},
+                    "content": {"type": "string", "description": "The file content."},
+                },
+                "required": ["name", "content"],
+            },
+            "read_only": False,
+            "destructive": False,
+            "fingerprint": "builtin:files-write",
+            "always_approved": False,
+            "builtin": "files_write",
+        },
+        "mcprack_resources_list": {
+            "server_id": None,
+            "server": "mcprack",
+            "name": "mcprack_resources_list",
+            "title": _("List MCP resources"),
+            "description": "List the resources (files, documents) one MCP server in this chat offers.",
+            "schema": {
+                "type": "object",
+                "properties": {"server": {"type": "string", "description": "The MCP server name or label."}},
+                "required": ["server"],
+            },
+            "read_only": True,
+            "destructive": False,
+            "fingerprint": "builtin:resources-list",
+            "always_approved": False,
+            "builtin": "resources_list",
+        },
+        "mcprack_resources_read": {
+            "server_id": None,
+            "server": "mcprack",
+            "name": "mcprack_resources_read",
+            "title": _("Read an MCP resource"),
+            "description": "Read one resource of an MCP server by URI (see mcprack_resources_list) into this chat.",
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "server": {"type": "string", "description": "The MCP server name or label."},
+                    "uri": {"type": "string", "description": "The resource URI."},
+                },
+                "required": ["server", "uri"],
+            },
+            "read_only": True,
+            "destructive": False,
+            "fingerprint": "builtin:resources-read",
+            "always_approved": False,
+            "builtin": "resources_read",
+        },
+    }
+
 
 
 def _expire_saved_history():
@@ -1176,7 +1411,7 @@ def artifact_download(chat_id, artifact_id):
         return send_file(
             path,
             mimetype=item["mime_type"],
-            as_attachment=item.get("source") != "mcp",
+            as_attachment=not _inline_safe(item["mime_type"]),
             download_name=item["name"],
             conditional=True,
             max_age=0,
@@ -1224,6 +1459,7 @@ def artifact_backend_download(token):
         return send_file(
             path,
             mimetype=item["mime_type"],
+            as_attachment=not _inline_safe(item["mime_type"]),
             download_name=item["name"],
             conditional=True,
             max_age=0,
@@ -1246,17 +1482,11 @@ def tools():
         return _error(str(exc))
     entries, errors, incomplete = _user_tools(current_user, scope, refresh=request.args.get("refresh") == "1")
     servers_by_id = {server.id: server for server in scope}
+    known = {**entries, **_builtin_tools()}
     return jsonify(
         tools=[
-            {"name": alias, "title": t["title"], "server": t["server"], "description": t["description"],
-             "server_id": t["server_id"], "read_only": t["read_only"],
-             "always_approved": t["always_approved"], "destructive": t["destructive"],
-             "tool_name": t["name"],
-             "server_icon_url": url_for("catalog.server_icon", server_id=t["server_id"]),
-             "server_page_url": url_for(
-                 "catalog.server_page", server_uuid=servers_by_id[t["server_id"]].uuid
-             )}
-            for alias, t in entries.items()
+            {"name": alias, "description": t["description"], **_tool_meta(t, servers_by_id)}
+            for alias, t in known.items()
         ],
         servers=[server.id for server in scope],
         note=_tools_note(errors, incomplete),
@@ -1286,14 +1516,17 @@ def context():
         _chat_id, artifacts = _requested_artifacts(body)
     except (ChatError, chat_artifacts.ChatArtifactError) as exc:
         return _error(str(exc))
+    messages, _images = _inline_attachments(messages, llm, _chat_id)
     system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts)
     budget = _input_budget(llm)
+    builtin_tools = _llm_tools(_builtin_tools())
     tools, left_out = _llm_tools(entries), []
     if budget is not None and entries:
         # what /complete sends before it asks the model to pick servers
         tools, _sent, left_out, _compacted = chat_context.plan_tools(
-            entries, _tools_budget(budget, system, messages)
+            entries, max(0, _tools_budget(budget, system, messages) - _estimate_tokens(builtin_tools))
         )
+    tools = [*tools, *builtin_tools]
     used = _fixed_context_tokens(system, tools) + sum(_estimate_tokens(m) for m in messages)
     return jsonify(used=used, limit=budget, note=_tools_note(errors, incomplete),
                    tools_selected=bool(left_out))
@@ -1326,6 +1559,7 @@ def complete():
         _chat_id, artifacts = _requested_artifacts(body)
     except (ChatError, chat_artifacts.ChatArtifactError) as exc:
         return _error(str(exc))
+    messages, image_parts = _inline_attachments(messages, llm, _chat_id)
     system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts)
     payload = {"model": llm["model"], "stream": False, **reasoning_fields}
     if llm.get("max_output_tokens"):
@@ -1337,7 +1571,8 @@ def complete():
     try:
         routed = _requested_server_ids(body.get("tool_servers"))
         tools, tool_servers, left_out = _plan_request_tools(
-            llm, entries, scope, messages, system, budget, routed, usage, timeout
+            llm, entries, scope, messages, system, budget, routed, usage, timeout,
+            extra_tools=_llm_tools(_builtin_tools()),
         )
     except ChatError as exc:
         return _error(str(exc))
@@ -1360,6 +1595,7 @@ def complete():
                 sent, dropped, shortened = messages, 0, 0
             else:
                 sent, dropped, shortened = _fit_messages(messages, fixed, budget)
+            sent = _attach_images(sent, image_parts)
             payload["messages"] = [{"role": "system", "content": system}, *sent]
             try:
                 answer = _llm_request(llm, payload, max(1.0, timeout - (time.monotonic() - request_started)))
@@ -1420,6 +1656,7 @@ def complete():
                 )
             dropped += retry_dropped
             shortened += retry_shortened
+            retry_sent = _attach_images(retry_sent, image_parts)
             retry_payload["messages"] = [{"role": "system", "content": system}, *retry_sent]
             remaining = max(1.0, min(timeout, 110.0 - (time.monotonic() - request_started)))
             answer = _llm_request(llm, retry_payload, remaining)
@@ -1450,28 +1687,12 @@ def complete():
     reply = {"role": "assistant", "content": content}
     if calls:
         reply["tool_calls"] = calls
+    servers_by_id = {server.id: server for server in scope}
+    known = {**entries, **_builtin_tools()}
     meta = {
-        c["function"]["name"]: {
-            "title": entries[c["function"]["name"]]["title"],
-            "server": entries[c["function"]["name"]]["server"],
-            "server_id": entries[c["function"]["name"]]["server_id"],
-            "server_icon_url": url_for(
-                "catalog.server_icon", server_id=entries[c["function"]["name"]]["server_id"]
-            ),
-            "server_page_url": url_for(
-                "catalog.server_page",
-                server_uuid=next(
-                    server.uuid for server in scope
-                    if server.id == entries[c["function"]["name"]]["server_id"]
-                ),
-            ),
-            "read_only": entries[c["function"]["name"]]["read_only"],
-            "always_approved": entries[c["function"]["name"]]["always_approved"],
-            "destructive": entries[c["function"]["name"]]["destructive"],
-            "tool_name": entries[c["function"]["name"]]["name"],
-        }
+        c["function"]["name"]: _tool_meta(known[c["function"]["name"]], servers_by_id)
         for c in calls
-        if c["function"]["name"] in entries
+        if c["function"]["name"] in known
     }
     return jsonify(message=reply, content_html=_markdown_html(content), tools=meta, note=tools_note,
                    model=llm.get("alias") or llm["model"], reasoning=reasoning[:20_000],
@@ -1538,6 +1759,18 @@ def _artifact_view(item, chat_id):
     }
 
 
+# Types a browser may render inline from our origin. SVG and HTML are missing
+# on purpose: they can run script when opened directly, so they are downloads.
+_INLINE_SAFE_MIME = {
+    "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp",
+    "text/plain", "application/pdf",
+}
+
+
+def _inline_safe(mime_type):
+    return str(mime_type or "").split(";", 1)[0].strip().lower() in _INLINE_SAFE_MIME
+
+
 def _result_payload(result, user_id, chat_id):
     parts = []
     artifacts = []
@@ -1561,6 +1794,11 @@ def _result_payload(result, user_id, chat_id):
                 parts.append(f"[Artifact: {artifact['name']} (artifact_id: {artifact['id']})]")
             else:
                 parts.append(str(resource.get("text") or f"[resource {resource.get('uri', '')}]"))
+        elif kind == "resource_link":
+            parts.append(
+                f"[Resource link: {item.get('name') or item.get('uri')} (uri: {item.get('uri')}) "
+                "- read it with mcprack_resources_read]"
+            )
         elif kind == "image" and item.get("data"):
             extension = {
                 "image/jpeg": ".jpg",
@@ -1596,6 +1834,8 @@ def _result_text(result):
         elif kind == "resource":
             resource = item.get("resource") or {}
             parts.append(str(resource.get("text") or f"[resource {resource.get('uri', '')}]"))
+        elif kind == "resource_link":
+            parts.append(f"[Resource link: {item.get('name') or item.get('uri')} (uri: {item.get('uri')})]")
         else:
             parts.append(f"[{kind} content not shown]")
     if not parts and result.get("structuredContent") is not None:
@@ -1606,18 +1846,100 @@ def _result_text(result):
     return text
 
 
+def _run_builtin(kind, arguments, chat_id, scope):
+    """(text, artifacts) for one of the chat's own tools (_builtin_tools)."""
+    if not isinstance(arguments, dict):
+        raise ChatError("malformed tool arguments")
+    if kind.startswith("files_"):
+        if chat_id is None:
+            raise ChatError("a chat_id is required for the chat file tools")
+        if kind == "files_list":
+            items = chat_artifacts.list_for_chat(current_user.id, chat_id)
+            if not items:
+                return "This chat has no files yet.", []
+            return "\n".join(
+                f"- artifact_id={item['id']} name={item['name']} mime={item['mime_type']} "
+                f"size={item['size']} source={item['source']}"
+                for item in items
+            ), []
+        if kind == "files_read":
+            limit = int(current_app.config.get("CHAT_ARTIFACT_INLINE_MAX_BYTES", 64 * 1024))
+            item, text, truncated = chat_artifacts.inline_text(
+                current_user.id, chat_id, str(arguments.get("artifact_id") or ""), limit
+            )
+            if text is None:
+                return (
+                    f"{item['name']} is {item['mime_type']} ({item['size']} bytes); binary content is "
+                    f"not shown here. Pass artifact_id={item['id']} to a tool that accepts a file.",
+                    [],
+                )
+            if truncated:
+                text += f"\n[... shortened to {limit} bytes]"
+            return text, []
+        if kind == "files_write":
+            content = arguments.get("content")
+            if not isinstance(content, str):
+                raise ChatError("content must be a string")
+            name = str(arguments.get("name") or "").strip() or "agent-file.txt"
+            mime_type = str(arguments.get("mime_type") or "").strip() or "text/plain"
+            item = chat_artifacts.from_text(current_user.id, chat_id, name, mime_type, content)
+            return f"[Artifact: {item['name']} (artifact_id: {item['id']})]", [item]
+    if kind in ("resources_list", "resources_read"):
+        server = _scope_server(scope, arguments.get("server"))
+        url = catalog._chat_relay_url(current_user, server.id)
+        timeout = catalog._proxy_request_timeout(server, current_user)
+        if kind == "resources_list":
+            result = probe.rpc(url, "resources/list", {}, timeout=timeout, allow_insecure=True)
+            resources = [entry for entry in result.get("resources") or [] if isinstance(entry, dict)]
+            if not resources:
+                return f"{server.label or server.name} offers no resources.", []
+            return "\n".join(
+                f"- uri={entry.get('uri')} name={entry.get('name')} mime={entry.get('mimeType')}"
+                for entry in resources
+            ), []
+        uri = str(arguments.get("uri") or "").strip()
+        if not uri:
+            raise ChatError("uri is required")
+        result = probe.rpc(url, "resources/read", {"uri": uri}, timeout=timeout, allow_insecure=True)
+        parts, artifacts = [], []
+        for entry in result.get("contents") or []:
+            if not isinstance(entry, dict):
+                continue
+            if entry.get("text") is not None:
+                parts.append(str(entry["text"]))
+            elif entry.get("blob"):
+                name = str(entry.get("uri") or "resource.bin").rsplit("/", 1)[-1] or "resource.bin"
+                item = chat_artifacts.from_base64(
+                    current_user.id, chat_id, name, entry.get("mimeType"), entry["blob"]
+                )
+                artifacts.append(item)
+                parts.append(f"[Artifact: {item['name']} (artifact_id: {item['id']})]")
+        return "\n".join(parts) or "(empty resource)", artifacts
+    raise ChatError("unknown chat tool")
+
+
 def _resolve_tool_artifacts(arguments, user_id, chat_id, server):
     allowed = {
         item["id"]: item for item in chat_artifacts.list_for_chat(user_id, chat_id)
     }
 
     def resolve(value):
-        if isinstance(value, str) and value in allowed:
-            if server.command:
-                _item, path = chat_artifacts.metadata(user_id, chat_id, value)
-                return str(path)
-            base_url = current_app.config.get("PUBLIC_BASE_URL") or request.host_url.rstrip("/")
-            return chat_artifacts.backend_reference(user_id, chat_id, value, base_url)
+        if isinstance(value, str):
+            reference = value
+            for prefix in ("artifact://", "artifact:"):
+                if reference.startswith(prefix):
+                    reference = reference[len(prefix):]
+                    break
+            if reference in allowed:
+                if server.command:
+                    _item, path = chat_artifacts.metadata(user_id, chat_id, reference)
+                    return str(path)
+                base_url = (
+                    current_app.config.get("CHAT_ARTIFACT_BACKEND_BASE_URL")
+                    or current_app.config.get("PUBLIC_BASE_URL")
+                    or request.host_url.rstrip("/")
+                )
+                return chat_artifacts.backend_reference(user_id, chat_id, reference, base_url)
         if isinstance(value, list):
             return [resolve(item) for item in value]
         if isinstance(value, dict):
@@ -1656,26 +1978,31 @@ def tool():
         return _error(str(exc))
     # The tool limit only bounds what is offered to the model; whatever the
     # caller's scope lists may run, so a tool cut off by the limit still works.
-    entries, _errors, _incomplete = _user_tools(current_user, scope, cap=False)
-    if alias not in entries:
-        entries, errors, _incomplete = _user_tools(current_user, scope, refresh=True, cap=False)
-    if alias not in entries:
-        for server in scope:
-            if server.name in errors and alias.startswith(_ALIAS_UNSAFE.sub("_", server.name) + "_"):
-                return _error(f"MCP server '{server.label or server.name}' is not answering right now: {errors[server.name]}")
-        return _error("this tool is not available to you")
-
-    entry = entries[alias]
-    server = next(server for server in scope if server.id == entry["server_id"])
+    builtin = _builtin_tools().get(alias)
+    if builtin is not None:
+        entry, server = builtin, None
+    else:
+        entries, _errors, _incomplete = _user_tools(current_user, scope, cap=False)
+        if alias not in entries:
+            entries, errors, _incomplete = _user_tools(current_user, scope, refresh=True, cap=False)
+        if alias not in entries:
+            for server in scope:
+                if server.name in errors and alias.startswith(_ALIAS_UNSAFE.sub("_", server.name) + "_"):
+                    return _error(f"MCP server '{server.label or server.name}' is not answering right now: {errors[server.name]}")
+            return _error("this tool is not available to you")
+        entry = entries[alias]
+        server = next(server for server in scope if server.id == entry["server_id"])
     try:
         chat_id, _available_artifacts = _requested_artifacts(body)
-        if chat_id is not None:
+        if chat_id is not None and server is not None:
             arguments = _resolve_tool_artifacts(
                 arguments, current_user.id, chat_id, server
             )
     except (ChatError, chat_artifacts.ChatArtifactError) as exc:
         return _error(str(exc))
     if always_approve:
+        if server is None:
+            return _error("the chat file tools cannot be approved permanently")
         if entry["destructive"]:
             return _error("a destructive tool cannot be approved permanently; approve each call")
         if len(entry["name"]) > 256:
@@ -1694,21 +2021,28 @@ def tool():
         )
     started = time.monotonic()
     try:
-        result = probe.rpc(
-            catalog._chat_relay_url(current_user, server.id),
-            "tools/call",
-            {"name": entry["name"], "arguments": arguments},
-            timeout=catalog._proxy_request_timeout(server, current_user),
-            allow_insecure=True,
-        )
-        is_error = result.get("isError") is True
-        if chat_id is None:
-            text = _result_text(result)
-            output_artifacts = []
+        if server is None:
+            text, output_artifacts = _run_builtin(entry["builtin"], arguments, chat_id, scope)
+            is_error = False
         else:
-            text, output_artifacts = _result_payload(result, current_user.id, chat_id)
+            result = probe.rpc(
+                catalog._chat_relay_url(current_user, server.id),
+                "tools/call",
+                {"name": entry["name"], "arguments": arguments},
+                timeout=catalog._proxy_request_timeout(server, current_user),
+                allow_insecure=True,
+            )
+            is_error = result.get("isError") is True
+            if chat_id is None:
+                text = _result_text(result)
+                output_artifacts = []
+            else:
+                text, output_artifacts = _result_payload(result, current_user.id, chat_id)
     except probe.McpCallError as exc:
         is_error, text = True, f"Tool call failed: {exc}"
+        output_artifacts = []
+    except ChatError as exc:
+        is_error, text = True, str(exc)
         output_artifacts = []
     except chat_artifacts.ChatArtifactError as exc:
         is_error, text = True, f"Tool artifact could not be stored: {exc}"

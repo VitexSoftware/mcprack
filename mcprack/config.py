@@ -184,6 +184,7 @@ class Config:
     # switched off (chat_template_kwargs.enable_thinking=false).
     RECOMMENDED_LLM_REASONING_EFFORTS = os.environ.get("RECOMMENDED_LLM_REASONING_EFFORTS", "")
     RECOMMENDED_LLM_THINKING_TOGGLE = os.environ.get("RECOMMENDED_LLM_THINKING_TOGGLE", "false")
+    RECOMMENDED_LLM_SUPPORTS_VISION = os.environ.get("RECOMMENDED_LLM_SUPPORTS_VISION", "false")
     # LLM gateway (/llm/v1, llm_gateway.py): mcprack sits between every client
     # and the LLM server, lets each user pick from the models in `llm_models`
     # and records every call with its tokens and price (`llm_usage`). Set the
@@ -240,6 +241,16 @@ class Config:
     CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES = int(
         os.environ.get("CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES", str(256 * 1024 * 1024))
     )
+    # How much of one file the chat puts into the LLM prompt (text) and how
+    # large an image may be to send it to a vision model.
+    CHAT_ARTIFACT_INLINE_MAX_BYTES = int(
+        os.environ.get("CHAT_ARTIFACT_INLINE_MAX_BYTES", str(64 * 1024))
+    )
+    CHAT_ARTIFACT_INLINE_IMAGE_MAX_BYTES = int(
+        os.environ.get("CHAT_ARTIFACT_INLINE_IMAGE_MAX_BYTES", str(8 * 1024 * 1024))
+    )
+    # Base URL an MCP backend uses to fetch a chat file. Empty: PUBLIC_BASE_URL.
+    CHAT_ARTIFACT_BACKEND_BASE_URL = os.environ.get("CHAT_ARTIFACT_BACKEND_BASE_URL", "")
     CHAT_RATE_LIMIT = os.environ.get("CHAT_RATE_LIMIT", "60 per minute")
     CHAT_TOOL_RATE_LIMIT = os.environ.get("CHAT_TOOL_RATE_LIMIT", "120 per minute")
     # Lifetime of the chat-only relay tokens (catalog._make_chat_token). They

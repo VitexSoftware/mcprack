@@ -3539,3 +3539,21 @@ msgstr "V tomto měsíci jste LLM nepoužili."
 
 msgid "Documentation"
 msgstr "Dokumentace"
+
+msgid "next message"
+msgstr "další zpráva"
+
+msgid "List chat files"
+msgstr "Seznam souborů chatu"
+
+msgid "Read a chat file"
+msgstr "Přečíst soubor chatu"
+
+msgid "Save a chat file"
+msgstr "Uložit soubor chatu"
+
+msgid "List MCP resources"
+msgstr "Seznam zdrojů MCP"
+
+msgid "Read an MCP resource"
+msgstr "Přečíst zdroj MCP"

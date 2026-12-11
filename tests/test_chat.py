@@ -98,7 +98,12 @@ def test_complete_sends_system_prompt_model_and_the_users_tools(client, erin):
     assert payload["messages"][0]["role"] == "system"
     assert payload["messages"][1:] == [{"role": "user", "content": "hi"}]
     names = [t["function"]["name"] for t in payload["tools"]]
-    assert names == ["zabbix_host_get", "zabbix_host_delete_"]  # server-prefixed, made OpenAI-safe
+    # server-prefixed, made OpenAI-safe, plus the chat's own file tools
+    assert names[:2] == ["zabbix_host_get", "zabbix_host_delete_"]
+    assert {
+        "mcprack_files_list", "mcprack_files_read", "mcprack_files_write",
+        "mcprack_resources_list", "mcprack_resources_read",
+    } <= set(names)
     # tools come from the caller's own chat relay of that server (PUBLIC_BASE_URL)
     url, method, _ = erin["calls"]["mcp"][0]
     assert method == "tools/list" and url.startswith("https://mcprack.example.com/proxy/mcp/chat/")
@@ -175,7 +180,8 @@ def test_tool_limit_reports_omissions_and_can_be_increased(app, client, erin, mo
     assert "omitted" in client.get("/chat/api/tools").get_json()["note"]
     reply = client.post("/chat/api/complete", json={"messages": [{"role": "user", "content": "hi"}]}).get_json()
     assert "omitted" in reply["note"]
-    assert len(erin["calls"]["llm"][-1]["tools"]) == 2
+    sent = [t["function"]["name"] for t in erin["calls"]["llm"][-1]["tools"]]
+    assert [name for name in sent if name.startswith("alpha_")] == ["alpha_one", "alpha_two"]
 
     app.config["CHAT_MAX_TOOLS"] = 3
     servers = client.get("/chat/api/servers").get_json()
@@ -183,7 +189,8 @@ def test_tool_limit_reports_omissions_and_can_be_increased(app, client, erin, mo
     assert servers["note"] is None
     assert any(tool["name"] == "zabbix_problem" for tool in servers["tools"])
     client.post("/chat/api/complete", json={"messages": [{"role": "user", "content": "hi"}]})
-    assert len(erin["calls"]["llm"][-1]["tools"]) == 3
+    sent = [t["function"]["name"] for t in erin["calls"]["llm"][-1]["tools"]]
+    assert len([name for name in sent if name.startswith(("alpha_", "zabbix_"))]) == 3
 
 
 def test_tool_list_warns_when_page_limit_is_exceeded(monkeypatch):
@@ -353,6 +360,169 @@ def test_chat_artifacts_are_private_and_resolvable_for_tools(app, client, erin, 
 
     with app.test_client() as other:
         assert other.get(f"/chat/api/artifacts/{chat_id}/{artifact['id']}").status_code == 302
+
+    client.post("/chat/api/tool", json={
+        "name": "zabbix_host_get",
+        "arguments": {"image_path": "artifact:" + artifact["id"]},
+        "chat_id": chat_id,
+        "artifact_ids": [artifact["id"]],
+    })
+    assert seen[-1]["arguments"]["image_path"].endswith(artifact["id"])
+
+
+def test_attached_text_file_reaches_the_llm_as_content(app, client, erin):
+    _login(client)
+    chat_id = "55555555-5555-4555-8555-555555555555"
+    uploaded = client.post(
+        "/chat/api/artifacts/upload",
+        data={"chat_id": chat_id, "file": (BytesIO(b"line one\nline two"), "notes.txt")},
+        content_type="multipart/form-data",
+    )
+    artifact = uploaded.get_json()["artifact"]
+    response = client.post("/chat/api/complete", json={
+        "messages": [{"role": "user", "content": "summarize", "artifact_ids": [artifact["id"]]}],
+        "chat_id": chat_id,
+        "artifact_ids": [artifact["id"]],
+    })
+    assert response.status_code == 200
+    user = erin["calls"]["llm"][-1]["messages"][-1]
+    assert user["role"] == "user" and "artifact_ids" not in user
+    assert "line one\nline two" in user["content"]
+    assert artifact["id"] in user["content"]
+
+    # an older message keeps its text only: content is inlined once, for the
+    # latest message, and the model re-reads a file with the chat file tools
+    erin["calls"]["llm"].clear()
+    client.post("/chat/api/complete", json={
+        "messages": [
+            {"role": "user", "content": "first", "artifact_ids": [artifact["id"]]},
+            {"role": "assistant", "content": "ok"},
+            {"role": "user", "content": "again"},
+        ],
+        "chat_id": chat_id,
+        "artifact_ids": [artifact["id"]],
+    })
+    sent = erin["calls"]["llm"][-1]["messages"]
+    assert "line one" not in sent[1]["content"]
+    assert all("artifact_ids" not in message for message in sent)
+
+
+def test_attached_image_becomes_content_part_for_vision_model(app, client, erin):
+    app.config["RECOMMENDED_LLM_SUPPORTS_VISION"] = "true"
+    _login(client)
+    chat_id = "56565656-5656-4565-8565-565656565656"
+    uploaded = client.post(
+        "/chat/api/artifacts/upload",
+        data={"chat_id": chat_id, "file": (BytesIO(b"png bytes"), "picture.png")},
+        content_type="multipart/form-data",
+    )
+    artifact = uploaded.get_json()["artifact"]
+    client.post("/chat/api/complete", json={
+        "messages": [{"role": "user", "content": "what is this?", "artifact_ids": [artifact["id"]]}],
+        "chat_id": chat_id,
+        "artifact_ids": [artifact["id"]],
+    })
+    user = erin["calls"]["llm"][-1]["messages"][-1]
+    assert isinstance(user["content"], list)
+    assert user["content"][0]["type"] == "text"
+    assert user["content"][1]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+def test_attached_svg_is_text_for_the_model_and_downloaded_not_served_inline(app, client, erin):
+    app.config["RECOMMENDED_LLM_SUPPORTS_VISION"] = "true"
+    _login(client)
+    chat_id = "58585858-5858-4585-8585-585858585858"
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>'
+    uploaded = client.post(
+        "/chat/api/artifacts/upload",
+        data={"chat_id": chat_id, "file": (BytesIO(svg), "icon.svg")},
+        content_type="multipart/form-data",
+    )
+    artifact = uploaded.get_json()["artifact"]
+    assert artifact["mime_type"] == "image/svg+xml"
+    client.post("/chat/api/complete", json={
+        "messages": [{"role": "user", "content": "describe", "artifact_ids": [artifact["id"]]}],
+        "chat_id": chat_id,
+        "artifact_ids": [artifact["id"]],
+    })
+    user = erin["calls"]["llm"][-1]["messages"][-1]
+    # SVG is XML text: it goes into the prompt, not as an image part
+    assert isinstance(user["content"], str) and "<svg" in user["content"]
+    download = client.get(artifact["url"])
+    assert download.data == svg
+    assert download.headers["Content-Disposition"].startswith("attachment")
+
+    png = client.post(
+        "/chat/api/artifacts/upload",
+        data={"chat_id": chat_id, "file": (BytesIO(b"png bytes"), "picture.png")},
+        content_type="multipart/form-data",
+    ).get_json()["artifact"]
+    inline = client.get(png["url"])
+    assert inline.data == b"png bytes"
+    assert not inline.headers["Content-Disposition"].startswith("attachment")
+
+
+def test_attached_artifact_ids_are_validated(client, erin):
+    _login(client)
+    response = client.post("/chat/api/complete", json={
+        "messages": [{"role": "user", "content": "x", "artifact_ids": ["not-a-uuid"]}],
+    })
+    assert response.status_code == 400
+
+
+def test_builtin_chat_file_tools_write_list_and_read(app, client, erin):
+    _login(client)
+    chat_id = "66666666-6666-4666-8666-666666666666"
+    written = client.post("/chat/api/tool", json={
+        "name": "mcprack_files_write",
+        "arguments": {"name": "report.md", "mime_type": "text/markdown", "content": "# Report"},
+        "chat_id": chat_id,
+    })
+    assert written.status_code == 200
+    payload = written.get_json()
+    assert payload["is_error"] is False
+    artifact = payload["artifacts"][0]
+    assert payload["content"].startswith("[Artifact: report.md")
+    assert client.get(artifact["url"]).data == b"# Report"
+
+    listed = client.post("/chat/api/tool", json={
+        "name": "mcprack_files_list", "arguments": {}, "chat_id": chat_id,
+    }).get_json()
+    assert artifact["id"] in listed["content"]
+    read = client.post("/chat/api/tool", json={
+        "name": "mcprack_files_read", "arguments": {"artifact_id": artifact["id"]}, "chat_id": chat_id,
+    }).get_json()
+    assert read["content"] == "# Report"
+
+
+def test_builtin_resource_tools_read_from_mcp_server(app, client, erin, monkeypatch):
+    def resource_rpc(url, method, params=None, **kwargs):
+        if method == "tools/list":
+            return {"tools": TOOLS}
+        if method == "resources/list":
+            return {"resources": [{"uri": "res://a", "name": "A", "mimeType": "text/plain"}]}
+        if method == "resources/read":
+            assert params == {"uri": "res://a"}
+            return {"contents": [
+                {"uri": "res://a", "mimeType": "text/plain", "text": "hello resource"},
+                {"uri": "res://b", "mimeType": "image/png", "blob": "aGVsbG8="},
+            ]}
+        raise AssertionError(method)
+
+    monkeypatch.setattr(probe, "rpc", resource_rpc)
+    _login(client)
+    chat_id = "77777777-7777-4777-8777-777777777777"
+    listed = client.post("/chat/api/tool", json={
+        "name": "mcprack_resources_list", "arguments": {"server": "zabbix"}, "chat_id": chat_id,
+    }).get_json()
+    assert "res://a" in listed["content"]
+    read = client.post("/chat/api/tool", json={
+        "name": "mcprack_resources_read", "arguments": {"server": "zabbix", "uri": "res://a"},
+        "chat_id": chat_id,
+    }).get_json()
+    assert "hello resource" in read["content"]
+    assert read["artifacts"][0]["mime_type"] == "image/png"
+    assert client.get(read["artifacts"][0]["url"]).data == b"hello"
 
 
 def test_chat_artifact_quota_applies_across_user_chats(app, client, erin):
