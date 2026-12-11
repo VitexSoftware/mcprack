@@ -324,6 +324,12 @@ fresh password like other sensitive admin changes), or on the command line with
 Production uses `mcprack llm sync` instead; see the *LLM gateway* how-to in
 the manuals.
 
+When the gateway cannot reach its upstream, **Admin → System → Source LLM
+Diagnostics** (`/admin/llm/diagnostics`) lists every configured source
+(`local`, `openrouter`) with its base URL and whether a key is set, plus the
+model inventory. *Test source LLM connectivity* asks each source for its
+model list and reports latency or the error; the API key is never shown.
+
 ## Installation via pip
 
 mcprack is also [published on PyPI](https://pypi.org/project/mcprack/) as a

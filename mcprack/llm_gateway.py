@@ -119,6 +119,50 @@ def enabled(cfg=None):
     return bool(upstreams(cfg))
 
 
+def diagnose(cfg=None, timeout=10.0):
+    """Read-only connectivity check of every configured upstream, for the
+    admin Source LLM diagnostic page: `GET <base_url>/models` with a short
+    timeout, reporting reachability, latency and the listed models.
+
+    Never raises and never returns the API key - only whether one is set."""
+    cfg = cfg if cfg is not None else current_app.config
+    limit = max(1.0, float(timeout))
+    checks = []
+    for name, up in upstreams(cfg).items():
+        check = {
+            "name": name,
+            "base_url": up["base_url"],
+            "api_key_configured": bool(up["api_key"]),
+            "timeout": up["timeout"],
+            "headers": sorted(up.get("headers") or {}),
+            "ok": False,
+            "latency_ms": None,
+            "models": [],
+            "error": None,
+        }
+        started = time.monotonic()
+        try:
+            payload = _upstream_get({**up, "timeout": min(float(up["timeout"]), limit)}, "models")
+        except urllib.error.HTTPError as exc:
+            check["error"] = f"HTTP {exc.code} {exc.reason or exc.msg}"
+        except (OSError, ValueError) as exc:
+            check["error"] = str(exc) or exc.__class__.__name__
+        else:
+            entries = payload.get("data") if isinstance(payload, dict) else None
+            if not isinstance(entries, list):
+                check["error"] = "the /models answer has no 'data' list"
+            else:
+                check["models"] = [
+                    entry["id"]
+                    for entry in entries
+                    if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"].strip()
+                ]
+                check["ok"] = True
+        check["latency_ms"] = round((time.monotonic() - started) * 1000)
+        checks.append(check)
+    return checks
+
+
 def llm_key_name(client, host=None):
     """Name of the personal gateway key of one client installation:
     `llm:<client>@<host>`. One name = one live key (a new one revokes the old)."""

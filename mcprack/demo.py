@@ -138,6 +138,7 @@ REVIEWED_SAFE = {
     "admin.proxy_instance_stop": "stops a running proxy",
     "admin.llm_models_sync": "adds the upstream's models disabled and hides vanished ones; exposes nothing",
     "admin.otel_wizard_test": "sends a test telemetry signal",
+    "admin.llm_diagnostics": "read-only connectivity probe of the configured LLM upstreams",
     "admin.template_new": "ACL/selection preset",
     "admin.template_edit": "ACL/selection preset",
     "admin.template_delete": "ACL/selection preset",

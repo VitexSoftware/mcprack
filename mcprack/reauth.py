@@ -73,6 +73,7 @@ SENSITIVE_ENDPOINTS = frozenset(
 REVIEWED_NOT_SENSITIVE = {
     "management_mcp.endpoint": "bearer-only; mutating calls dispatch through classified REST endpoints",
     "admin.otel_wizard_test": "sends a test telemetry signal",
+    "admin.llm_diagnostics": "read-only connectivity probe of the configured LLM upstreams",
     "admin.proxy_instance_stop": "stops a running proxy; harmless",
     "admin.llm_models_sync": "adds upstream models disabled and hides vanished ones; exposes nothing",
     "admin.server_test_stdio": "starts an already registered command, registers nothing",

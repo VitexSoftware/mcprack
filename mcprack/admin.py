@@ -1548,6 +1548,30 @@ def llm_models_sync():
     return redirect(url_for("admin.llm_models"))
 
 
+@bp.route("/llm/diagnostics", methods=["GET", "POST"])
+@admin_required
+def llm_diagnostics():
+    """Status and on-demand connectivity test of the LLM gateway's upstream
+    ("source") LLMs - the page behind System → Source LLM Diagnostics. The POST
+    only asks each upstream for its model list; nothing is changed."""
+    from . import llm_gateway
+    from .models import LlmModel
+
+    checks = llm_gateway.diagnose() if request.method == "POST" else None
+    inventory = {}
+    for model in LlmModel.query.all():
+        counts = inventory.setdefault(model.provider or "local", {"total": 0, "available": 0, "enabled": 0})
+        counts["total"] += 1
+        counts["available"] += 1 if model.available else 0
+        counts["enabled"] += 1 if model.enabled and model.available else 0
+    return render_template(
+        "admin/llm_diagnostics.html",
+        upstreams=llm_gateway.upstreams(),
+        checks=checks,
+        inventory=inventory,
+    )
+
+
 def _form_number(name, cast, errors, label, minimum=0):
     """A numeric form field: None when blank, else cast(value); errors collects messages."""
     raw = (request.form.get(name) or "").strip().replace(",", ".")

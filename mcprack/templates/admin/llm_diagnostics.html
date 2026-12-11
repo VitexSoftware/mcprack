@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Source LLM diagnostics') }} — mcprack{% endblock %}
+{% block content %}
+<h1>{{ _('Source LLM diagnostics') }}</h1>
+<p>{{ _('The upstream LLMs behind the LLM gateway (llama-server, OpenRouter) and whether mcprack can reach them. They are configured with LLM_UPSTREAM_* and LLM_OPENROUTER_* in /etc/mcprack/env.') }}</p>
+
+<section class="section">
+  <h2>{{ _('Configured sources') }}</h2>
+  {% if upstreams %}
+  <ol class="wizard">
+    {% for name, up in upstreams.items() %}
+    <li class="wizard-step wizard-ok">
+      <span class="wizard-icon">&#10003;</span>
+      <div class="wizard-body">
+        <div class="wizard-label"><code>{{ name }}</code> &mdash; {{ _('configured') }}</div>
+        <div class="wizard-detail">
+          <code>{{ up.base_url }}</code><br>
+          {{ _('API key: %(state)s', state=_('set') if up.api_key else _('not set')) }} &middot;
+          {{ _('Timeout: %(seconds)s s', seconds='%g' % up.timeout) }}
+          {% if up.headers %}<br>{{ _('Attribution headers') }}: <code>{{ up.headers|list|join(', ') }}</code>{% endif %}
+        </div>
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="text-muted">{{ _('No source LLM is configured. Set LLM_UPSTREAM_BASE_URL (local) or LLM_OPENROUTER_API_KEY (OpenRouter) in /etc/mcprack/env and restart mcprack.') }}</p>
+  {% endif %}
+</section>
+
+<section class="section">
+  <h2>{{ _('Models offered') }}</h2>
+  <div class="table-scroll">
+    <table class="datatable">
+      <thead>
+        <tr>
+          <th>{{ _('Provider') }}</th>
+          <th>{{ _('In catalog') }}</th>
+          <th>{{ _('Available upstream') }}</th>
+          <th>{{ _('Enabled') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for name, counts in inventory.items() %}
+        <tr>
+          <td><code>{{ name }}</code>{% if name not in upstreams %} <span class="badge badge-warning">{{ _('not configured') }}</span>{% endif %}</td>
+          <td>{{ counts.total }}</td>
+          <td>{{ counts.available }}</td>
+          <td>{{ counts.enabled }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="text-center p-lg">{{ _('No models yet.') }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="text-muted">{{ _('Models are discovered from the source LLM; enable and price them on the') }} <a href="{{ url_for('admin.llm_models') }}">{{ _('LLM models') }}</a> {{ _('page.') }}</p>
+</section>
+
+<section class="section">
+  <h2>{{ _('Test connectivity') }}</h2>
+  <p class="text-muted">{{ _('Asks each configured source for its model list (GET /models) with a short timeout. It only reads; nothing is changed.') }}</p>
+  <form method="post" action="{{ url_for('admin.llm_diagnostics') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn btn-primary" {{ 'disabled' if not upstreams else '' }}>
+      {{ _('Test source LLM connectivity') }}
+    </button>
+  </form>
+
+  {% if checks is not none %}
+  <div class="table-scroll mt-md">
+    <table class="datatable">
+      <thead>
+        <tr>
+          <th>{{ _('Source') }}</th>
+          <th>{{ _('Result') }}</th>
+          <th>{{ _('Latency') }}</th>
+          <th>{{ _('Models') }}</th>
+          <th>{{ _('Detail') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for check in checks %}
+        <tr>
+          <td><code>{{ check.name }}</code><br><span class="text-muted"><code>{{ check.base_url }}</code></span></td>
+          <td>
+            {% if check.ok %}<span class="badge badge-success">{{ _('reachable') }}</span>
+            {% else %}<span class="badge badge-warning">{{ _('failed') }}</span>{% endif %}
+          </td>
+          <td>{{ check.latency_ms }} ms</td>
+          <td>{{ check.models|length }}</td>
+          <td>
+            {% if check.error %}{{ check.error }}
+            {% else %}{{ check.models[:5]|join(', ') }}{% if check.models|length > 5 %} …{% endif %}{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center p-lg">{{ _('No source LLM is configured.') }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
