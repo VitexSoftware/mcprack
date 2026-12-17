@@ -1,5 +1,6 @@
 mcprack (1.13.0-1) UNRELEASED; urgency=medium
 
+  * The web footer links both the Czech and the English manual.
   * Experimental BW_BACKEND=api reads secrets directly from the Vaultwarden
     HTTP API instead of running the slow bw CLI, which still handles writes
     and remains the fallback. Recommends python3-argon2 and python3-httpx2.

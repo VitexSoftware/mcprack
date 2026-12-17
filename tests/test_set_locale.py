@@ -48,11 +48,11 @@ def test_an_unknown_locale_is_ignored(client):
         assert "locale" not in sess
 
 
-@pytest.mark.parametrize(
-    "locale,expected",
-    [("en", "mcprack-doc-en"), ("cs", "mcprack-doc-cs"), ("sk", "mcprack-doc-cs")],
-)
-def test_footer_links_the_manual_for_the_ui_language(client, locale, expected):
+@pytest.mark.parametrize("locale", ["en", "cs", "sk"])
+def test_footer_links_both_manuals_in_every_ui_language(client, locale):
     client.get(f"/set-locale/{locale}")
 
-    assert expected in client.get("/login").get_data(as_text=True)
+    page = client.get("/login").get_data(as_text=True)
+
+    assert "https://vitexsoftware.com/mcprack-doc-cs/" in page
+    assert "https://vitexsoftware.com/mcprack-doc-en/" in page

@@ -113,7 +113,10 @@
   <footer class="site-footer">
     <div class="site-footer-content">
       <span>mcprack v{{ app_version }}</span>
-      <a href="{{ docs_url() }}" target="_blank" rel="noopener noreferrer">{{ _('Documentation') }}</a>
+      <span>{{ _('Documentation') }}:
+        <a href="{{ docs_urls['cs'] }}" hreflang="cs" lang="cs" target="_blank" rel="noopener noreferrer">Čeština</a> ·
+        <a href="{{ docs_urls['en'] }}" hreflang="en" lang="en" target="_blank" rel="noopener noreferrer">English</a>
+      </span>
       <a href="https://github.com/VitexSoftware/mcprack" target="_blank" rel="noopener noreferrer">GitHub</a>
     </div>
   </footer>

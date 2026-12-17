@@ -103,14 +103,9 @@ def get_locale():
 
 
 DOCS_URLS = {
-    "en": "https://vitexsoftware.com/mcprack-doc-en/",
     "cs": "https://vitexsoftware.com/mcprack-doc-cs/",
+    "en": "https://vitexsoftware.com/mcprack-doc-en/",
 }
-
-
-def docs_url():
-    """Manual matching the UI language; Slovak falls back to Czech."""
-    return DOCS_URLS["en" if get_locale() == "en" else "cs"]
 
 
 def create_app(config_object=Config):
@@ -449,7 +444,7 @@ def create_app(config_object=Config):
     from .version import get_version
 
     app.jinja_env.globals["app_version"] = get_version()
-    app.jinja_env.globals["docs_url"] = docs_url
+    app.jinja_env.globals["docs_urls"] = DOCS_URLS
 
     register_cli(app)
     register_static_routes(app)
