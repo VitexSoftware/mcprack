@@ -40,7 +40,7 @@
       <div class="group-members group-view">
         {% for server in group.members %}
         <a class="group-member{% if server.id in group.inactive_ids %} group-member-inactive{% endif %}" href="{{ url_for('catalog.server_page', server_uuid=server.uuid) }}" title="{{ server.label or server.name }}{% if server.id in group.inactive_ids %} — {{ _('not subscribed, inactive') }}{% endif %}">
-          <img src="{{ url_for('catalog.server_icon', server_id=server.id) }}" alt="{{ server.label or server.name }}" loading="lazy" width="28" height="28">
+          <img src="{{ server_icon_url(server) }}" alt="{{ server.label or server.name }}" loading="lazy" width="28" height="28">
         </a>
         {% endfor %}
       </div>

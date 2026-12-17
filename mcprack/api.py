@@ -12,6 +12,8 @@ request to ride on, so CSRF protection has nothing to add for them, and no
 browser JS calls into this API exist today either.
 """
 
+import base64
+import binascii
 import copy
 import functools
 import json
@@ -34,6 +36,8 @@ from . import env_detection
 from . import env_policy
 from . import mfa
 from . import server_changes
+from . import server_instances
+from . import user_icons
 from . import passwords
 from . import secret_store
 from . import vaultwarden
@@ -230,6 +234,8 @@ def _server_summary(server):
         "category": server.category,
         "enabled": server.enabled,
         "allow_user_override": server.allow_user_override,
+        "parent_id": server.parent_id,
+        "is_instance": server.is_instance,
     }
 
 
@@ -647,7 +653,7 @@ def servers_list():
 def me_catalog():
     """The server registry exactly as a logged-in user sees it in the web UI:
     permitted, denied and disabled entries remain visible with explicit state."""
-    servers = McpServer.query.order_by(McpServer.category, McpServer.name).all()
+    servers = catalog.visible_servers_query(current_user.id).order_by(McpServer.category, McpServer.name).all()
     return api_ok([_catalog_server_entry(server, current_user) for server in servers])
 
 
@@ -712,6 +718,8 @@ def me_access_requests_list():
 @api_scope_required("selections:manage")
 def me_access_request(server_id):
     server = db.get_or_404(McpServer, server_id)
+    if server.is_instance:
+        abort(404)
     if not server.enabled:
         return api_error(409, "server_disabled", "The server is disabled")
     if catalog._server_permission_allowed(current_user.id, server.id):
@@ -820,6 +828,10 @@ def admin_server_detail(server_id):
 @api_admin_required
 def admin_server_update(server_id):
     server = db.get_or_404(McpServer, server_id)
+    if server.is_instance:
+        return api_error(
+            409, "inherited", f"A private instance inherits its configuration; update server {server.parent_id}"
+        )
     data = request.get_json(silent=True) or {}
 
     update = _server_update_data(server, data)
@@ -881,6 +893,7 @@ def admin_server_delete(server_id):
     # Stop still-running per-user proxies *before* the row goes away, so
     # their proxy_stop audit entries keep a valid server_id.
     admin.user_proxy.stop_server_proxies(server.id)
+    server_instances.teardown_all(server.instances)
     db.session.delete(server)
     db.session.commit()
     admin._invalidate_health_cache()
@@ -982,6 +995,143 @@ def me_selection_change(server_id):
         selected = False
     db.session.commit()
     return api_ok({"server_id": server_id, "selected": selected})
+
+
+# --- current user's private instances and icons ------------------------------
+
+def _instance_entry(instance, owner=False):
+    entry = {
+        **_server_summary(instance),
+        "parent_name": instance.parent.name,
+        "selected": UserServerSelection.query.filter_by(
+            user_id=instance.owner_user_id, server_id=instance.id
+        ).first()
+        is not None,
+    }
+    if owner:
+        entry["owner_user_id"] = instance.owner_user_id
+        entry["owner"] = instance.owner.username
+    return entry
+
+
+def _own_instance(instance_id):
+    instance = db.session.get(McpServer, instance_id)
+    if instance is None or not instance.is_instance or instance.owner_user_id != current_user.id:
+        abort(404)
+    return instance
+
+
+@bp.route("/me/instances", methods=["GET"])
+@api_login_required
+@api_scope_required("servers:read")
+def me_instances():
+    parent_id = request.args.get("parent_id", type=int)
+    return api_ok(
+        [
+            _instance_entry(instance)
+            for instance in server_instances.owned(current_user)
+            if parent_id is None or instance.parent_id == parent_id
+        ]
+    )
+
+
+@bp.route("/me/servers/<int:server_id>/instances", methods=["POST"])
+@api_login_required
+@api_scope_required("selections:manage")
+def me_instance_create(server_id):
+    parent = db.get_or_404(McpServer, server_id)
+    data = request.get_json(silent=True) or {}
+    short_name, label = data.get("short_name"), data.get("label")
+    subscribe = data.get("subscribe", True)
+    if not isinstance(short_name, str) or not isinstance(label, (str, type(None))) or not isinstance(subscribe, bool):
+        return api_error(400, "invalid_request", "short_name and label must be strings, subscribe a boolean")
+    try:
+        instance = server_instances.create(parent, current_user, short_name, label, subscribe=subscribe)
+    except server_instances.InstanceError as exc:
+        return api_error(exc.status, "instance_error", str(exc))
+    db.session.commit()
+    audit.log_audit_event(
+        "admin_change", "success", user=current_user, server=instance, error_message="private instance created via API"
+    )
+    return api_ok(_instance_entry(instance), status=201)
+
+
+@bp.route("/me/instances/<int:instance_id>", methods=["PATCH", "DELETE"])
+@api_login_required
+@api_scope_required("selections:manage")
+def me_instance(instance_id):
+    instance = _own_instance(instance_id)
+    if request.method == "DELETE":
+        name = instance.name
+        server_instances.delete(instance)
+        audit.log_audit_event(
+            "admin_change", "success", user=current_user, server_name=name,
+            error_message="private instance deleted via API",
+        )
+        return "", 204
+    data = request.get_json(silent=True) or {}
+    label = data.get("label")
+    if not isinstance(label, str):
+        return api_error(400, "invalid_request", "label must be a string")
+    try:
+        server_instances.rename(instance, label)
+    except server_instances.InstanceError as exc:
+        return api_error(exc.status, "instance_error", str(exc))
+    db.session.commit()
+    return api_ok(_instance_entry(instance))
+
+
+@bp.route("/me/servers/<int:server_id>/icon", methods=["PUT", "DELETE"])
+@api_login_required
+@api_scope_required("selections:manage")
+def me_server_icon(server_id):
+    """The caller's own icon for a server they may use."""
+    server = db.get_or_404(McpServer, server_id)
+    if not catalog._server_permission_allowed(current_user.id, server.id):
+        return api_error(403, "forbidden", "This server is not permitted")
+    if request.method == "DELETE":
+        user_icons.reset(current_user, server)
+        db.session.commit()
+        return "", 204
+    encoded = (request.get_json(silent=True) or {}).get("data_base64")
+    if not isinstance(encoded, str):
+        return api_error(400, "invalid_request", "data_base64 must be a string")
+    if len(encoded) > user_icons.MAX_BYTES * 2:
+        return api_error(400, "invalid_request", f"The icon is larger than {user_icons.MAX_BYTES // 1024} KB")
+    try:
+        row = user_icons.save(current_user, server, base64.b64decode("".join(encoded.split()), validate=True))
+    except user_icons.IconError as exc:
+        return api_error(400, "invalid_request", str(exc))
+    except (binascii.Error, ValueError):
+        return api_error(400, "invalid_request", "data_base64 is not valid base64")
+    db.session.commit()
+    return api_ok({"server_id": server.id, "mimetype": row.mimetype, "size": len(row.data)})
+
+
+@bp.route("/admin/instances", methods=["GET"])
+@api_admin_required
+def admin_instances():
+    query = McpServer.query.filter(McpServer.parent_id.isnot(None))
+    user_id = request.args.get("user_id", type=int)
+    if user_id is not None:
+        query = query.filter(McpServer.owner_user_id == user_id)
+    return api_ok([_instance_entry(i, owner=True) for i in query.order_by(McpServer.name).all()])
+
+
+@bp.route("/admin/instances/<int:instance_id>", methods=["DELETE"])
+@api_admin_required
+def admin_instance_delete(instance_id):
+    instance = db.session.get(McpServer, instance_id)
+    if instance is None or not instance.is_instance:
+        abort(404)
+    name = instance.name
+    server_instances.delete(instance)
+    admin._invalidate_health_cache()
+    audit.log_audit_event(
+        "admin_change", "success", user=current_user, server_name=name,
+        error_message="private instance deleted by an administrator via API",
+    )
+    return "", 204
 
 
 # --- admin: a user's selections ----------------------------------------------
@@ -1623,7 +1773,7 @@ def admin_user_update(user_id):
     if data.get("password") and user.auth_type == "local":
         user.set_password(data["password"])
     if "permissions" in data:
-        available_servers = McpServer.query.filter_by(enabled=True).order_by(McpServer.name).all()
+        available_servers = McpServer.query.filter_by(enabled=True, parent_id=None).order_by(McpServer.name).all()
         try:
             overrides = {int(k): bool(v) for k, v in (data.get("permissions") or {}).items()}
         except (TypeError, ValueError):
@@ -1708,6 +1858,7 @@ def admin_user_delete(user_id):
     user = db.get_or_404(User, user_id)
     username = user.username
     accounts.stop_processes(user)  # before the row goes, so audit entries keep a valid user_id
+    server_instances.teardown_all(user.owned_servers)
     db.session.delete(user)
     db.session.commit()
     audit.log_audit_event(

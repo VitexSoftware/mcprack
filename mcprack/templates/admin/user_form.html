@@ -119,7 +119,7 @@
               <tr>
                 <td>
                   <div class="flex-gap-sm flex-center">
-                    <a href="{{ url_for('catalog.server_page', server_uuid=server.uuid) }}" class="icon-link" title="{{ _('About this server') }}"><img src="{{ url_for('catalog.server_icon', server_id=server.id) }}" alt="" class="server-icon" loading="lazy" width="24" height="24"></a>
+                    <a href="{{ url_for('catalog.server_page', server_uuid=server.uuid) }}" class="icon-link" title="{{ _('About this server') }}"><img src="{{ server_icon_url(server) }}" alt="" class="server-icon" loading="lazy" width="24" height="24"></a>
                     <div>{{ server.label }}<br><small class="text-muted"><code>{{ server.name }}</code></small></div>
                   </div>
                 </td>

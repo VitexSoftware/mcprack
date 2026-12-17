@@ -12,6 +12,9 @@ SERVERS = [
     ("filesystem", "Filesystem", "Local tools", "File operations on the local Linux file system."),
 ]
 
+# fixed, so that a screenshot can address the page of the first server
+FIRST_SERVER_UUID = "00000000-0000-4000-8000-000000000001"
+
 LLM_UPSTREAM_BASE_URL = "http://llm.example.test:8080/v1"
 
 LLM_MODELS = [

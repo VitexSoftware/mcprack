@@ -3300,6 +3300,73 @@ msgstr "Exportovat Markdown"
 msgid "Export JSON"
 msgstr "Exportovat JSON"
 
+msgid "A private instance inherits its configuration; edit the server it was created from."
+msgstr "Soukromá instance dědí konfiguraci; upravte server, ze kterého vznikla."
+
+msgid "Your icon was saved."
+msgstr "Vaše ikona byla uložena."
+
+msgid "The default icon is used again."
+msgstr "Opět se používá výchozí ikona."
+
+#, python-format
+msgid "Instance %(server)s created. Fill in its configuration."
+msgstr "Instance %(server)s byla vytvořena. Vyplňte její konfiguraci."
+
+msgid "Instance renamed."
+msgstr "Instance byla přejmenována."
+
+#, python-format
+msgid "Instance %(server)s deleted."
+msgstr "Instance %(server)s byla smazána."
+
+msgid "Your instance of"
+msgstr "Vaše instance serveru"
+
+msgid "More instances for you"
+msgstr "Další instance pro vás"
+
+msgid "An instance is this server once more with your own configuration, for example a second mailbox. Only you can see it."
+msgstr "Instance je tentýž server ještě jednou s vaší vlastní konfigurací, například pro druhou e-mailovou schránku. Vidíte ji jen vy."
+
+msgid "Short name"
+msgstr "Krátký název"
+
+msgid "Lowercase letters, digits and _. It becomes part of the tool names."
+msgstr "Malá písmena, číslice a _. Stane se součástí názvů nástrojů."
+
+msgid "Create instance"
+msgstr "Vytvořit instanci"
+
+msgid "This instance"
+msgstr "Tato instance"
+
+msgid "Tool names start with"
+msgstr "Názvy nástrojů začínají na"
+
+msgid "Delete this instance including its configuration?"
+msgstr "Smazat tuto instanci včetně konfigurace?"
+
+msgid "Delete instance"
+msgstr "Smazat instanci"
+
+msgid "Your icon"
+msgstr "Vaše ikona"
+
+#, python-format
+msgid "Shown only to you instead of the default icon. PNG, JPEG, GIF, WebP or SVG, at most %(max)s KB."
+msgstr "Zobrazuje se jen vám místo výchozí ikony. PNG, JPEG, GIF, WebP nebo SVG, nejvýše %(max)s KB."
+
+msgid "Upload icon"
+msgstr "Nahrát ikonu"
+
+msgid "Use default icon"
+msgstr "Použít výchozí ikonu"
+
+#, python-format
+msgid "instance of %(username)s"
+msgstr "instance uživatele %(username)s"
+
 #~ msgid "Install"
 #~ msgstr "Instalace"
 

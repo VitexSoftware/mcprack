@@ -556,3 +556,33 @@ def test_aggregate_tools_call_reaches_management_as_the_right_user(oauth_app):
     assert f"mcprack_management_{management.id}_mcprack_list_subscriptions" in names
     subscribed = [row["server_id"] for row in result.structured_content["data"]]
     assert subscribed == [management.id]  # alice's selection, not mallory's
+
+
+def test_management_manages_private_instances_and_icons(oauth_app):
+    """vitex#332: an agent can create, configure, decorate and delete its
+    user's own instance of a server."""
+    oauth_app.config["OVERRIDE_UNDECLARED_KEYS"] = "any"
+    setup = _subscribe_to_management(oauth_app)
+    target = setup["path"]
+    with oauth_app.app_context():
+        other = db.session.get(McpServer, setup["other_id"])
+        other.command, other.url, other.transport = "/bin/true", None, "stdio"
+        other.allow_user_override = True
+        db.session.commit()
+
+    def call(name, arguments):
+        result = _relay_rpc(oauth_app, target, "tools/call", {"name": name, "arguments": arguments})["result"]
+        assert result["isError"] is False, result["content"]
+        return result.get("structuredContent")
+
+    created = call("mcprack_create_instance", {"server_id": setup["other_id"], "short_name": "finance"})
+    instance_id = created["data"]["id"]
+    assert [i["id"] for i in call("mcprack_list_instances", {})["data"]] == [instance_id]
+    call("mcprack_set_configuration", {"server_id": instance_id, "env": {"IMAP_USER": "finance@example.test"}})
+    icon = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 16).decode()
+    call("mcprack_set_server_icon", {"server_id": instance_id, "data_base64": icon})
+    call("mcprack_update_instance", {"instance_id": instance_id, "label": "Finance mail"})
+    call("mcprack_reset_server_icon", {"server_id": instance_id})
+    call("mcprack_delete_instance", {"instance_id": instance_id})
+    with oauth_app.app_context():
+        assert db.session.get(McpServer, instance_id) is None

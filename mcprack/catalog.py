@@ -11,6 +11,7 @@ import hashlib
 from datetime import datetime, timezone
 
 from flask import (
+    make_response,
     Blueprint,
     abort,
     jsonify,
@@ -34,8 +35,10 @@ from . import endpoint_policy
 from . import env_detection
 from . import env_policy
 from . import health
+from . import server_instances
 from . import secret_store
 from . import telemetry
+from . import user_icons
 from . import user_proxy
 from . import vaultwarden
 from .config_formats import (
@@ -61,6 +64,7 @@ from .models import (
     McpServer,
     User,
     UserServerAccessRequest,
+    UserServerIcon,
     UserServerOverride,
     UserServerPermission,
     UserServerPreference,
@@ -510,9 +514,16 @@ def _forward_to_backend_url(url, env, server, user=None):
 
 
 def _allowed_enabled_server_ids(user_id):
+    enabled = McpServer.query.filter_by(enabled=True).all()
+    allowed = _allowed_catalog_ids(user_id, {s.id for s in enabled if s.parent_id is None})
+    # A private instance belongs to its owner and follows the parent's ACL.
+    return allowed | {s.id for s in enabled if s.owner_user_id == user_id and s.parent_id in allowed}
+
+
+def _allowed_catalog_ids(user_id, enabled_ids):
+    """The ACL over ordinary servers; `enabled_ids` are the candidates."""
     from flask import current_app
 
-    enabled_ids = {s.id for s in McpServer.query.filter_by(enabled=True).all()}
     permission_rows = UserServerPermission.query.filter_by(user_id=user_id).all()
     if _is_admin_user(user_id):
         # Administrators may use every server without an explicit row (a server
@@ -529,6 +540,19 @@ def _allowed_enabled_server_ids(user_id):
     return enabled_ids & allowed
 
 
+def visible_servers_query(user_id):
+    """Catalog servers plus the user's own instances - never somebody else's."""
+    return McpServer.query.filter(
+        db.or_(McpServer.parent_id.is_(None), McpServer.owner_user_id == user_id)
+    )
+
+
+def _visible_or_404(server):
+    if server is None or (server.is_instance and server.owner_user_id != current_user.id):
+        abort(404)
+    return server
+
+
 def _is_admin_user(user_id):
     user = db.session.get(User, user_id)
     return bool(user is not None and user.is_admin)
@@ -538,6 +562,13 @@ def _server_permission_allowed(user_id, server_id):
     # Must agree with _allowed_enabled_server_ids(): once a user has any
     # explicit ACL row, a server without a row is NOT allowed (otherwise the
     # detail page lets them subscribe to a server the list/aggregate hide).
+    server = db.session.get(McpServer, server_id)
+    if server is not None and server.parent_id is not None:
+        return (
+            server.owner_user_id == user_id
+            and server.parent.enabled
+            and _server_permission_allowed(user_id, server.parent_id)
+        )
     permission = UserServerPermission.query.filter_by(user_id=user_id, server_id=server_id).first()
     if permission is not None:
         return bool(permission.is_allowed)
@@ -607,7 +638,7 @@ def groups():
         groups=overview,
         groups_data=chat._presets_payload(current_user),
         servers=[
-            {"id": s.id, "name": s.label or s.name, "icon": url_for("catalog.server_icon", server_id=s.id),
+            {"id": s.id, "name": s.label or s.name, "icon": user_icons.url(s),
              "subscribed": s.id in subscribed}
             for s in available.values()
         ],
@@ -622,7 +653,7 @@ def servers():
     if group_ref:
         # old link: groups are edited on /groups now
         return redirect(url_for("catalog.groups", group=group_ref))
-    available_servers = McpServer.query.order_by(McpServer.category, McpServer.name).all()
+    available_servers = visible_servers_query(current_user.id).order_by(McpServer.category, McpServer.name).all()
     server_topics = {server.id: server_info.topics(server) for server in available_servers}
     available_topics = sorted({topic for topics in server_topics.values() for topic in topics})
     allowed_ids = _allowed_enabled_server_ids(current_user.id)
@@ -651,7 +682,7 @@ def servers():
 @bp.route("/server/<uuid:server_uuid>/subscription", methods=["POST"])
 @login_required
 def server_subscription(server_uuid):
-    server = McpServer.query.filter_by(uuid=str(server_uuid)).first_or_404()
+    server = _visible_or_404(McpServer.query.filter_by(uuid=str(server_uuid)).first())
     selection = UserServerSelection.query.filter_by(
         user_id=current_user.id, server_id=server.id
     ).first()
@@ -678,7 +709,7 @@ def server_subscription(server_uuid):
 @login_required
 def server_timeout(server_uuid):
     """Save or clear the user's own request timeout for one server."""
-    server = McpServer.query.filter_by(uuid=str(server_uuid)).first_or_404()
+    server = _visible_or_404(McpServer.query.filter_by(uuid=str(server_uuid)).first())
     if not _server_permission_allowed(current_user.id, server.id):
         abort(403)
     row = db.session.get(UserServerPreference, (current_user.id, server.id))
@@ -723,8 +754,7 @@ def server_page(server_uuid):
             if server_info.sync_uuid(candidate) and candidate.uuid == str(server_uuid):
                 server = candidate
                 break
-    if server is None:
-        abort(404)
+    _visible_or_404(server)
 
     permission_allowed = _server_permission_allowed(current_user.id, server.id)
     selected = server.id in {
@@ -797,7 +827,13 @@ def server_page(server_uuid):
         user_timeout=user_request_timeout(server, current_user),
         effective_timeout=_proxy_request_timeout(server, current_user),
         user_timeout_max=user_request_timeout_max(),
-        can_request_access=(not current_user.is_admin and server.enabled and not permission_allowed),
+        can_request_access=(
+            not server.is_instance and not current_user.is_admin and server.enabled and not permission_allowed
+        ),
+        can_create_instance=permission_allowed and server_instances.can_create(server),
+        instances=server_instances.owned(current_user, server),
+        has_own_icon=db.session.get(UserServerIcon, (current_user.id, server.id)) is not None,
+        icon_max_kb=user_icons.MAX_BYTES // 1024,
         subscribers=subscribers,
     )
 
@@ -805,8 +841,8 @@ def server_page(server_uuid):
 @bp.route("/servers/<int:server_id>/request-access", methods=["POST"])
 @login_required
 def request_server_access(server_id):
-    server = db.get_or_404(McpServer, server_id)
-    if current_user.is_admin or not server.enabled or _server_permission_allowed(current_user.id, server.id):
+    server = _visible_or_404(db.session.get(McpServer, server_id))
+    if server.is_instance or current_user.is_admin or not server.enabled or _server_permission_allowed(current_user.id, server.id):
         abort(404)
 
     access_request = db.session.get(UserServerAccessRequest, (current_user.id, server.id))
@@ -827,11 +863,116 @@ def request_server_access(server_id):
 @bp.route("/icon/server/<int:server_id>")
 @login_required
 def server_icon(server_id):
-    server = db.get_or_404(McpServer, server_id)
-    icon_path = appstream_icons.resolve_server_icon_path(server)
+    server = _visible_or_404(db.session.get(McpServer, server_id))
+    own = user_icons.resolve(current_user, server)
+    if own is not None:
+        response = make_response(own.data)
+        response.mimetype = own.mimetype
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Cache-Control"] = "private, max-age=3600"
+        response.headers["Content-Disposition"] = "inline"
+        if own.mimetype == user_icons.SVG:
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+            )
+        response.set_etag(own.sha256)
+        return response.make_conditional(request)
+    icon_path = appstream_icons.resolve_server_icon_path(server.parent if server.is_instance else server)
     if not appstream_icons.is_safe_icon_path(icon_path):
         return redirect(url_for("static", filename="mcprack-app-icon.svg"))
     return send_file(icon_path)
+
+
+def _page_server(server_uuid):
+    """The server a form on its page acts on, for a user who may use it."""
+    server = _visible_or_404(McpServer.query.filter_by(uuid=str(server_uuid)).first())
+    if not _server_permission_allowed(current_user.id, server.id):
+        abort(403)
+    return server
+
+
+def _back_to(server):
+    return redirect(url_for("catalog.server_page", server_uuid=server.uuid))
+
+
+@bp.route("/server/<uuid:server_uuid>/icon", methods=["POST"])
+@login_required
+def server_icon_upload(server_uuid):
+    server = _page_server(server_uuid)
+    upload = request.files.get("icon")
+    try:
+        user_icons.save(current_user, server, upload.stream.read(user_icons.MAX_BYTES + 1) if upload else b"")
+    except user_icons.IconError as exc:
+        flash(str(exc), "error")
+        return _back_to(server)
+    db.session.commit()
+    flash(_("Your icon was saved."), "success")
+    return _back_to(server)
+
+
+@bp.route("/server/<uuid:server_uuid>/icon/delete", methods=["POST"])
+@login_required
+def server_icon_delete(server_uuid):
+    server = _page_server(server_uuid)
+    user_icons.reset(current_user, server)
+    db.session.commit()
+    flash(_("The default icon is used again."), "success")
+    return _back_to(server)
+
+
+@bp.route("/server/<uuid:server_uuid>/instances", methods=["POST"])
+@login_required
+def instance_create(server_uuid):
+    parent = _page_server(server_uuid)
+    try:
+        instance = server_instances.create(
+            parent, current_user, request.form.get("short_name"), request.form.get("label")
+        )
+    except server_instances.InstanceError as exc:
+        flash(str(exc), "error")
+        return _back_to(parent)
+    db.session.commit()
+    audit.log_audit_event(
+        "admin_change", "success", user=current_user, server=instance, error_message="private instance created"
+    )
+    flash(_("Instance %(server)s created. Fill in its configuration.", server=instance.label), "success")
+    return redirect(url_for("catalog.override", server_id=instance.id))
+
+
+def _own_instance(server_uuid):
+    """The caller's instance. Renaming or deleting it stays possible after the
+    access to the parent was withdrawn."""
+    server = _visible_or_404(McpServer.query.filter_by(uuid=str(server_uuid)).first())
+    if not server.is_instance:
+        abort(404)
+    return server
+
+
+@bp.route("/server/<uuid:server_uuid>/rename", methods=["POST"])
+@login_required
+def instance_rename(server_uuid):
+    instance = _own_instance(server_uuid)
+    try:
+        server_instances.rename(instance, request.form.get("label"))
+    except server_instances.InstanceError as exc:
+        flash(str(exc), "error")
+        return _back_to(instance)
+    db.session.commit()
+    flash(_("Instance renamed."), "success")
+    return _back_to(instance)
+
+
+@bp.route("/server/<uuid:server_uuid>/delete", methods=["POST"])
+@login_required
+def instance_delete(server_uuid):
+    instance = _own_instance(server_uuid)
+    parent, name, label = instance.parent, instance.name, instance.label
+    server_instances.delete(instance)
+    audit.log_audit_event(
+        "admin_change", "success", user=current_user, server_name=name, error_message="private instance deleted"
+    )
+    flash(_("Instance %(server)s deleted.", server=label), "success")
+    return _back_to(parent)
 
 
 def _external_proxy_url(endpoint, **kwargs):

@@ -112,6 +112,7 @@ def test_delete_item_reports_failed_delete(app):
 def test_resolve_env_merges_override_over_default(app):
     class FakeServer:
         vault_item = "MCP-jenkins"
+        user_vault_item = "MCP-jenkins"
         vault_item_id = None
 
     class FakeUser:

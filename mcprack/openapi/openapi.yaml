@@ -244,6 +244,141 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /me/instances:
+    get:
+      operationId: listMyInstances
+      tags: [servers]
+      summary: List the current user's private server instances
+      parameters:
+        - name: parent_id
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /me/servers/{serverId}/instances:
+    post:
+      operationId: createMyInstance
+      tags: [servers]
+      summary: Create a private instance of a server
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [short_name]
+              properties:
+                short_name:
+                  type: string
+                label:
+                  type: string
+                subscribe:
+                  type: boolean
+      responses:
+        "201":
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          description: Invalid short name
+        "403":
+          description: Server not permitted or not instantiable
+        "409":
+          description: Name or prefix already used, or limit reached
+
+  /me/instances/{instanceId}:
+    patch:
+      operationId: renameMyInstance
+      tags: [servers]
+      summary: Rename a private instance
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label]
+              properties:
+                label:
+                  type: string
+      responses:
+        "200":
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found
+    delete:
+      operationId: deleteMyInstance
+      tags: [servers]
+      summary: Delete a private instance with its configuration
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found
+
+  /me/servers/{serverId}/icon:
+    put:
+      operationId: setMyServerIcon
+      tags: [servers]
+      summary: Upload the current user's own icon of a server
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [data_base64]
+              properties:
+                data_base64:
+                  type: string
+      responses:
+        "200":
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          description: Not a supported image or larger than 256 KB
+        "403":
+          description: Server not permitted
+    delete:
+      operationId: resetMyServerIcon
+      tags: [servers]
+      summary: Return to the default icon
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Server not permitted
+
   /me/selections:
     get:
       operationId: listMySelections
@@ -722,6 +857,41 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+
+  /admin/instances:
+    get:
+      operationId: listAdminInstances
+      tags: [admin-servers]
+      summary: List every user's private instances
+      parameters:
+        - name: user_id
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /admin/instances/{instanceId}:
+    delete:
+      operationId: deleteAdminInstance
+      tags: [admin-servers]
+      summary: Delete any user's private instance
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found
 
   /admin/servers/{serverId}:
     get:

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from e2e_seed import ADMIN, USER
+from e2e_seed import ADMIN, FIRST_SERVER_UUID, USER
 
 OUT = Path(os.environ.get("SCREENSHOTS_DIR", "tests/e2e/screenshots"))
 
@@ -20,6 +20,7 @@ PAGES = [
     ("login", "/login", None, "#username"),
     ("overview", "/", USER, "nav.sidebar"),
     ("servers", "/servers", USER, "nav.sidebar"),
+    ("server-instances", f"/server/{FIRST_SERVER_UUID}", USER, "#instances"),
     ("groups", "/groups", USER, "nav.sidebar"),
     ("tokens", "/account/tokens", USER, "nav.sidebar"),
     ("admin-servers", "/admin/servers", ADMIN, "nav.sidebar"),

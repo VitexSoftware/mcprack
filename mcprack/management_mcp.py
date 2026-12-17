@@ -107,6 +107,101 @@ TOOLS = [
         "path": "/api/v1/me/selections",
     },
     {
+        "name": "mcprack_list_instances",
+        "title": "List My Server Instances",
+        "description": (
+            "List your private instances of MCP servers (the same server with a different personal configuration)."
+        ),
+        "inputSchema": _schema({"parent_id": {"type": "integer", "description": "Only instances of this server."}}),
+        "annotations": READ_ONLY,
+        "method": "GET",
+        "path": "/api/v1/me/instances",
+        "query": ("parent_id",),
+    },
+    {
+        "name": "mcprack_create_instance",
+        "title": "Create Server Instance",
+        "description": (
+            "Create a private instance of a permitted server, e.g. for a second mailbox. short_name (1-12 characters: a-z, 0-9, _) becomes part of the tool prefix. Then configure the returned id with mcprack_get_configuration_schema and mcprack_set_configuration."
+        ),
+        "inputSchema": _schema({"server_id": {"type": "integer", "description": "MCP server id."}, "short_name": {"type": "string"}, "label": {"type": "string"}, "subscribe": {"type": "boolean"}}, ("server_id", "short_name")),
+        "annotations": CREATE,
+        "method": "POST",
+        "path": "/api/v1/me/servers/{server_id}/instances",
+        "body": ("short_name", "label", "subscribe"),
+    },
+    {
+        "name": "mcprack_update_instance",
+        "title": "Rename Server Instance",
+        "description": (
+            "Change the label of your private instance."
+        ),
+        "inputSchema": _schema({"instance_id": {"type": "integer", "description": "Server id of the instance."}, "label": {"type": "string"}}, ("instance_id", "label")),
+        "annotations": CREATE,
+        "method": "PATCH",
+        "path": "/api/v1/me/instances/{instance_id}",
+        "body": ("label",),
+    },
+    {
+        "name": "mcprack_delete_instance",
+        "title": "Delete Server Instance",
+        "description": (
+            "Delete your private instance including its configuration and secrets."
+        ),
+        "inputSchema": _schema({"instance_id": {"type": "integer", "description": "Server id of the instance."}}, ("instance_id",)),
+        "annotations": DESTRUCTIVE,
+        "method": "DELETE",
+        "path": "/api/v1/me/instances/{instance_id}",
+    },
+    {
+        "name": "mcprack_set_server_icon",
+        "title": "Set My Server Icon",
+        "description": (
+            "Upload your own icon (PNG, JPEG, GIF, WebP or SVG up to 256 KB, base64) shown to you instead of the default one."
+        ),
+        "inputSchema": _schema({"server_id": {"type": "integer", "description": "MCP server id."}, "data_base64": {"type": "string", "description": "The image file, base64 encoded."}}, ("server_id", "data_base64")),
+        "annotations": CREATE,
+        "method": "PUT",
+        "path": "/api/v1/me/servers/{server_id}/icon",
+        "body": ("data_base64",),
+    },
+    {
+        "name": "mcprack_reset_server_icon",
+        "title": "Reset My Server Icon",
+        "description": (
+            "Remove your own icon of a server and use the default one again."
+        ),
+        "inputSchema": _schema({"server_id": {"type": "integer", "description": "MCP server id."}}, ("server_id",)),
+        "annotations": DESTRUCTIVE,
+        "method": "DELETE",
+        "path": "/api/v1/me/servers/{server_id}/icon",
+    },
+    {
+        "name": "mcprack_admin_list_instances",
+        "title": "List All Server Instances",
+        "description": (
+            "List the private instances of all users."
+        ),
+        "inputSchema": _schema({"user_id": {"type": "integer"}}),
+        "annotations": READ_ONLY,
+        "method": "GET",
+        "path": "/api/v1/admin/instances",
+        "query": ("user_id",),
+        "admin": True,
+    },
+    {
+        "name": "mcprack_admin_delete_instance",
+        "title": "Delete a User's Server Instance",
+        "description": (
+            "Delete any user's private instance including its configuration."
+        ),
+        "inputSchema": _schema({"instance_id": {"type": "integer", "description": "Server id of the instance."}}, ("instance_id",)),
+        "annotations": DESTRUCTIVE,
+        "method": "DELETE",
+        "path": "/api/v1/admin/instances/{instance_id}",
+        "admin": True,
+    },
+    {
         "name": "mcprack_subscribe",
         "title": "Subscribe to MCP Server",
         "description": "Add a permitted MCP server to the user's selected servers.",
@@ -830,6 +925,8 @@ def _tool_scopes(tool):
         return ("servers:read",)
     if "/overrides/" in path:
         return ("overrides:manage",)
+    if ("/instances" in path or path.endswith("/icon")) and tool["method"] != "GET":
+        return ("selections:manage",)
     if "/selections" in path or "/access-requests/" in path and tool["method"] != "GET":
         return ("selections:manage",)
     if "/config/" in path or path == "/api/v1/me/agent":

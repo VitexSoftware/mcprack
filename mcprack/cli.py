@@ -26,6 +26,7 @@ from . import env_policy
 from . import health
 from . import passwords
 from . import secret_store
+from . import server_instances
 from . import vaultwarden
 from .env_detection import looks_sensitive_name
 from .extensions import db
@@ -160,6 +161,7 @@ def user_delete(username):
     """Delete a user account."""
     user = _get_user_or_fail(username)
     accounts.stop_processes(user)
+    server_instances.teardown_all(user.owned_servers)
     db.session.delete(user)
     db.session.commit()
     click.echo(f"User '{username}' deleted.")
@@ -406,7 +408,7 @@ def user_demote(username):
 def user_server_list(username):
     """Show each enabled server's allow/deny and config-selection state for a user."""
     user = _get_user_or_fail(username)
-    servers = McpServer.query.filter_by(enabled=True).order_by(McpServer.name).all()
+    servers = McpServer.query.filter_by(enabled=True, parent_id=None).order_by(McpServer.name).all()
     if not servers:
         click.echo("No enabled servers.")
         return
@@ -427,7 +429,7 @@ def user_server_allow(username, server_name):
     """Allow a user to use one server, leaving their other server access unchanged."""
     user = _get_user_or_fail(username)
     server = _get_server_or_fail(server_name)
-    available_servers = McpServer.query.filter_by(enabled=True).all()
+    available_servers = McpServer.query.filter_by(enabled=True, parent_id=None).all()
     permission_map = admin.get_effective_permission_map(user, available_servers)
     permission_map[server.id] = True
     admin.set_user_server_permissions(user, available_servers, permission_map)
@@ -443,7 +445,7 @@ def user_server_deny(username, server_name):
     Also drops it from their config selection, if present."""
     user = _get_user_or_fail(username)
     server = _get_server_or_fail(server_name)
-    available_servers = McpServer.query.filter_by(enabled=True).all()
+    available_servers = McpServer.query.filter_by(enabled=True, parent_id=None).all()
     permission_map = admin.get_effective_permission_map(user, available_servers)
     permission_map[server.id] = False
     admin.set_user_server_permissions(user, available_servers, permission_map)

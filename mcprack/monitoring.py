@@ -193,7 +193,7 @@ def check_servers(app):
         if user is None:
             raise RuntimeError("MONITORING_USER_ID does not name an existing user")
         servers = [
-            s for s in McpServer.query.filter_by(enabled=True).order_by(McpServer.name).all()
+            s for s in McpServer.query.filter_by(enabled=True, parent_id=None).order_by(McpServer.name).all()
             if s.command or s.url
         ]
         # Phase 1 (serial): decide what each probe needs. Warm stdio

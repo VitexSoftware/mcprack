@@ -198,6 +198,19 @@ request in its own `with app.app_context():` — the fixtures keep one context
 open for the whole test, so `flask.g` left by an earlier request can make a
 broken dispatch look fine.
 
+### Private instances and user icons
+
+An instance (`server_instances.py`) is an ordinary `McpServer` row with
+`parent_id` + `owner_user_id`. A `before_flush` listener copies
+`INSTANCE_INHERITED_FIELDS` from the parent; ACL is the parent's
+(`UserServerPermission` rows for instances are ignored). Queries that list the
+*catalog* (permissions, templates, monitoring, CLI) filter `parent_id=None`;
+listings shown to a user go through `catalog.visible_servers_query()`. The
+user's own secrets live under `McpServer.user_vault_item`, never the parent's
+item. Call `server_instances.teardown_all()` before deleting a parent or a
+user. `McpServer` has two foreign keys to `users`/itself now: give joins an
+explicit `ON` clause. Icons: `user_icons.py`, `server_icon_url()` in templates.
+
 ### Access control
 
 - Non-admins: need an allow row when any ACL rows exist; with

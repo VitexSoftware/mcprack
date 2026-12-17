@@ -26,7 +26,7 @@
       <div class="group-members group-view mt-sm">
         {% for server in group.members %}
         <a class="group-member" href="{{ url_for('catalog.server_page', server_uuid=server.uuid) }}" title="{{ server.label or server.name }}">
-          <img src="{{ url_for('catalog.server_icon', server_id=server.id) }}" alt="{{ server.label or server.name }}" loading="lazy" width="28" height="28">
+          <img src="{{ server_icon_url(server) }}" alt="{{ server.label or server.name }}" loading="lazy" width="28" height="28">
         </a>
         {% endfor %}
       </div>

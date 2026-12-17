@@ -13,6 +13,7 @@ from flask_login import UserMixin
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from sqlalchemy import event, select
+from sqlalchemy.orm import Session
 
 from . import tool_prefix as tool_prefix_rules
 from .config_formats import parse_efforts
@@ -99,6 +100,8 @@ class User(UserMixin, db.Model):
         db.Integer, db.ForeignKey("config_templates.id", ondelete="SET NULL"), nullable=True
     )
 
+    owned_servers = db.relationship("McpServer", back_populates="owner", cascade="all, delete")
+    server_icons = db.relationship("UserServerIcon", back_populates="user", cascade="all, delete-orphan")
     selections = db.relationship(
         "UserServerSelection", back_populates="user", cascade="all, delete-orphan"
     )
@@ -434,6 +437,27 @@ class McpServer(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
     updated_at = db.Column(db.DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
+    # A user's private instance of another server (server_instances.py): the
+    # same server with its own personal configuration. Both NULL for an
+    # ordinary catalog server. INSTANCE_INHERITED_FIELDS follow the parent.
+    parent_id = db.Column(
+        db.Integer,
+        db.ForeignKey("mcp_servers.id", name="fk_mcp_servers_parent_id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    owner_user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", name="fk_mcp_servers_owner_user_id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+
+    parent = db.relationship("McpServer", remote_side=[id], back_populates="instances")
+    instances = db.relationship("McpServer", back_populates="parent", cascade="all, delete")
+    owner = db.relationship("User", back_populates="owned_servers")
+    icons = db.relationship("UserServerIcon", back_populates="server", cascade="all, delete-orphan")
+
     selections = db.relationship(
         "UserServerSelection", back_populates="server", cascade="all, delete-orphan"
     )
@@ -496,8 +520,77 @@ class McpServer(db.Model):
         self.required_env_keys_json = json.dumps(list(value or []))
 
     @property
+    def is_instance(self):
+        return self.parent_id is not None
+
+    @property
     def vault_item(self):
         return self.vaultwarden_item_name or f"MCP-{self.name}"
+
+    @property
+    def user_vault_item(self):
+        """Prefix of the per-user secret items. An instance shares the
+        parent's `vault_item` (the administrator's defaults) but must not
+        share the user's own secrets with it."""
+        return f"MCP-{self.name}" if self.is_instance else self.vault_item
+
+
+# What an instance takes over from its parent, on creation and on every later
+# change of the parent. Deliberately not: name, tool_prefix, uuid, label,
+# enabled (the parent's flag is checked by the ACL) and the install tracking.
+INSTANCE_INHERITED_FIELDS = (
+    "description",
+    "transport",
+    "command",
+    "args_json",
+    "url",
+    "auth_header_name",
+    "auth_env_key",
+    "request_timeout",
+    "env_var_names_json",
+    "vault_item_id",
+    "env_config_json",
+    "env_secrets_encrypted",
+    "allow_user_override",
+    "category",
+    "detected_env_vars_json",
+    "required_env_keys_json",
+)
+
+
+def inherit_from_parent(instance, parent):
+    for field in INSTANCE_INHERITED_FIELDS:
+        value = getattr(parent, field)
+        if getattr(instance, field) != value:
+            setattr(instance, field, value)
+    if instance.vaultwarden_item_name != parent.vault_item:
+        instance.vaultwarden_item_name = parent.vault_item
+
+
+@event.listens_for(Session, "before_flush")
+def _sync_instances(session, _flush_context, _instances):
+    """Whatever path edits a server (admin form, API, CLI, secret migration),
+    its instances change in the same transaction."""
+    for server in list(session.dirty):
+        if isinstance(server, McpServer) and server.parent_id is None and session.is_modified(server):
+            for instance in server.instances:
+                inherit_from_parent(instance, server)
+
+
+class UserServerIcon(db.Model):
+    """A user's own icon for one server, shown instead of the default one."""
+
+    __tablename__ = "user_server_icons"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    server_id = db.Column(db.Integer, db.ForeignKey("mcp_servers.id", ondelete="CASCADE"), primary_key=True)
+    mimetype = db.Column(db.String(32), nullable=False)
+    data = db.Column(db.LargeBinary, nullable=False)
+    sha256 = db.Column(db.String(64), nullable=False)
+    updated_at = db.Column(db.DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+    user = db.relationship("User", back_populates="server_icons")
+    server = db.relationship("McpServer", back_populates="icons")
 
 
 class UserServerSelection(db.Model):

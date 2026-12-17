@@ -618,6 +618,23 @@ personal API token in Account → API tokens. Do not put an unrestricted
 administrator token in a client configuration committed to source control.
 Prefer separate tokens with the minimum required scopes.
 
+## Several instances of a server, your own icons
+
+Anybody who may use a server that allows user overrides can create a private
+**instance** of it on its page, for example `mcp-server-email` once for
+`sales@` and once for `finance@`. The short name becomes part of the tool
+prefix (`email_finance__…`). An instance is visible only to its owner, takes
+the endpoint and the administrator's defaults from the parent, follows the
+parent's permissions, and has its own configuration and secrets.
+
+On the same page every user can upload their **own icon** for a server (PNG,
+JPEG, GIF, WebP or SVG up to 256 KB); only they see it.
+
+Agents can do both through `mcprack-management` (`mcprack_create_instance`,
+`mcprack_set_server_icon`, …) or the REST API (`/api/v1/me/instances`,
+`/api/v1/me/servers/<id>/icon`). Administrators list and delete instances with
+`/api/v1/admin/instances`. Both features are blocked in demo mode.
+
 ## Database
 
 `SQLALCHEMY_DATABASE_URI` defaults to SQLite but PostgreSQL

@@ -4,9 +4,9 @@
 <section class="section server-page">
   <div class="form-header">
     <div class="user-hero">
-      <img src="{{ url_for('catalog.server_icon', server_id=server.id) }}" alt="" class="server-hero-icon" width="64" height="64">
+      <img src="{{ server_icon_url(server) }}" alt="" class="server-hero-icon" width="64" height="64">
       <div>
-        <h1>{{ info.title }}</h1>
+        <h1>{{ server.label if server.is_instance else info.title }}</h1>
         <div class="user-hero-meta">
           <code>{{ info.name }}</code>
           <span class="badge {{ 'badge-stdio' if info.transport == 'stdio' else 'badge-http' }}">{{ info.transport | upper }}</span>
@@ -15,6 +15,7 @@
           {% for c in info.categories %}<span class="badge badge-users">{{ c }}</span>{% endfor %}
           {% for tag in info.tags %}<span class="badge">#{{ tag }}</span>{% endfor %}
           {% if not server.enabled %}<span class="badge badge-warning">{{ _('Disabled') }}</span>{% endif %}
+          {% if server.is_instance %}<span class="badge badge-users">{{ _('Your instance of') }} <a href="{{ url_for('catalog.server_page', server_uuid=server.parent.uuid) }}">{{ server.parent.label }}</a></span>{% endif %}
         </div>
       </div>
     </div>
@@ -94,6 +95,74 @@
       {% endif %}
       {% endif %}
     </div>
+
+    {% if can_create_instance or instances %}
+    <div class="form-card" id="instances">
+      <h2 class="form-card-title">{{ _('More instances for you') }}</h2>
+      <p class="form-card-description">{{ _('An instance is this server once more with your own configuration, for example a second mailbox. Only you can see it.') }}</p>
+      {% if instances %}
+      <ul>
+        {% for instance in instances %}
+        <li><a href="{{ url_for('catalog.server_page', server_uuid=instance.uuid) }}">{{ instance.label }}</a> <code>{{ instance.tool_prefix }}__*</code></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% if can_create_instance %}
+      <form method="post" action="{{ url_for('catalog.instance_create', server_uuid=server.uuid) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+          <label for="short_name"><span class="label-text">{{ _('Short name') }}</span></label>
+          <input type="text" id="short_name" name="short_name" class="form-control" required maxlength="12" pattern="[a-z][a-z0-9_]{0,11}">
+          <small class="form-hint">{{ _('Lowercase letters, digits and _. It becomes part of the tool names.') }}</small>
+        </div>
+        <div class="form-group">
+          <label for="instance_label"><span class="label-text">{{ _('Label') }}</span></label>
+          <input type="text" id="instance_label" name="label" class="form-control" maxlength="255">
+        </div>
+        <button type="submit" class="btn btn-primary">{{ _('Create instance') }}</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% if server.is_instance %}
+    <div class="form-card">
+      <h2 class="form-card-title">{{ _('This instance') }}</h2>
+      <p class="form-card-description">{{ _('Tool names start with') }} <code>{{ server.tool_prefix }}__</code></p>
+      <form method="post" action="{{ url_for('catalog.instance_rename', server_uuid=server.uuid) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+          <label for="instance_label"><span class="label-text">{{ _('Label') }}</span></label>
+          <input type="text" id="instance_label" name="label" class="form-control" required maxlength="255" value="{{ server.label }}">
+        </div>
+        <button type="submit" class="btn btn-secondary">{{ _('Rename') }}</button>
+      </form>
+      <form method="post" action="{{ url_for('catalog.instance_delete', server_uuid=server.uuid) }}" class="mt-md" data-confirm="{{ _('Delete this instance including its configuration?') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-danger">{{ _('Delete instance') }}</button>
+      </form>
+    </div>
+    {% endif %}
+
+    {% if permission_allowed %}
+    <div class="form-card" id="own-icon">
+      <h2 class="form-card-title">{{ _('Your icon') }}</h2>
+      <p class="form-card-description">{{ _('Shown only to you instead of the default icon. PNG, JPEG, GIF, WebP or SVG, at most %(max)s KB.', max=icon_max_kb) }}</p>
+      <form method="post" action="{{ url_for('catalog.server_icon_upload', server_uuid=server.uuid) }}" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+          <input type="file" name="icon" class="form-control" required accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml">
+        </div>
+        <button type="submit" class="btn btn-secondary">{{ _('Upload icon') }}</button>
+      </form>
+      {% if has_own_icon %}
+      <form method="post" action="{{ url_for('catalog.server_icon_delete', server_uuid=server.uuid) }}" class="mt-md">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-secondary">{{ _('Use default icon') }}</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
 
     <div class="form-card">
       <h2 class="form-card-title">ℹ️ {{ _('What it does') }}</h2>
@@ -197,7 +266,7 @@
       </dl>
       <div class="flex-gap-wrap">
         <a href="{{ url_for('admin.user_override', user_id=current_user.id, server_id=server.id) }}" class="btn btn-secondary">{{ _('User configuration') }} — {{ current_user.username }}</a>
-        <a href="{{ url_for('admin.server_edit', server_id=server.id) }}" class="btn btn-secondary">{{ _('Global server configuration') }}</a>
+        <a href="{{ url_for('admin.server_edit', server_id=server.parent_id or server.id) }}" class="btn btn-secondary">{{ _('Global server configuration') }}</a>
         <button type="button" class="btn btn-secondary" data-capabilities-btn data-server-id="{{ server.id }}" data-server-name="{{ server.name }}">{{ _('Tools') }}</button>
       </div>
     </div>

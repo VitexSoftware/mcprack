@@ -10,6 +10,7 @@ from flask_migrate import stamp
 from sqlalchemy import inspect, text
 from werkzeug.exceptions import SecurityError
 
+from . import user_icons
 from .config import Config
 from .extensions import babel, csrf, db, limiter, login_manager, migrate
 from .secret_store import INSECURE_DEFAULT_SECRET_KEY
@@ -444,6 +445,7 @@ def create_app(config_object=Config):
     from .version import get_version
 
     app.jinja_env.globals["app_version"] = get_version()
+    app.jinja_env.globals["server_icon_url"] = user_icons.url
     app.jinja_env.globals["docs_urls"] = DOCS_URLS
 
     register_cli(app)

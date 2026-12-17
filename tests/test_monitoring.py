@@ -327,7 +327,7 @@ def test_resolve_server_envs_uses_one_unlock_and_one_list_for_all_servers(app):
 
     def srv(i, name):
         return SimpleNamespace(
-            id=i, name=name, env_config={"E": name}, vault_item=f"MCP-{name}",
+            id=i, name=name, env_config={"E": name}, vault_item=f"MCP-{name}", user_vault_item=f"MCP-{name}",
             vault_item_id=None, env_var_names=["PW"], url=None, auth_env_key=None,
         )
 

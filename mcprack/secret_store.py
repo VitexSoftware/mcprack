@@ -366,7 +366,7 @@ def _cache_from_notes(servers, user, notes):
         default_values = vaultwarden.parse_notes(default[1]) if default else {}
         user_values = {}
         if user is not None:
-            override = notes.get(f"{server.vault_item}-user-{user.username}")
+            override = notes.get(f"{server.user_vault_item}-user-{user.username}")
             if override:
                 user_values = vaultwarden.parse_notes(override[1])
         audit.log_audit_event("credential_access", "success", user=user, server=server)
@@ -539,6 +539,8 @@ def save_server_secrets(server, values):
     # Defaults changed - invalidate every cached resolution for this server,
     # since every user's merged env includes these defaults.
     _invalidate_cached_secrets(server_id=server.id)
+    for instance in server.instances:
+        _invalidate_cached_secrets(server_id=instance.id)
 
 
 def load_user_override_secrets(server, user):
@@ -550,7 +552,7 @@ def load_user_override_secrets(server, user):
     if not override_row:
         return {}
     if is_vaultwarden_configured():
-        override_item = f"{server.vault_item}-user-{user.username}"
+        override_item = f"{server.user_vault_item}-user-{user.username}"
         with vaultwarden.read_session() as sess:
             return vaultwarden.get_notes(sess, override_item)
     return _decrypt(override_row.env_secrets_encrypted)
@@ -565,7 +567,7 @@ def save_user_override_secrets(server, user, values):
     ).first()
 
     if is_vaultwarden_configured():
-        override_item = f"{server.vault_item}-user-{user.username}"
+        override_item = f"{server.user_vault_item}-user-{user.username}"
         with vaultwarden.session() as sess:
             vaultwarden.set_notes(sess, override_item, values)
         if not override_row:
@@ -585,7 +587,7 @@ def delete_user_override_secrets(server, user):
     from .models import UserServerOverride
 
     if is_vaultwarden_configured():
-        override_item = f"{server.vault_item}-user-{user.username}"
+        override_item = f"{server.user_vault_item}-user-{user.username}"
         with vaultwarden.session() as sess:
             vaultwarden.delete_item(sess, override_item)
 
@@ -687,7 +689,7 @@ def save_user_override(server, user, non_secret, secret):
         # cycle costs seconds, and deleting an item that never existed is a
         # no-op worth skipping on every non-secret save.
         if is_vaultwarden_configured():
-            override_item = f"{server.vault_item}-user-{user.username}"
+            override_item = f"{server.user_vault_item}-user-{user.username}"
             with vaultwarden.session() as sess:
                 vaultwarden.delete_item(sess, override_item)
         override_row.env_secrets_encrypted = None
@@ -721,8 +723,9 @@ def migrate_local_to_vaultwarden():
 
     moved, failed = [], []
     with vaultwarden.session() as sess:
+        # instances only hold a copy of their parent's defaults
         for server in McpServer.query.filter(
-            McpServer.env_secrets_encrypted.isnot(None)
+            McpServer.env_secrets_encrypted.isnot(None), McpServer.parent_id.is_(None)
         ).all():
             label = f"server '{server.name}' defaults"
             try:
@@ -740,7 +743,7 @@ def migrate_local_to_vaultwarden():
             label = f"'{server.name}' override for user #{row.user_id}"
             try:
                 values = _decrypt(row.env_secrets_encrypted)
-                override_item = f"{server.vault_item}-user-{row.user.username}"
+                override_item = f"{server.user_vault_item}-user-{row.user.username}"
                 vaultwarden.set_notes(sess, override_item, values)
                 row.env_secrets_encrypted = None
                 moved.append(label)
@@ -766,7 +769,7 @@ def snapshot_vaultwarden_to_local():
 
     copied, failed = [], []
     with vaultwarden.session() as sess:
-        for server in McpServer.query.all():
+        for server in McpServer.query.filter(McpServer.parent_id.is_(None)).all():
             if not server_needs_secrets(server):
                 continue
             label = f"server '{server.name}' defaults"
@@ -781,7 +784,7 @@ def snapshot_vaultwarden_to_local():
             server = row.server
             label = f"'{server.name}' override for user #{row.user_id}"
             try:
-                override_item = f"{server.vault_item}-user-{row.user.username}"
+                override_item = f"{server.user_vault_item}-user-{row.user.username}"
                 values = vaultwarden.get_notes(sess, override_item)
                 row.env_secrets_encrypted = _encrypt(values) if values else None
                 copied.append(label)

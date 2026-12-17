@@ -3301,6 +3301,73 @@ msgstr "Exportovať Markdown"
 msgid "Export JSON"
 msgstr "Exportovať JSON"
 
+msgid "A private instance inherits its configuration; edit the server it was created from."
+msgstr "Súkromná inštancia dedí konfiguráciu; upravte server, z ktorého vznikla."
+
+msgid "Your icon was saved."
+msgstr "Vaša ikona bola uložená."
+
+msgid "The default icon is used again."
+msgstr "Opäť sa používa predvolená ikona."
+
+#, python-format
+msgid "Instance %(server)s created. Fill in its configuration."
+msgstr "Inštancia %(server)s bola vytvorená. Vyplňte jej konfiguráciu."
+
+msgid "Instance renamed."
+msgstr "Inštancia bola premenovaná."
+
+#, python-format
+msgid "Instance %(server)s deleted."
+msgstr "Inštancia %(server)s bola zmazaná."
+
+msgid "Your instance of"
+msgstr "Vaša inštancia servera"
+
+msgid "More instances for you"
+msgstr "Ďalšie inštancie pre vás"
+
+msgid "An instance is this server once more with your own configuration, for example a second mailbox. Only you can see it."
+msgstr "Inštancia je ten istý server ešte raz s vašou vlastnou konfiguráciou, napríklad pre druhú e-mailovú schránku. Vidíte ju len vy."
+
+msgid "Short name"
+msgstr "Krátky názov"
+
+msgid "Lowercase letters, digits and _. It becomes part of the tool names."
+msgstr "Malé písmená, číslice a _. Stane sa súčasťou názvov nástrojov."
+
+msgid "Create instance"
+msgstr "Vytvoriť inštanciu"
+
+msgid "This instance"
+msgstr "Táto inštancia"
+
+msgid "Tool names start with"
+msgstr "Názvy nástrojov začínajú na"
+
+msgid "Delete this instance including its configuration?"
+msgstr "Zmazať túto inštanciu vrátane konfigurácie?"
+
+msgid "Delete instance"
+msgstr "Zmazať inštanciu"
+
+msgid "Your icon"
+msgstr "Vaša ikona"
+
+#, python-format
+msgid "Shown only to you instead of the default icon. PNG, JPEG, GIF, WebP or SVG, at most %(max)s KB."
+msgstr "Zobrazuje sa len vám namiesto predvolenej ikony. PNG, JPEG, GIF, WebP alebo SVG, najviac %(max)s KB."
+
+msgid "Upload icon"
+msgstr "Nahrať ikonu"
+
+msgid "Use default icon"
+msgstr "Použiť predvolenú ikonu"
+
+#, python-format
+msgid "instance of %(username)s"
+msgstr "inštancia používateľa %(username)s"
+
 #~ msgid "Install"
 #~ msgstr "Inštalácia"
 

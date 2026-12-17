@@ -59,6 +59,7 @@ SENSITIVE_ENDPOINTS = frozenset(
         "api.admin_servers",
         "api.admin_server_update",
         "api.admin_server_delete",
+        "api.admin_instance_delete",
         "api.admin_users",
         "api.admin_user_update",
         "api.admin_user_delete",

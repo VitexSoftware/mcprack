@@ -430,7 +430,7 @@ def resolve_env_layers(session, server, user=None):
         defaults = get_notes(session, server.vault_item, item_id=server.vault_item_id)
         overrides = {}
         if user is not None:
-            override_item = f"{server.vault_item}-user-{user.username}"
+            override_item = f"{server.user_vault_item}-user-{user.username}"
             overrides = get_notes(session, override_item)
     except VaultwardenError as exc:
         audit.log_audit_event(

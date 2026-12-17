@@ -136,7 +136,10 @@ def sync_uuid(server):
     The database default is a random UUID, so a server registered by hand has
     its own until its project's server.json is found; from then on the declared
     one wins, making it identical on every mcprack instance. Returns True if
-    the UUID changed. Never raises; skips a UUID another row already owns."""
+    the UUID changed. Never raises; skips a UUID another row already owns,
+    and private instances (the declared identity is their parent's)."""
+    if server.parent_id is not None:
+        return False
     try:
         declared = _valid_uuid(_meta(server)["uuid"])
         if not declared or declared == server.uuid:

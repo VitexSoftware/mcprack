@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 from werkzeug.serving import make_server
 
-from e2e_seed import ADMIN, LLM_MODELS, LLM_UPSTREAM_BASE_URL, SERVERS, USER  # noqa: E402,F401
+from e2e_seed import ADMIN, FIRST_SERVER_UUID, LLM_MODELS, LLM_UPSTREAM_BASE_URL, SERVERS, USER  # noqa: E402,F401
 
 
 def pytest_collection_modifyitems(config, items):
@@ -81,6 +81,7 @@ def live_app(tmp_path_factory):
             srv = McpServer(name=name, label=label, category=category, description=description,
                             transport="http", url=f"http://127.0.0.1:9/{name}/mcp", enabled=True)
             servers.append(srv)
+        servers[0].uuid = FIRST_SERVER_UUID
         db.session.add_all(servers)
         for alias, context, (p_in, p_out, p_cache), enabled, default in LLM_MODELS:
             db.session.add(LlmModel(alias=alias, upstream_model=alias, context_window=context, price_input=p_in,

@@ -43,6 +43,7 @@ from markdown_it import MarkdownIt
 from sqlalchemy import or_
 
 from . import audit, catalog, chat_artifacts, chat_context, probe, secret_store, vaultwarden
+from . import user_icons
 from .config_formats import recommended_llm
 from .extensions import db, limiter
 from .models import ChatHistory, ChatPreset, ChatPresetServer, ChatPresetShare, ChatToolApproval, User
@@ -539,7 +540,7 @@ def _server_view(server, selected, state):
         "selected": selected,
         "state": state,
         "status_label": labels[state],
-        "icon_url": url_for("catalog.server_icon", server_id=server.id),
+        "icon_url": user_icons.url(server),
         "page_url": url_for("catalog.server_page", server_uuid=server.uuid),
     }
 
@@ -713,7 +714,7 @@ def _tool_meta(entry, servers_by_id):
         "title": entry["title"],
         "server": entry["server"],
         "server_id": entry["server_id"],
-        "server_icon_url": url_for("catalog.server_icon", server_id=server.id) if server else None,
+        "server_icon_url": user_icons.url(server) if server else None,
         "server_page_url": url_for("catalog.server_page", server_uuid=server.uuid) if server else None,
         "read_only": entry["read_only"],
         "always_approved": entry["always_approved"],
@@ -941,7 +942,7 @@ def index():
         {
             "id": server.id,
             "label": server.label or server.name,
-            "icon_url": url_for("catalog.server_icon", server_id=server.id),
+            "icon_url": user_icons.url(server),
             "page_url": url_for("catalog.server_page", server_uuid=server.uuid),
         }
         for server in subscribed

@@ -30,7 +30,9 @@ from . import server_changes
 from . import passwords
 from . import appstream_icons
 from . import secret_store
+from . import server_instances
 from . import tool_prefix as tool_prefix_rules
+from . import user_icons
 from . import user_proxy
 from . import vaultwarden
 from .auth import admin_required
@@ -193,7 +195,12 @@ def _compute_server_health(servers):
 @bp.route("/servers")
 @admin_required
 def servers_list():
-    servers = McpServer.query.order_by(McpServer.name).all()
+    everything = McpServer.query.order_by(McpServer.name).all()
+    # instances right under the server they were created from
+    names = {server.id: server.name for server in everything}
+    servers = sorted(
+        everything, key=lambda s: (names.get(s.parent_id, s.name), s.parent_id is not None, s.name)
+    )
     server_health = _compute_server_health(servers)
     usage_counts = dict(
         db.session.query(UserServerSelection.server_id, func.count(UserServerSelection.user_id))
@@ -370,6 +377,9 @@ def server_new():
 def server_edit(server_id):
     t_start = time.time()
     server = db.get_or_404(McpServer, server_id)
+    if server.is_instance:
+        flash(_("A private instance inherits its configuration; edit the server it was created from."), "error")
+        return redirect(url_for("admin.server_edit", server_id=server.parent_id))
 
     if request.method == "POST":
         blocked = _demo_mode_blocked()
@@ -496,7 +506,7 @@ def server_edit(server_id):
     icon_path = appstream_icons.resolve_server_icon_path(server)
     icon_url = None
     if appstream_icons.is_safe_icon_path(icon_path):
-        icon_url = url_for("catalog.server_icon", server_id=server.id)
+        icon_url = user_icons.url(server)
 
     t_render = time.time()
     logger.info(f"server_edit({server.name}): total {t_render - t_start:.2f}s (db {t_db - t_start:.2f}s, secrets {t_secrets_end - t_secrets_start:.2f}s if fetched)")
@@ -801,6 +811,7 @@ def server_delete(server_id):
     # Stop still-running per-user proxies *before* the row goes away, so
     # their proxy_stop audit entries keep a valid server_id.
     user_proxy.stop_server_proxies(server.id)
+    server_instances.teardown_all(server.instances)
     db.session.delete(server)
     db.session.commit()
     _invalidate_health_cache()
@@ -1473,8 +1484,8 @@ def proxy_instances():
     rows = user_proxy.list_proxy_instances()
 
     selections = (
-        UserServerSelection.query.join(User)
-        .join(McpServer)
+        UserServerSelection.query.join(User, User.id == UserServerSelection.user_id)
+        .join(McpServer, McpServer.id == UserServerSelection.server_id)
         .order_by(User.username, McpServer.name)
         .all()
     )
@@ -1738,6 +1749,13 @@ def set_user_server_permissions(user, available_servers, permission_overrides):
         )
 
 
+def _selected_instance_ids(user):
+    """The user's subscribed private instances: the permission forms and
+    templates do not list them, so saving must not drop them."""
+    selected = {row.server_id for row in UserServerSelection.query.filter_by(user_id=user.id).all()}
+    return selected & {server.id for server in server_instances.owned(user)}
+
+
 def apply_template_to_user(user, template):
     """Replace user's server ACL + selection with what `template` defines.
     Never touches UserServerOverride rows — any per-user credentials the
@@ -1745,7 +1763,7 @@ def apply_template_to_user(user, template):
     still be edited/reset afterwards. Caller commits. Shared by the
     Admin → Users "Apply template" action and the `mcprack template apply`
     CLI command."""
-    available_servers = McpServer.query.filter_by(enabled=True).all()
+    available_servers = McpServer.query.filter_by(enabled=True, parent_id=None).all()
     entries = {e.server_id: e for e in template.entries}
 
     permission_overrides = {server_id: e.is_allowed for server_id, e in entries.items()}
@@ -1754,7 +1772,7 @@ def apply_template_to_user(user, template):
     selected_ids = {
         server_id for server_id, e in entries.items() if e.is_allowed and e.is_selected
     }
-    catalog.set_user_selection(user.id, selected_ids)
+    catalog.set_user_selection(user.id, selected_ids | _selected_instance_ids(user))
     user.config_template_id = template.id
 
 
@@ -1762,7 +1780,7 @@ def apply_template_to_user(user, template):
 @admin_required
 def user_edit(user_id):
     user = db.get_or_404(User, user_id)
-    available_servers = McpServer.query.filter_by(enabled=True).order_by(McpServer.name).all()
+    available_servers = McpServer.query.filter_by(enabled=True, parent_id=None).order_by(McpServer.name).all()
     permission_map = get_effective_permission_map(user, available_servers)
 
     if request.method == "POST":
@@ -1804,7 +1822,7 @@ def user_edit(user_id):
         submitted_selected_ids = {
             int(sid) for sid in request.form.getlist("selected_server_id")
         }
-        catalog.set_user_selection(user.id, submitted_selected_ids)
+        catalog.set_user_selection(user.id, submitted_selected_ids | _selected_instance_ids(user))
 
         db.session.commit()
         audit.log_audit_event(
@@ -2098,7 +2116,7 @@ def _apply_template_form(template, form, available_servers):
 @bp.route("/templates/new", methods=["GET", "POST"])
 @admin_required
 def template_new():
-    available_servers = McpServer.query.filter_by(enabled=True).order_by(McpServer.name).all()
+    available_servers = McpServer.query.filter_by(enabled=True, parent_id=None).order_by(McpServer.name).all()
     if request.method == "POST":
         name = request.form.get("name", "").strip()
         if not name:
@@ -2128,7 +2146,7 @@ def template_new():
 @admin_required
 def template_edit(template_id):
     template = db.get_or_404(ConfigTemplate, template_id)
-    available_servers = McpServer.query.filter_by(enabled=True).order_by(McpServer.name).all()
+    available_servers = McpServer.query.filter_by(enabled=True, parent_id=None).order_by(McpServer.name).all()
 
     if request.method == "POST":
         _apply_template_form(template, request.form, available_servers)
