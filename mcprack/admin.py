@@ -168,7 +168,7 @@ def _compute_server_health(servers):
         # reachability, so a large inventory or a slow vault doesn't stall
         # the page.
         try:
-            with vaultwarden.session() as sess:
+            with vaultwarden.read_session() as sess:
                 # One `bw list items` round trip for every server, instead of a
                 # `bw get notes` (several seconds each) per server: with six or
                 # more secret-bearing servers the per-server loop outlasted the

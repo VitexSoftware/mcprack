@@ -24,6 +24,7 @@ from flask import current_app
 from . import audit
 from . import health
 from . import telemetry
+from . import vaultwarden_api
 
 logger = logging.getLogger(__name__)
 
@@ -255,6 +256,48 @@ def session():
             lock(sess)
 
 
+def _api_snapshot():
+    """Notes fetched over the HTTP API when BW_BACKEND=api; None when the
+    CLI is configured or the API could not deliver."""
+    cfg = current_app.config
+    if str(cfg.get("BW_BACKEND", "cli")).strip().lower() != "api" or not cfg.get("BW_SERVER"):
+        return None
+    try:
+        return vaultwarden_api.client_for(
+            cfg["BW_SERVER"], cfg["BW_CLIENTID"], cfg["BW_CLIENTSECRET"],
+            cfg["BW_PASSWORD"], timeout=_bw_timeout_seconds(),
+        ).fetch_notes()
+    except Exception as exc:
+        # Only ApiError messages are known to be free of vault content.
+        detail = str(exc) if isinstance(exc, vaultwarden_api.ApiError) else type(exc).__name__
+        logger.warning(f"Vaultwarden API read failed, falling back to bw: {detail}")
+        return None
+
+
+@contextlib.contextmanager
+def opened_for_reading():
+    """What get_notes()/list_notes() read from. The caller holds
+    _serialized(); everyone else wants read_session()."""
+    snapshot = _api_snapshot()
+    if snapshot is not None:
+        yield snapshot
+        return
+    sess = unlock()
+    try:
+        yield sess
+    finally:
+        lock(sess)
+
+
+@contextlib.contextmanager
+def read_session():
+    """Like session(), for callers that only read: the value yielded must not
+    be handed to set_notes() or delete_item()."""
+    with _serialized():
+        with opened_for_reading() as source:
+            yield source
+
+
 def _find_item_id(session, item_name):
     # `--search` avoids scanning and parsing the whole vault for each save.
     result = _run(["list", "items", "--search", item_name], check=False, session=session)
@@ -297,6 +340,8 @@ def get_notes(session, item_name, item_id=None):
     with telemetry.span(
         "vaultwarden.lookup", {"secret_name_hash": telemetry.hash_secret_name(item_name)}
     ):
+        if isinstance(session, vaultwarden_api.NoteSnapshot):
+            return parse_notes(session.get(item_name, item_id))
         result = None
         if item_id:
             result = _run(["get", "notes", item_id], check=False, session=session)
@@ -312,6 +357,8 @@ def list_notes(session):
     for every Secure Note in the vault. Lets a caller resolve many servers
     from a single vault decrypt instead of one per server. Entries that
     aren't well-formed notes are skipped."""
+    if isinstance(session, vaultwarden_api.NoteSnapshot):
+        return session.by_name()
     result = _run(["list", "items"], session=session)
     try:
         items = json.loads(result.stdout or "[]")

@@ -312,18 +312,12 @@ def _resolve_uncached(server, user, key):
             return layers
         siblings = _uncached_sibling_servers(server, user)
         if not siblings:
-            sess = vaultwarden.unlock()
-            try:
-                layers = vaultwarden.resolve_env_layers(sess, server, user=user)
-            finally:
-                vaultwarden.lock(sess)
+            with vaultwarden.opened_for_reading() as source:
+                layers = vaultwarden.resolve_env_layers(source, server, user=user)
             _set_cached_secrets(key, *layers)
             return layers
-        sess = vaultwarden.unlock()
-        try:
-            notes = vaultwarden.list_notes(sess)
-        finally:
-            vaultwarden.lock(sess)
+        with vaultwarden.opened_for_reading() as source:
+            notes = vaultwarden.list_notes(source)
         resolved = _cache_from_notes([server, *siblings], user, notes)
     return resolved[server.id]
 
@@ -501,11 +495,8 @@ def resolve_server_envs(servers, user=None):
                 else:
                     results[server.id] = _compose_env(server, *layers, overrides.get(server.id, {}))
             if todo:
-                sess = vaultwarden.unlock()
-                try:
-                    notes = vaultwarden.list_notes(sess)
-                finally:
-                    vaultwarden.lock(sess)
+                with vaultwarden.opened_for_reading() as source:
+                    notes = vaultwarden.list_notes(source)
                 # Cached before the lock is released, so requests queued
                 # behind it find these entries instead of re-fetching.
                 resolved = _cache_from_notes(todo, user, notes)
@@ -532,7 +523,7 @@ def load_server_secrets(server):
     if not server_needs_secrets(server) and not server.env_secrets_encrypted:
         return {}
     if is_vaultwarden_configured():
-        with vaultwarden.session() as sess:
+        with vaultwarden.read_session() as sess:
             return vaultwarden.get_notes(sess, server.vault_item, item_id=server.vault_item_id)
     return _decrypt(server.env_secrets_encrypted)
 
@@ -560,7 +551,7 @@ def load_user_override_secrets(server, user):
         return {}
     if is_vaultwarden_configured():
         override_item = f"{server.vault_item}-user-{user.username}"
-        with vaultwarden.session() as sess:
+        with vaultwarden.read_session() as sess:
             return vaultwarden.get_notes(sess, override_item)
     return _decrypt(override_row.env_secrets_encrypted)
 

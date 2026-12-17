@@ -324,6 +324,10 @@ class Config:
     BW_CLIENTSECRET = os.environ.get("BW_CLIENTSECRET", "")
     BW_PASSWORD = os.environ.get("BW_PASSWORD", "")
     BW_ITEM_PREFIX = os.environ.get("BW_ITEM_PREFIX", "MCP-")
+    # How secrets are *read*: "cli" runs `bw`, "api" talks to Vaultwarden
+    # directly (mcprack/vaultwarden_api.py) and falls back to `bw` when that
+    # fails. Writes always go through `bw`.
+    BW_BACKEND = os.environ.get("BW_BACKEND", "cli")
     BW_COMMAND_TIMEOUT = float(os.environ.get("BW_COMMAND_TIMEOUT", "12"))
     # A full unlock() -> get_notes() -> lock() cycle chains 4-5 sequential
     # `bw` CLI invocations, and each one carries multi-second startup

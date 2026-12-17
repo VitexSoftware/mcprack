@@ -678,6 +678,16 @@ BW_PASSWORD=your-vaultwarden-account-master-password
 `BW_BIN` (default `/usr/bin/bw`) and `BITWARDENCLI_APPDATA_DIR` (where `bw`
 keeps its login/session state) rarely need changing from their defaults.
 
+### Faster reads: native API client (experimental)
+
+With `BW_BACKEND=api` (default `cli`) mcprack reads Secure Notes directly
+through the Vaultwarden HTTP API, using the same four `BW_*` connection
+variables. Saving and deleting secrets and the diagnostics wizard still use
+`bw`, so it remains required. If an API read fails, a warning is logged and
+`bw` is used instead. Accounts with Argon2id key derivation need
+`python3-argon2` or a `python3-cryptography` with Argon2id. Set the variable
+in `/etc/mcprack/env` and restart `mcprack.service`.
+
 ### 3. Verify the connection
 
 Log in as an admin and open **Vaultwarden diagnostics** in the nav bar (or

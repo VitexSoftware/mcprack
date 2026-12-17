@@ -1,5 +1,8 @@
 mcprack (1.13.0-1) UNRELEASED; urgency=medium
 
+  * Experimental BW_BACKEND=api reads secrets directly from the Vaultwarden
+    HTTP API instead of running the slow bw CLI, which still handles writes
+    and remains the fallback. Recommends python3-argon2 and python3-httpx2.
   * Configuration macros in server env values: {MCPRACK_LLM_URL} expands to
     PUBLIC_BASE_URL + /llm/v1 and {MCPRACK_LLM_KEY} to a personal LLM gateway
     key of the user the server instance runs for (minted on first spawn,
