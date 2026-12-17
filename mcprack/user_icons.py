@@ -6,7 +6,6 @@ opened directly (catalog.server_icon).
 """
 
 import hashlib
-import re
 
 from flask import g, url_for
 from flask_login import current_user
@@ -17,11 +16,32 @@ from .models import UserServerIcon
 MAX_BYTES = 256 * 1024
 SVG = "image/svg+xml"
 
-_SVG_PROLOG = re.compile(r"\A(?:\s+|<\?xml.*?\?>|<!--.*?-->|<!DOCTYPE[^>\[]*>)*<svg[\s/>]", re.DOTALL)
+# what may precede the root element of an SVG file
+_SVG_PROLOG = (("<?xml", "?>"), ("<!--", "-->"), ("<!DOCTYPE", ">"))
 
 
 class IconError(ValueError):
     pass
+
+
+def _is_svg(text):
+    """Whether the root element is <svg>. A linear scan on purpose: the text is
+    uploaded by a user, and a backtracking regex could be made to hang on it."""
+    pos = 0
+    while True:
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+        for opening, closing in _SVG_PROLOG:
+            if text.startswith(opening, pos):
+                end = text.find(closing, pos + len(opening))
+                # an internal DTD subset could declare entities: refused
+                if end < 0 or (opening == "<!DOCTYPE" and "[" in text[pos:end]):
+                    return False
+                pos = end + len(closing)
+                break
+        else:
+            after = text[pos + 4 : pos + 5]
+            return text.startswith("<svg", pos) and (after in ("/", ">") or after.isspace())
 
 
 def detect_mimetype(data):
@@ -38,7 +58,7 @@ def detect_mimetype(data):
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         return None
-    return SVG if _SVG_PROLOG.match(text) else None
+    return SVG if _is_svg(text) else None
 
 
 def save(user, server, data):

@@ -893,7 +893,7 @@ def admin_server_delete(server_id):
     # Stop still-running per-user proxies *before* the row goes away, so
     # their proxy_stop audit entries keep a valid server_id.
     admin.user_proxy.stop_server_proxies(server.id)
-    server_instances.teardown_all(server.instances)
+    server_instances.teardown_for_deletion(server)
     db.session.delete(server)
     db.session.commit()
     admin._invalidate_health_cache()

@@ -117,6 +117,12 @@ def teardown_all(servers):
         teardown(server)
 
 
+def teardown_for_deletion(server):
+    """Call before deleting any server row: tears down the server itself if it
+    is an instance, else the instances that go with it by cascade."""
+    teardown_all([server] if server.is_instance else server.instances)
+
+
 def teardown(server):
     """Stop processes and remove the secret items of one instance, before its
     row goes away. A secret backend that is down must not keep it alive."""

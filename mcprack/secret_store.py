@@ -530,6 +530,9 @@ def load_server_secrets(server):
 
 def save_server_secrets(server, values):
     """Save the admin-default secret values for a server."""
+    if server.is_instance:
+        # an instance shares the parent's item: writing would replace it
+        raise SecretStoreError("A private instance has no defaults of its own; change the parent server")
     if is_vaultwarden_configured():
         with vaultwarden.session() as sess:
             vaultwarden.set_notes(sess, server.vault_item, values)

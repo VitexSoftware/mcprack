@@ -81,6 +81,17 @@ def _get_server_or_fail(name):
     return server
 
 
+def _get_catalog_server_or_fail(name):
+    """For commands that change a server's configuration or defaults: those of
+    a private instance come from its parent."""
+    server = _get_server_or_fail(name)
+    if server.is_instance:
+        raise click.ClickException(
+            f"'{name}' is a private instance; change the server '{server.parent.name}' instead."
+        )
+    return server
+
+
 def _get_template_or_fail(name):
     template = ConfigTemplate.query.filter_by(name=name).first()
     if not template:
@@ -1070,7 +1081,7 @@ def server_edit(
     remove_required_keys,
 ):
     """Edit an existing MCP server's non-secret and secret-key metadata."""
-    s = _get_server_or_fail(name)
+    s = _get_catalog_server_or_fail(name)
 
     if clear_description and description is not None:
         raise click.ClickException("Use either --description or --clear-description, not both.")
@@ -1252,6 +1263,12 @@ def server_disable(name):
 def server_delete(name):
     """Delete a server and its stored secrets."""
     s = _get_server_or_fail(name)
+    if s.is_instance:
+        # only the owner's secrets: the defaults belong to the parent
+        server_instances.delete(s)
+        click.echo(f"Server '{name}' deleted.")
+        return
+    server_instances.teardown_for_deletion(s)
     if secret_store.server_needs_secrets(s):
         secret_store.save_server_secrets(s, {})
     # Stop still-running per-user proxies *before* the row goes away, so
@@ -1379,7 +1396,7 @@ def server_import_env(server_name, dotenv_path, overwrite):
     Review the result with `server show` / `secret list` and fix
     misclassifications with `secret set`/`secret unset`.
     """
-    s = _get_server_or_fail(server_name)
+    s = _get_catalog_server_or_fail(server_name)
     parsed = {k: v for k, v in dotenv_values(dotenv_path).items() if v is not None}
     if not parsed:
         click.echo("No KEY=VALUE pairs found in the file.")
@@ -1454,7 +1471,7 @@ def secret_set(server_name, key, value):
     """Set (or overwrite) one credential value for a server. The key has to be
     one of the server's declared secret keys (`server edit --add-secret-key`):
     only those are read back when the server starts."""
-    s = _get_server_or_fail(server_name)
+    s = _get_catalog_server_or_fail(server_name)
     if key not in s.env_var_names:
         declared = ", ".join(s.env_var_names) or "none"
         raise click.ClickException(
@@ -1474,7 +1491,7 @@ def secret_set(server_name, key, value):
 @click.argument("key")
 def secret_unset(server_name, key):
     """Remove one credential value from a server."""
-    s = _get_server_or_fail(server_name)
+    s = _get_catalog_server_or_fail(server_name)
     values = secret_store.load_server_secrets(s)
     if key not in values:
         raise click.ClickException(f"'{key}' is not set for server '{server_name}'.")

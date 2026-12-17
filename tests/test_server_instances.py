@@ -120,3 +120,35 @@ def test_web_pages_create_and_hide_instances(app, client):
     _login(bob, "bob")
     assert bob.get(f"/server/{instance_uuid}").status_code == 404
     assert "email_finance" not in bob.get("/servers").data.decode()
+
+
+def test_generic_delete_and_cli_never_touch_the_parents_defaults(app, client, monkeypatch):
+    _create_user(app, "alice")
+    _create_user(app, "root", is_admin=True)
+    parent_id = _email(app)
+    _login(client, "alice")
+    first = _create(client, parent_id, "one").get_json()["data"]
+    second = _create(client, parent_id, "two").get_json()["data"]
+
+    torn_down = []
+    monkeypatch.setattr(server_instances, "teardown", lambda server: torn_down.append(server.id))
+    written = []
+    monkeypatch.setattr(
+        "mcprack.secret_store.save_server_secrets", lambda server, values: written.append(server.id)
+    )
+
+    runner = app.test_cli_runner()
+    for args in (["secret", "set", first["name"], "K"], ["secret", "unset", first["name"], "K"]):
+        result = runner.invoke(args=args, input="v\nv\n")
+        assert result.exit_code != 0 and "private instance" in result.output, result.output
+    result = runner.invoke(args=["server", "delete", first["name"]], input="y\n")
+    assert result.exit_code == 0, result.output
+    assert torn_down == [first["id"]]
+    assert written == []
+
+    client = app.test_client()
+    _login(client, "root")
+    assert client.post("/api/v1/auth/reauth", json={"password": "pw"}).status_code // 100 == 2
+    response = client.delete(f"/api/v1/admin/servers/{second['id']}")
+    assert response.status_code == 204, response.get_json()
+    assert torn_down == [first["id"], second["id"]]

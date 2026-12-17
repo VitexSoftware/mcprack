@@ -1,6 +1,7 @@
 """A user's own server icons (vitex#332)."""
 
 import base64
+import time
 
 from mcprack import user_icons
 from mcprack.extensions import db
@@ -71,3 +72,12 @@ def test_svg_is_served_sandboxed(app, client):
     assert icon.mimetype == user_icons.SVG
     assert "sandbox" in icon.headers["Content-Security-Policy"]
     assert icon.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_hostile_svg_prolog_is_rejected_quickly():
+    started = time.monotonic()
+    for data in (b" " * 200_000, b"<!---->" * 30_000 + b"x", b"<?xml ?>" + b"\n" * 200_000 + b"<"):
+        assert user_icons.detect_mimetype(data) is None
+    assert user_icons.detect_mimetype(b'<?xml version="1.0"?>\n<!-- a --> <!DOCTYPE svg>\n<svg/>') == user_icons.SVG
+    assert user_icons.detect_mimetype(b"<!DOCTYPE svg [<!ENTITY a 'b'>]><svg/>") is None
+    assert time.monotonic() - started < 2
