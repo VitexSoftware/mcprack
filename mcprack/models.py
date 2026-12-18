@@ -479,6 +479,9 @@ class McpServer(db.Model):
         foreign_keys="UserServerAccessRequest.server_id",
         cascade="all, delete-orphan",
     )
+    config_template_entries = db.relationship(
+        "ConfigTemplateServer", back_populates="server", cascade="all, delete-orphan"
+    )
 
     @property
     def args(self):
@@ -881,12 +884,14 @@ class ConfigTemplateServer(db.Model):
     __tablename__ = "config_template_servers"
 
     template_id = db.Column(db.Integer, db.ForeignKey("config_templates.id"), primary_key=True)
-    server_id = db.Column(db.Integer, db.ForeignKey("mcp_servers.id"), primary_key=True)
+    server_id = db.Column(
+        db.Integer, db.ForeignKey("mcp_servers.id", ondelete="CASCADE"), primary_key=True
+    )
     is_allowed = db.Column(db.Boolean, nullable=False, default=True)
     is_selected = db.Column(db.Boolean, nullable=False, default=False)
 
     template = db.relationship("ConfigTemplate", back_populates="entries")
-    server = db.relationship("McpServer")
+    server = db.relationship("McpServer", back_populates="config_template_entries")
 
 
 class ChatPreset(db.Model):

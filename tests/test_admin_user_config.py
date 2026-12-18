@@ -305,3 +305,30 @@ def test_apply_template_preserves_existing_user_override(app, client):
         user = db.session.get(User, user_id)
         server = McpServer.query.filter_by(name="jenkins").first()
         assert secret_store.load_user_override_secrets(server, user) == {"API_TOKEN": "personal"}
+
+
+def test_server_delete_removes_config_template_entries(app, client):
+    _login_admin(client)
+    with app.app_context():
+        server = _make_server("jenkins")
+        template = ConfigTemplate(name="basic", label="Basic users")
+        db.session.add(template)
+        db.session.flush()
+        db.session.add(
+            ConfigTemplateServer(
+                template_id=template.id,
+                server_id=server.id,
+                is_allowed=True,
+                is_selected=True,
+            )
+        )
+        server_id, template_id = server.id, template.id
+        db.session.commit()
+
+    response = client.post(f"/admin/servers/{server_id}/delete", follow_redirects=True)
+
+    assert response.status_code == 200
+    with app.app_context():
+        assert db.session.get(McpServer, server_id) is None
+        assert db.session.get(ConfigTemplate, template_id) is not None
+        assert ConfigTemplateServer.query.filter_by(server_id=server_id).first() is None
