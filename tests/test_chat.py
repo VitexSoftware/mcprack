@@ -109,6 +109,95 @@ def test_complete_sends_system_prompt_model_and_the_users_tools(client, erin):
     assert method == "tools/list" and url.startswith("https://mcprack.example.com/proxy/mcp/chat/")
 
 
+def test_complete_includes_only_requested_skill_in_system_prompt(app, client, erin, tmp_path):
+    skill = tmp_path / "skills" / "api-design"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text(
+        "---\nname: api-design\ndescription: API design guidance\n---\n\n"
+        "# Contract first\nUse stable interfaces.\n",
+        encoding="utf-8",
+    )
+    other_skill = tmp_path / "skills" / "code-review"
+    other_skill.mkdir()
+    (other_skill / "SKILL.md").write_text(
+        "---\nname: code-review\ndescription: Review code\n---\n\n"
+        "Unselected review instructions.\n",
+        encoding="utf-8",
+    )
+    app.config["SKILLS_DIR"] = str(tmp_path)
+    _login(client)
+
+    response = client.post(
+        "/chat/api/complete",
+        json={"messages": [{"role": "user", "content": "Design an API"}], "skills": ["api-design"]},
+    )
+
+    assert response.status_code == 200
+    system = erin["calls"]["llm"][-1]["messages"][0]["content"]
+    assert "# Contract first\nUse stable interfaces." in system
+    assert "API design guidance" not in system
+    assert "Unselected review instructions." not in system
+
+
+def test_complete_rejects_unknown_skill_ids(app, client, erin, tmp_path):
+    app.config["SKILLS_DIR"] = str(tmp_path)
+    _login(client)
+
+    response = client.post(
+        "/chat/api/complete",
+        json={"messages": [{"role": "user", "content": "Hello"}], "skills": ["not-installed"]},
+    )
+
+    assert response.status_code == 400
+    assert erin["calls"]["llm"] == []
+
+
+def test_context_estimate_includes_selected_skill_instructions(app, client, erin, tmp_path):
+    skill = tmp_path / "skills" / "api-design"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text(
+        "---\nname: api-design\ndescription: API design guidance\n---\n\n"
+        + ("Use stable interfaces. " * 100),
+        encoding="utf-8",
+    )
+    app.config["SKILLS_DIR"] = str(tmp_path)
+    _login(client)
+
+    baseline = client.post("/chat/api/context", json={"messages": []}).get_json()["used"]
+    selected = client.post(
+        "/chat/api/context", json={"messages": [], "skills": ["api-design"]}
+    ).get_json()["used"]
+
+    assert selected > baseline
+
+
+def test_chat_page_lists_installed_skills_for_selection(app, client, erin, tmp_path):
+    skill = tmp_path / "skills" / "api-design"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text(
+        "---\nname: api-design\ndescription: API design guidance\n---\n\nInstructions.",
+        encoding="utf-8",
+    )
+    app.config["SKILLS_DIR"] = str(tmp_path)
+    _login(client)
+
+    html = client.get("/chat/").get_data(as_text=True)
+
+    assert 'id="chat-skills"' in html
+    assert 'value="api-design"' in html
+    assert "API design guidance" in html
+
+
+def test_chat_stays_available_when_skills_directory_is_missing(app, client, erin, tmp_path):
+    app.config["SKILLS_DIR"] = str(tmp_path / "not-installed")
+    _login(client)
+
+    html = client.get("/chat/").get_data(as_text=True)
+
+    assert 'id="chat"' in html
+    assert 'id="chat-skills"' not in html
+
+
 def test_server_strip_payload_contains_status_icon_card_and_tool_identity(app, client, erin):
     _login(client)
     data = client.get("/chat/api/servers").get_json()

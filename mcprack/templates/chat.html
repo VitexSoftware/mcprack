@@ -18,6 +18,20 @@
           {% endfor %}
         </select>
       </div>
+      {% if chat_skills %}
+      <details id="chat-skills" class="chat-skill-picker">
+        <summary>{{ _('Skills (up to 5)') }}</summary>
+        <div class="chat-skill-menu" role="group" aria-label="{{ _('Agent skills for this chat') }}">
+          {% for skill in chat_skills %}
+          <label class="chat-skill-option" title="{{ skill.description }}">
+            <input type="checkbox" class="chat-skill-checkbox" value="{{ skill.id }}"
+                   aria-label="{{ skill.name }}: {{ skill.description }}">
+            <span>{{ skill.name }}</span>
+          </label>
+          {% endfor %}
+        </div>
+      </details>
+      {% endif %}
       <div class="chat-field">
         <label for="chat-model">{{ _('Model') }}</label>
         {% if chat_models|length > 1 %}

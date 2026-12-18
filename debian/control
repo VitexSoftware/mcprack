@@ -53,6 +53,9 @@ Recommends:
 # BW_SERVER may point at a remote Vaultwarden or be unset (local
 # encrypted fallback store).
  vaultwarden (>= 1.37.3-1.5~),
+# Optional Agent Skills catalog used by the web chat when users select
+# instructions from SKILLS_DIR; mcprack continues to work without it.
+ agent-skills,
 # The per-user aggregate (composition_proxy.py) reaches every backend through
 # fastmcp's streamable-HTTP client. python3-mcp 2.3 calls
 # httpx2.EventSource(response, max_event_size=...), which httpx2 < 2.10.0 does

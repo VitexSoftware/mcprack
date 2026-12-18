@@ -1517,9 +1517,16 @@ As soon as an LLM is advertised (`RECOMMENDED_LLM_BASE_URL` + `_MODEL`),
 every user gets **Chat** in the navigation (`/chat`): a simple browser
 counterpart of Cline. The assistant's tools are the MCP servers the user
 selected — reached through the user's chat-only per-server relays, so selection, ACL
-and credentials apply exactly as for any MCP client. Nothing runs on the
-mcprack host itself (no shell, no file access); give the assistant files
-through a filesystem MCP server instead.
+and credentials apply exactly as for any MCP client. The chat does not execute
+skill files or expose arbitrary files from the mcprack host; it reads selected
+skills as guidance. Give the assistant other files through a filesystem MCP
+server or an explicit chat attachment.
+
+When Agent Skills are installed under `SKILLS_DIR` (default
+`/usr/share/agent-skills`), users can select up to five in the chat's **Skills**
+menu. Only selected `SKILL.md` instructions are added to the model context;
+skills are not executed on the mcprack host. See [Web chat](doc/WEB-CHAT.md)
+for the directory layout and configuration.
 
 While the LLM is answering, the pixel inchworm (a looper caterpillar) crawls
 across the chat. It is also the mcprack logo (`mcprack/static/mcprack-app-icon.svg`,
@@ -1624,6 +1631,7 @@ the favicon, the AppStream icon and `social-preview.png`).
 |---|---|---|
 | `CHAT_ENABLED` | `true` | `false` hides the chat for everybody |
 | `CHAT_SYSTEM_PROMPT` | built in | System prompt sent with every request |
+| `SKILLS_DIR` | `/usr/share/agent-skills` | Root directory containing Agent Skills under `skills/<name>/SKILL.md` |
 | `CHAT_LLM_TIMEOUT` / `MCP_PROXY_REQUEST_TIMEOUT` | `100` / `10` s | LLM wait; default MCP request timeout (servers may override it) |
 | `MCP_PROXY_USER_REQUEST_TIMEOUT_MAX` | `900` s | Upper bound for the request timeout a user sets on a server page |
 | `CHAT_MAX_TOOLS` | `128` | Maximum tools sent to the model (does not stop an approved call to a tool in the chat scope); set a positive value supported by the LLM provider |

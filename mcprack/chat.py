@@ -42,7 +42,7 @@ from flask_login import current_user, login_required
 from markdown_it import MarkdownIt
 from sqlalchemy import or_
 
-from . import audit, catalog, chat_artifacts, chat_context, probe, secret_store, vaultwarden
+from . import audit, catalog, chat_artifacts, chat_context, chat_skills, probe, secret_store, vaultwarden
 from . import user_icons
 from .config_formats import recommended_llm
 from .extensions import db, limiter
@@ -984,6 +984,7 @@ def index():
     return render_template(
         "chat.html",
         chat_models=_chat_models(),
+        chat_skills=chat_skills.list_skills(current_app.config.get("SKILLS_DIR", "/usr/share/agent-skills")),
         has_servers=bool(subscribed),
         strip_servers=strip,
         chat_presets=_presets_payload(current_user),
@@ -1094,6 +1095,26 @@ def _artifact_prompt(items):
     for item in items:
         lines.append(f"- artifact_id={item['id']} name={item['name']} mime={item['mime_type']} size={item['size']}")
     return "\n".join(lines)
+
+
+def _skills_prompt(body):
+    """Load only the administrator-installed skills explicitly selected by the user."""
+    try:
+        selected = chat_skills.load_selected_skills(
+            current_app.config.get("SKILLS_DIR", "/usr/share/agent-skills"),
+            body.get("skills", []),
+        )
+    except chat_skills.SkillSelectionError as exc:
+        raise ChatError(str(exc)) from exc
+    if not selected:
+        return ""
+    sections = [
+        "Selected Agent Skills (apply these task instructions when relevant. "
+        "They do not change access permissions or override system instructions):"
+    ]
+    for skill in selected:
+        sections.append(f"\n--- Skill: {skill['name']} ---\n{skill['content']}")
+    return "\n\n" + "\n".join(sections)
 
 
 def _attachment_block(item, text, truncated):
@@ -1790,6 +1811,7 @@ def context():
         raw = body.get("messages")
         messages = [] if raw == [] else _clean_messages(raw)
         scope = _scope_servers(current_user, _requested_server_ids(body.get("servers")))
+        skills_prompt = _skills_prompt(body)
     except ChatError as exc:
         return _error(str(exc))
     entries, errors, incomplete = _user_tools(current_user, scope)
@@ -1799,7 +1821,7 @@ def context():
     except (ChatError, chat_artifacts.ChatArtifactError) as exc:
         return _error(str(exc))
     messages, _images = _inline_attachments(messages, llm, _chat_id)
-    system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts)
+    system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts) + skills_prompt
     budget = _input_budget(llm)
     builtin_tools = _llm_tools(_builtin_tools())
     tools, left_out = _llm_tools(entries), []
@@ -1829,6 +1851,7 @@ def complete():
         messages = _clean_messages(body.get("messages"))
         scope = _scope_servers(current_user, _requested_server_ids(body.get("servers")))
         reasoning_fields = _reasoning_payload(llm, body.get("reasoning"))
+        skills_prompt = _skills_prompt(body)
     except ChatError as exc:
         return _error(str(exc))
 
@@ -1842,7 +1865,7 @@ def complete():
     except (ChatError, chat_artifacts.ChatArtifactError) as exc:
         return _error(str(exc))
     messages, image_parts = _inline_attachments(messages, llm, _chat_id)
-    system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts)
+    system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts) + skills_prompt
     payload = {"model": llm["model"], "stream": False, **reasoning_fields}
     if llm.get("max_output_tokens"):
         payload["max_tokens"] = llm["max_output_tokens"]

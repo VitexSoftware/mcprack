@@ -243,6 +243,7 @@ class Config:
     # only when an LLM is advertised; CHAT_ENABLED=false hides it anyway.
     CHAT_ENABLED = os.environ.get("CHAT_ENABLED", "true").lower() in ("true", "1", "yes")
     CHAT_SYSTEM_PROMPT = os.environ.get("CHAT_SYSTEM_PROMPT", "")
+    SKILLS_DIR = os.environ.get("SKILLS_DIR", "/usr/share/agent-skills")
     CHAT_LLM_TIMEOUT = float(os.environ.get("CHAT_LLM_TIMEOUT", "100"))  # below gunicorn's --timeout 120
     CHAT_TOOL_TIMEOUT = float(os.environ.get("CHAT_TOOL_TIMEOUT", "90"))
     MCP_PROXY_REQUEST_TIMEOUT = float(os.environ.get("MCP_PROXY_REQUEST_TIMEOUT", "10"))

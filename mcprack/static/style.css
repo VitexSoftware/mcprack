@@ -2642,6 +2642,17 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 .chat-field-inline { align-self: end; padding-bottom: 0.45rem; }
 .chat-switch { display: inline-flex; align-items: center; gap: var(--space-xs); cursor: pointer; }
 .chat-field[hidden] { display: none; }
+.chat-skill-picker { position: relative; align-self: end; padding-bottom: 0.25rem; }
+.chat-skill-picker > summary { cursor: pointer; font-size: var(--fs-sm, 0.85rem); }
+.chat-skill-menu {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 20;
+  display: grid; gap: var(--space-xs); width: min(20rem, calc(100vw - 2rem));
+  max-height: min(60vh, 24rem); overflow: auto; padding: var(--space-md);
+  background: var(--color-surface); border: 1px solid var(--color-border-secondary);
+  border-radius: var(--border-radius-md); box-shadow: var(--shadow-md);
+}
+.chat-skill-option { display: flex; align-items: flex-start; gap: var(--space-sm); font-size: var(--fs-sm, 0.85rem); }
+.chat-skill-option input { margin-top: 0.2rem; }
 .chat-model-fixed { padding: 0.35rem 0; }
 .chat-new { margin-left: auto; }
 .chat-more { position: relative; }

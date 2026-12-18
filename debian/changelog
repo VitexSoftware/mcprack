@@ -1,5 +1,7 @@
 mcprack (1.13.0-1) UNRELEASED; urgency=medium
 
+  * Discover and let users select installed Agent Skills in the web chat;
+    recommend the optional agent-skills package.
   * Users can create private instances of a server with their own
     configuration (database migration add_user_server_instances) and upload
     their own server icons; both also via the REST API and mcprack-management.
@@ -13,7 +15,7 @@ mcprack (1.13.0-1) UNRELEASED; urgency=medium
     reused while valid), so an MCP server such as cc-token-saver uses the
     gateway and its tokens are counted per user in llm_usage.
 
- -- Vítězslav Dvořák <info@vitexsoftware.cz>  Fri, 11 Dec 2026 05:00:00 +0100
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Fri, 18 Dec 2026 23:27:25 +0100
 
 mcprack (1.11.0-1) UNRELEASED; urgency=medium
 

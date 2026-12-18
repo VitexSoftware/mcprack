@@ -1146,6 +1146,14 @@ msgstr "Nastavení chatu"
 msgid "Server group"
 msgstr "Skupina serverů"
 
+#: mcprack/templates/chat.html
+msgid "Skills (up to 5)"
+msgstr "Dovednosti (max. 5)"
+
+#: mcprack/templates/chat.html
+msgid "Agent skills for this chat"
+msgstr "Dovednosti agenta pro tento chat"
+
 #: mcprack/templates/chat.html:13
 msgid "Which MCP servers the assistant can use. A smaller group leaves more room in the context window. Switching the group in a running chat first summarizes the conversation."
 msgstr "Které MCP servery může asistent používat. Menší skupina nechá více místa v kontextovém okně. Přepnutí skupiny v rozběhnutém chatu nejdřív shrne konverzaci."

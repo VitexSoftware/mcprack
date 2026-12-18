@@ -68,6 +68,28 @@ def test_chat_resumes_the_server_side_conversation(live_app, browser):
     _wait_text(browser, "remember the second chat")
 
 
+def test_selected_agent_skills_stay_selected_after_reload(live_app, browser, tmp_path, monkeypatch):
+    skill_dir = tmp_path / "skills" / "api-design"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: api-design\ndescription: API design guidance\n---\n\nUse stable interfaces.",
+        encoding="utf-8",
+    )
+    monkeypatch.setitem(live_app.config, "SKILLS_DIR", str(tmp_path))
+
+    browser.login(USER)
+    browser.open("/chat/")
+    browser.wait_css("#chat-skills > summary").click()
+    checkbox = browser.wait_css(".chat-skill-checkbox")
+    if not checkbox.is_selected():
+        checkbox.click()
+    assert checkbox.is_selected()
+
+    browser.open("/chat/")
+    browser.wait_css("#chat-skills > summary").click()
+    assert browser.wait_css(".chat-skill-checkbox").is_selected()
+
+
 def test_keep_names_the_chat_and_lists_it_in_the_workspace_menu(live_app, browser):
     with live_app.app_context():
         from mcprack.extensions import db

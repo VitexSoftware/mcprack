@@ -142,6 +142,29 @@
   var EFFORT_KEY = STORE + '-effort';
   function loadPref(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
   function savePref(key, value) { try { window.localStorage.setItem(key, value); } catch (e) { /* private mode */ } }
+  var skillCheckboxes = document.querySelectorAll('.chat-skill-checkbox');
+  var SKILLS_KEY = STORE + '-skills-' + d.userId;
+  var selectedSkills = [];
+  try {
+    var storedSkills = JSON.parse(window.localStorage.getItem(SKILLS_KEY) || '[]');
+    if (Array.isArray(storedSkills)) {
+      selectedSkills = storedSkills.filter(function (id) { return typeof id === 'string'; }).slice(0, 5);
+    }
+  } catch (e) { selectedSkills = []; }
+  function updateSkillSelection(refreshContext) {
+    selectedSkills = Array.prototype.filter.call(skillCheckboxes, function (checkbox) { return checkbox.checked; })
+      .map(function (checkbox) { return checkbox.value; });
+    try { window.localStorage.setItem(SKILLS_KEY, JSON.stringify(selectedSkills)); } catch (e) { /* private mode */ }
+    Array.prototype.forEach.call(skillCheckboxes, function (checkbox) {
+      checkbox.disabled = !checkbox.checked && selectedSkills.length >= 5;
+    });
+    if (refreshContext) scheduleContext();
+  }
+  Array.prototype.forEach.call(skillCheckboxes, function (checkbox) {
+    checkbox.checked = selectedSkills.indexOf(checkbox.value) >= 0;
+    checkbox.addEventListener('change', function () { updateSkillSelection(true); });
+  });
+  updateSkillSelection(false);
   function findModel(id) {
     for (var i = 0; i < models.length; i++) if (models[i].id === id) return models[i];
     return null;
@@ -213,6 +236,10 @@
       if (currentModel.thinking_toggle && !thinkingBox.checked) body.reasoning = 'off';
       else if (!effortBox.hidden && effortSelect.value) body.reasoning = effortSelect.value;
     }
+    return body;
+  }
+  function withSkills(body) {
+    body.skills = selectedSkills.slice();
     return body;
   }
 
@@ -981,10 +1008,10 @@
       var pending = messages.slice();
       var draft = input.value.trim();
       if (draft) pending.push({ role: 'user', content: draft });
-      post(d.contextUrl, withModel(withServers({
+      post(d.contextUrl, withModel(withSkills(withServers({
         messages: pending, chat_id: chatId,
         artifact_ids: artifacts.map(function (item) { return item.id; })
-      }))).then(function (res) {
+      })))).then(function (res) {
         if (version !== contextVersion) return;
         var used = res.used.toLocaleString();
         var container = contextMeter.parentNode;
@@ -1236,7 +1263,7 @@
       artifact_ids: artifacts.map(function (item) { return item.id; })
     };
     if (toolServers) body.tool_servers = toolServers;
-    withModel(withServers(body));
+    withModel(withSkills(withServers(body)));
     return post(d.completeUrl, body).then(function (res) {
       if (window.pixelCaterpillar) window.pixelCaterpillar.complete();
       if (res.tool_servers) toolServers = res.tool_servers;
