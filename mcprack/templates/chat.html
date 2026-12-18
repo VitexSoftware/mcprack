@@ -5,6 +5,7 @@
 <section class="section chat-page">
   <div class="chat-head">
     <h1 class="mb-0">{{ _('Chat') }}</h1>
+    {% if training_active %}<span class="badge badge-success" title="{{ _('Your prompts on local models are kept for training and are not billed.') }}">{{ _('Training mode') }}</span>{% endif %}
     {% if llm %}
     <div class="chat-session" role="group" aria-label="{{ _('Chat settings') }}">
       <div class="chat-field">

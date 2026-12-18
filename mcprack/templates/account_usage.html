@@ -54,6 +54,9 @@
         <th>{{ '%.4f'|format(total.cost_usd) }}</th>
       </tr></tfoot>
     </table>
+    {% if total.training_calls %}
+    <p class="text-muted">{{ _('%(count)s calls were paid with your data (training mode), not with money.', count=total.training_calls) }}</p>
+    {% endif %}
     {% else %}
     <p class="text-muted">{{ _('You did not use any LLM in this month.') }}</p>
     {% endif %}

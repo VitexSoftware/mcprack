@@ -29,6 +29,7 @@ from pathlib import Path
 from flask import Blueprint, Response, current_app, g, jsonify, request, stream_with_context
 from flask_login import current_user
 
+from . import training
 from .extensions import db
 from .models import ApiToken, LlmModel, LlmUsage, UserLlmModel
 
@@ -560,8 +561,10 @@ def compute_cost(prices, usage):
 
 
 def record_usage(*, model, usage, user_id=None, api_token_id=None, client=None,
-                 status="ok", endpoint="chat/completions", duration_ms=None):
-    """Write one ledger row. `model` is an LlmModel or an alias string (the web
+                 status="ok", endpoint="chat/completions", duration_ms=None, billing_mode="paid"):
+    """Write one ledger row. With billing_mode "training" (the user pays with
+    their data, training.py) the price goes to list_cost_usd and nothing is
+    billed. `model` is an LlmModel or an alias string (the web
     chat without the gateway has no LlmModel: priced from CHAT_PRICE_*).
     Never raises - billing must not break the answer."""
     usage = usage or {"prompt_tokens": 0, "cached_tokens": 0, "completion_tokens": 0}
@@ -588,7 +591,12 @@ def record_usage(*, model, usage, user_id=None, api_token_id=None, client=None,
             # per-token prices cannot express: images, web search, cache writes)
             margin = float(current_app.config.get("LLM_OPENROUTER_MARGIN") or 0)
             cost = max(cost, upstream_cost * (1 + margin))
+        list_cost = None
+        if billing_mode == "training":
+            list_cost, cost = cost, 0.0
         row = LlmUsage(
+            billing_mode=billing_mode,
+            list_cost_usd=list_cost,
             user_id=user_id,
             api_token_id=api_token_id,
             client=(client or None) and str(client)[:150],
@@ -701,6 +709,9 @@ def _passthrough(path):
     up = upstream_for(model)
     if up is None:
         return _error(503, f"the '{model.provider}' upstream is not configured", "server_error")
+    # "pay with data": keep what the user sent, before it is rewritten for the
+    # upstream. Embeddings have no answer to learn from and are billed.
+    sent = dict(payload) if path != "embeddings" and training.eligible(current_user, model) else None
     payload["model"] = model.upstream_model
     if up["name"] == "openrouter":
         # OpenRouter-only body fields that choose other models, providers or paid
@@ -722,6 +733,7 @@ def _passthrough(path):
         "api_token_id": token.id if isinstance(token, ApiToken) else None,
         "client": _client_label(token),
         "endpoint": path,
+        "billing_mode": "training" if sent is not None else "paid",
     }
     started = time.monotonic()
     try:
@@ -742,24 +754,29 @@ def _passthrough(path):
             answer = json.loads(raw)
         except ValueError:
             answer = None
-        record_usage(**ledger, usage=parse_usage(answer), duration_ms=(time.monotonic() - started) * 1000)
+        row = record_usage(**ledger, usage=parse_usage(answer), duration_ms=(time.monotonic() - started) * 1000)
+        if sent is not None:
+            training.record_sample(user_id=ledger["user_id"], usage_id=row.id if row else None, source="gateway",
+                                   model_alias=model.alias, request=sent, response=answer)
         if isinstance(answer, dict) and answer.get("model") == model.upstream_model:
             answer["model"] = model.alias
             raw = json.dumps(answer).encode()
         return Response(raw, status=response.status, content_type="application/json")
 
     return Response(
-        stream_with_context(_relay_stream(response, model, ledger, started)),
+        stream_with_context(_relay_stream(response, model, ledger, started, sent)),
         status=response.status,
         content_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
-def _relay_stream(response, model, ledger, started):
+def _relay_stream(response, model, ledger, started, sent=None):
     """Pass the SSE stream through line by line, remembering the usage the
     last chunk carries. A client that goes away mid-answer still gets billed
-    for what the server reported so far (status `aborted`)."""
+    for what the server reported so far (status `aborted`). `sent` is the
+    request to keep with its answer in training mode."""
+    collected = training.collector() if sent is not None else None
     usage = None
     status = "aborted"
     try:
@@ -771,6 +788,8 @@ def _relay_stream(response, model, ledger, started):
                     except ValueError:
                         chunk = None
                     if isinstance(chunk, dict):
+                        if collected is not None:
+                            collected.add(chunk)
                         if "usage" in chunk or "timings" in chunk:
                             usage = parse_usage(chunk) or usage
                         if chunk.get("model") == model.upstream_model:
@@ -784,4 +803,9 @@ def _relay_stream(response, model, ledger, started):
         logger.warning("llm gateway: stream broken: %s", exc)
         status = "error"
     finally:
-        record_usage(**ledger, usage=usage, status=status, duration_ms=(time.monotonic() - started) * 1000)
+        row = record_usage(**ledger, usage=usage, status=status, duration_ms=(time.monotonic() - started) * 1000)
+        if collected is not None:
+            sample_status = "truncated" if collected.truncated else "ok" if status == "ok" else "aborted"
+            training.record_sample(user_id=ledger["user_id"], usage_id=row.id if row else None, source="gateway",
+                                   model_alias=model.alias, request=sent, response=collected.response(),
+                                   status=sample_status)

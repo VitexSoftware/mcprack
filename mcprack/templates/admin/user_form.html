@@ -65,6 +65,11 @@
           <div class="checkbox-group">
             <label><input type="checkbox" name="chat_allowed" {{ "checked" if not user or user.chat_allowed else "" }}> {{ _('May use the chat') }}</label>
           </div>
+          {% if config.get('TRAINING_MODE_ENABLED') %}
+          <div class="checkbox-group">
+            <label><input type="checkbox" name="training_mode_allowed" {{ "checked" if user and user.training_mode_allowed else "" }}> {{ _('May pay with data (training mode)') }}</label>
+          </div>
+          {% endif %}
         </div>
         <div class="form-group">
           <label for="chat_artifact_quota_mb">{{ _('Chat artifact quota (MB)') }}</label>
@@ -201,6 +206,15 @@
     <p class="form-card-description">
       {% if user.totp_enabled %}{{ _('Two-factor authentication is on for this user.') }}{% else %}{{ _('Two-factor authentication is off for this user.') }}{% endif %}
     </p>
+    {% if config.get('TRAINING_MODE_ENABLED') %}
+    <p class="form-card-description">
+      {{ _('Training mode:') }}
+      {% if training_state.active %}<span class="badge badge-success">{{ _('active') }}</span> {{ _('(consent %(date)s)', date=(training_state.consented_at or '')[:10]) }}
+      {% elif training_state.allowed %}<span class="badge">{{ _('allowed, no consent') }}</span>
+      {% else %}<span class="badge">{{ _('not allowed') }}</span>{% endif %}
+      · {{ _('collected samples: %(count)s', count=training_state.samples) }}
+    </p>
+    {% endif %}
     <div class="flex-gap-wrap">
       <form method="post" action="{{ url_for('admin.user_revoke_tokens', user_id=user.id) }}" data-confirm="{{ _('Revoke all tokens of this user? They will have to download a new configuration.') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -210,6 +224,12 @@
       <form method="post" action="{{ url_for('admin.user_mfa_reset', user_id=user.id) }}" data-confirm="{{ _('Turn off two-factor authentication for this user? Use this when they have lost their device and recovery codes. They sign in with the password only until they set it up again.') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn btn-danger">{{ _('Reset two-factor authentication') }}</button>
+      </form>
+      {% endif %}
+      {% if config.get('TRAINING_MODE_ENABLED') and training_state.samples %}
+      <form method="post" action="{{ url_for('admin.user_training_delete', user_id=user.id) }}" data-confirm="{{ _('Delete all data collected from this user in training mode?') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-danger">{{ _('Delete collected training data') }}</button>
       </form>
       {% endif %}
     </div>

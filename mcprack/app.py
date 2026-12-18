@@ -672,7 +672,7 @@ def register_cli(app):
         """Apply every user's chat retention and remove expired chat files."""
         from datetime import datetime, timedelta, timezone
 
-        from . import chat, chat_artifacts
+        from . import chat, chat_artifacts, training
         from .models import ChatHistory, User
 
         chats = 0
@@ -690,8 +690,9 @@ def register_cli(app):
                 continue
             chats += chat.expire_saved_history(user)
             freed += max(0, before - chat_artifacts.storage_usage(user.id))
+        samples = training.purge_expired(dry_run=dry_run)
         if dry_run:
-            click.echo(f"{chats} chat(s) older than their retention would be removed.")
+            click.echo(f"{chats} chat(s) and {samples} training sample(s) older than their retention would be removed.")
             return
         freed += chat_artifacts.cleanup_expired()
-        click.echo(f"Removed {chats} chat(s) and {freed} bytes of chat files.")
+        click.echo(f"Removed {chats} chat(s), {samples} training sample(s) and {freed} bytes of chat files.")

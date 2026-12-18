@@ -107,6 +107,27 @@ TOOLS = [
         "path": "/api/v1/me/selections",
     },
     {
+        "name": "mcprack_get_training_status",
+        "title": "Get Training Mode Status",
+        "description": (
+            "Training mode ('pay with data'): whether it is offered to you, whether you have consented, and how many samples were kept."
+        ),
+        "inputSchema": _schema(),
+        "annotations": READ_ONLY,
+        "method": "GET",
+        "path": "/api/v1/me/training",
+    },
+    {
+        "name": "mcprack_withdraw_training_consent",
+        "title": "Withdraw Training Consent",
+        "description": "Stop collecting your prompts for training. Set delete_data to also remove what was already collected.",
+        "inputSchema": _schema({"delete_data": {"type": "boolean"}}),
+        "annotations": DESTRUCTIVE,
+        "method": "DELETE",
+        "path": "/api/v1/me/training",
+        "query": ("delete_data",),
+    },
+    {
         "name": "mcprack_list_instances",
         "title": "List My Server Instances",
         "description": (

@@ -63,10 +63,12 @@ SENSITIVE_ENDPOINTS = frozenset(
         "api.admin_users",
         "api.admin_user_update",
         "api.admin_user_delete",
+        "api.admin_user_training_delete",
         "api.admin_user_chat_delete",
         "api.admin_user_chats_delete",
         "api.admin_user_mfa_reset",
         "api.admin_access_request_resolve",
+        "admin.user_training_delete",
     }
 )
 

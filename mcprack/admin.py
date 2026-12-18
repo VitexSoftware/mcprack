@@ -31,6 +31,7 @@ from . import passwords
 from . import appstream_icons
 from . import secret_store
 from . import server_instances
+from . import training
 from . import tool_prefix as tool_prefix_rules
 from . import user_icons
 from . import user_proxy
@@ -1701,6 +1702,8 @@ def user_new():
         user.set_password(password)
         db.session.add(user)
         db.session.commit()
+        if training.enabled() and request.form.get("training_mode_allowed") == "on":
+            training.set_allowed(user, True, current_user)
         audit.log_audit_event(
             "admin_change",
             "success",
@@ -1825,6 +1828,9 @@ def user_edit(user_id):
         catalog.set_user_selection(user.id, submitted_selected_ids | _selected_instance_ids(user))
 
         db.session.commit()
+        # the checkbox is only on the form while the feature is switched on
+        if training.enabled():
+            training.set_allowed(user, request.form.get("training_mode_allowed") == "on", current_user)
         audit.log_audit_event(
             "admin_change",
             "success",
@@ -1851,6 +1857,7 @@ def user_edit(user_id):
 
     return render_template(
         "admin/user_form.html",
+        training_state=training.status(user),
         user=user,
         available_servers=available_servers,
         permission_map=permission_map,
@@ -1951,6 +1958,16 @@ def user_revoke_tokens(user_id):
         f"All tokens of '{user.username}' were revoked. They must download a new configuration.",
         "success",
     )
+    return redirect(url_for("admin.user_edit", user_id=user_id))
+
+
+@bp.route("/users/<int:user_id>/training-delete", methods=["POST"])
+@admin_required
+def user_training_delete(user_id):
+    """Delete everything collected from a user in training mode."""
+    user = db.get_or_404(User, user_id)
+    removed = training.delete_samples(user, actor=current_user)
+    flash(_("%(count)s collected samples deleted.", count=removed), "success")
     return redirect(url_for("admin.user_edit", user_id=user_id))
 
 

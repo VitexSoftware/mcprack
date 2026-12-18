@@ -853,28 +853,47 @@ def _llm_request(llm, payload, timeout):
     except ValueError as exc:
         _record_llm_usage(llm, None, "error", started)
         raise ChatError("the LLM did not answer with JSON") from exc
-    _record_llm_usage(llm, answer, "ok", started)
+    _record_llm_usage(llm, answer, "ok", started, sent=payload)
     return answer
 
 
-def _record_llm_usage(llm, answer, status, started):
+def _training_call(llm):
+    """Whether this user's call to this LLM is paid with data (training.py)."""
+    from flask import has_request_context
+
+    from . import training
+
+    if not has_request_context() or not (current_user and current_user.is_authenticated):
+        return False
+    return training.eligible(current_user, provider=(llm or {}).get("upstream_provider"))
+
+
+def _record_llm_usage(llm, answer, status, started, sent=None):
     """One web chat LLM call into the usage ledger (llm_gateway.record_usage),
     billed to the signed-in user."""
     from flask import has_request_context
 
-    from . import llm_gateway
+    from . import llm_gateway, training
 
     if not has_request_context():
         return
     user_id = current_user.id if current_user and current_user.is_authenticated else None
-    llm_gateway.record_usage(
-        model=llm.get("ledger_model") or llm.get("alias") or llm.get("model"),
+    in_training = _training_call(llm)
+    model = llm.get("ledger_model") or llm.get("alias") or llm.get("model")
+    # read before record_usage commits, which expires the ORM object
+    alias = getattr(model, "alias", None) or str(model or "unknown")
+    row = llm_gateway.record_usage(
+        model=model,
         usage=llm_gateway.parse_usage(answer),
         user_id=user_id,
         client="web-chat",
         status=status,
         duration_ms=(time.monotonic() - started) * 1000,
+        billing_mode="training" if in_training else "paid",
     )
+    if in_training and sent is not None:
+        training.record_sample(user_id=user_id, usage_id=row.id if row else None, source="web-chat",
+                               model_alias=alias, request=sent, response=answer)
 
 
 def _usage_with_cost(llm, usage):
@@ -888,6 +907,10 @@ def _usage_with_cost(llm, usage):
             (usage.get("prompt_tokens") or 0) * price_input + (usage.get("completion_tokens") or 0) * price_output
         ) / 1e6
         usage["currency"] = unit
+    if _training_call(llm):
+        usage["training"] = True
+        if "cost" in usage:
+            usage["cost"] = 0.0
     return usage
 
 
@@ -924,10 +947,12 @@ def _chat_drawer_context():
 
 def _page_context():
     llm, agent = _llm(), _policy_agent()
+    from . import training
     return {
         "llm": llm,
         "agent": {"title": agent["title"]} if agent else None,
         "is_admin": bool(getattr(current_user, "is_admin", False)),
+        "training_active": training.active(current_user),
     }
 
 

@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 import yaml
-from flask import Blueprint, abort, current_app, g, jsonify, request
+from flask import Blueprint, Response, abort, current_app, g, jsonify, request, stream_with_context
 from flask_login import current_user
 
 from . import accounts
@@ -37,6 +37,7 @@ from . import env_policy
 from . import mfa
 from . import server_changes
 from . import server_instances
+from . import training
 from . import user_icons
 from . import passwords
 from . import secret_store
@@ -206,6 +207,8 @@ def _user_summary(user):
         "auth_type": user.auth_type,
         "is_admin": user.is_admin,
         "chat_allowed": bool(user.chat_allowed),
+        "training_mode_allowed": bool(user.training_mode_allowed),
+        "training_active": training.active(user),
         "chat_artifact_quota_mb": user.chat_artifact_quota_mb,
         "chat_history_retention_days": user.chat_history_retention_days,
         "is_active": user.is_active,
@@ -1436,6 +1439,68 @@ def me_llm_usage():
     return api_ok(_usage_body(rows, start, end, group_by, internal=False))
 
 
+@bp.route("/me/training", methods=["GET"])
+@api_login_required
+@api_scope_required("profile:read")
+def me_training():
+    """Training mode ("pay with data"): whether it is offered and active."""
+    return api_ok(training.status(current_user))
+
+
+@bp.route("/me/training", methods=["PUT"])
+@api_login_required
+def me_training_consent():
+    """Consent to the current terms. Browser session only: consent is the
+    person's own act, not something a token holder or an agent gives for them."""
+    if getattr(g, "api_token", None) is not None:
+        return api_error(403, "session_required", "Consent can only be given by signing in yourself")
+    data = request.get_json(silent=True) or {}
+    if data.get("consent") is not True or str(data.get("version") or "") != training.consent_version():
+        return api_error(400, "invalid_request", "send consent=true and the current consent_version as version")
+    if not training.consent(current_user):
+        return api_error(403, "forbidden", "Training mode is not offered to this account")
+    return api_ok(training.status(current_user))
+
+
+@bp.route("/me/training", methods=["DELETE"])
+@api_login_required
+@api_scope_required("selections:manage")
+def me_training_withdraw():
+    """Withdraw consent; ?delete_data=1 also removes the collected samples."""
+    delete = request.args.get("delete_data", "").lower() in ("1", "true", "yes")
+    removed = training.withdraw(current_user, delete=delete)
+    return api_ok({**training.status(current_user), "deleted_samples": removed})
+
+
+@bp.route("/admin/training/export", methods=["GET"])
+@api_admin_required
+def admin_training_export():
+    """All collected samples as JSON lines; ?since=YYYY-MM-DD."""
+    from . import reauth
+
+    # a GET, but it hands out everybody's prompts: not for a stale session
+    if reauth.needed():
+        return reauth.api_refusal()
+    since = request.args.get("since")
+    if since:
+        try:
+            since = datetime.strptime(since, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        except ValueError:
+            return api_error(400, "invalid_request", "since must be YYYY-MM-DD")
+    return Response(
+        stream_with_context(training.export_samples(since=since or None, actor=current_user)),
+        mimetype="application/x-ndjson",
+        headers={"Content-Disposition": "attachment; filename=training-samples.jsonl"},
+    )
+
+
+@bp.route("/admin/users/<int:user_id>/training-samples", methods=["DELETE"])
+@api_admin_required
+def admin_user_training_delete(user_id):
+    user = db.get_or_404(User, user_id)
+    return api_ok({"deleted_samples": training.delete_samples(user, actor=current_user)})
+
+
 @bp.route("/admin/llm/usage", methods=["GET"])
 @api_admin_required
 def admin_llm_usage():
@@ -1627,6 +1692,8 @@ def admin_users():
         user.set_password(password)
         db.session.add(user)
         db.session.commit()
+        if data.get("training_mode_allowed"):
+            training.set_allowed(user, True, current_user)
         audit.log_audit_event(
             "admin_change", "success", user=current_user, error_message=f"user '{user.username}' created via API"
         )
@@ -1781,6 +1848,8 @@ def admin_user_update(user_id):
         admin.set_user_server_permissions(user, available_servers, overrides)
 
     db.session.commit()
+    if "training_mode_allowed" in data:
+        training.set_allowed(user, data["training_mode_allowed"], current_user)
     audit.log_audit_event(
         "admin_change", "success", user=current_user, error_message=f"user '{user.username}' updated via API"
     )

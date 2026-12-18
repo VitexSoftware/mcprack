@@ -469,6 +469,12 @@ the catalog — see `mcprack-mcp-probe` under "Diagnosing a proxy URL" below.
 
 ## REST API
 
+Training mode ("pay with data") endpoints: `GET/PUT/DELETE /api/v1/me/training`,
+admin export `GET /api/v1/admin/training/export?since=YYYY-MM-DD` and
+`DELETE /api/v1/admin/users/<id>/training-samples`. See
+[doc/TRAINING-MODE.md](doc/TRAINING-MODE.md).
+
+
 Besides the web UI and CLI, mcprack exposes a JSON REST API at `/api/v1`,
 for scripts, CI pipelines, or any external integration. It's authenticated
 the same way as the rest of the app — a session cookie from `/login` — plus

@@ -1598,6 +1598,7 @@ def register_management_cli(app):
     from .llm_cli import llm_cli
 
     app.cli.add_command(llm_cli)
+    app.cli.add_command(training_cli)
 
 
 @server_cli.command("manifest-validate")
@@ -1618,6 +1619,55 @@ def server_manifest_validate(files):
         failed = failed or bool(problems)
     if failed:
         raise click.exceptions.Exit(1)
+
+
+training_cli = AppGroup("training", help="Training mode (pay with data).")
+
+
+@training_cli.command("grant")
+@click.argument("username")
+def training_grant(username):
+    """Allow a user to pay with data (training mode)."""
+    from . import training
+    user = _get_user_or_fail(username)
+    training.set_allowed(user, True, actor=None)
+    db.session.commit()
+    click.echo(f"Training mode granted to '{username}'.")
+
+
+@training_cli.command("revoke")
+@click.argument("username")
+def training_revoke(username):
+    """Take away the training mode option from a user (withdraws consent)."""
+    from . import training
+    user = _get_user_or_fail(username)
+    training.set_allowed(user, False, actor=None)
+    db.session.commit()
+    click.echo(f"Training mode revoked from '{username}'.")
+
+
+@training_cli.command("export")
+@click.option("--since", help="Only samples on/after YYYY-MM-DD.")
+@click.option("--output", type=click.Path(dir_okay=False), help="Write JSONL to this file instead of stdout.")
+def training_export(since, output):
+    """Export collected training samples as JSON lines (pseudonymous)."""
+    from datetime import datetime, timezone
+    from . import training
+    since_dt = None
+    if since:
+        try:
+            since_dt = datetime.strptime(since, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        except ValueError as exc:
+            raise click.ClickException("since must be YYYY-MM-DD") from exc
+    lines = training.export_samples(since=since_dt, actor=None)
+    if output:
+        with open(output, "w", encoding="utf-8") as fh:
+            for line in lines:
+                fh.write(line)
+        click.echo(f"Wrote {output}")
+    else:
+        for line in lines:
+            click.echo(line, nl=False)
 
 
 @server_cli.command("manifest-convert")

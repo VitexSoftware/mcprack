@@ -357,7 +357,9 @@
     // each call at the price of the model it used (the user may switch)
     var cost = typeof usage.cost === 'number' ? usage.cost : (usage.input * priceIn + usage.output * priceOut) / 1e6;
     // shown only when a price is known: never a misleading 0.00
-    if (cost || priceIn || priceOut) {
+    if (usage.training) {
+      text += ' · ' + (d.tTrainingFree || 'training mode');
+    } else if (cost || priceIn || priceOut) {
       text += ' · ' + d.tUsageCost.replace('{cost}', cost.toLocaleString(undefined, {
         minimumFractionDigits: 2, maximumFractionDigits: cost < 1 ? 4 : 2
       })).replace('{unit}', usage.currency || d.creditUnit);
@@ -366,7 +368,7 @@
     label.textContent = text;
   }
   function addUsage(reported, fallbackInput) {
-    if (usage.chat !== chatId) usage = { chat: chatId, input: 0, output: 0, cost: 0, estimated: false };
+    if (usage.chat !== chatId) usage = { chat: chatId, input: 0, output: 0, cost: 0, estimated: false, training: false };
     var addIn = 0, addOut = 0;
     if (reported && (reported.prompt_tokens || reported.completion_tokens)) {
       addIn = reported.prompt_tokens || 0;
@@ -375,6 +377,7 @@
       addIn = fallbackInput;
       usage.estimated = true;
     }
+    if (reported && reported.training) usage.training = true;
     if (typeof usage.cost === 'number') {
       // the server priced this call at the model that answered; the page's
       // current prices are only a fallback for an estimate
@@ -388,7 +391,7 @@
     renderUsage();
   }
   function resetUsage() {
-    usage = { chat: chatId, input: 0, output: 0, cost: 0, estimated: false };
+    usage = { chat: chatId, input: 0, output: 0, cost: 0, estimated: false, training: false };
     save(USAGE_KEY, JSON.stringify(usage));
     renderUsage();
   }

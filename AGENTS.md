@@ -260,6 +260,17 @@ manual price turns it off). OpenRouter requests carry `usage.include`, so the
 ledger keeps `usage.cost` as `upstream_cost_usd` next to our `cost_usd`; the
 web chat uses OpenRouter's `reasoning` parameter instead of `chat_template_kwargs`.
 
+## Training mode ("pay with data")
+
+`training.py` gates collection/billing: active only when `User.training_mode_allowed`
+is set by an admin and the user consented to the current `TRAINING_CONSENT_VERSION`.
+Only local-provider models are collected/free; OpenRouter is billed and never sampled.
+Samples keep request/response content only (no auth headers/secrets); `record_sample`
+never raises and caps size (`TRAINING_SAMPLE_MAX_BYTES`). Consent/version/audit is in
+`training.py`; gateway wiring in `llm_gateway._passthrough/_relay_stream`, web chat in
+`chat._record_llm_usage`. New mutating endpoints must be classified in `reauth.py` and
+`demo.py`.
+
 ## Admin routes and reauth
 
 Sensitive mutating admin/API endpoints require a fresh password (+ MFA code if

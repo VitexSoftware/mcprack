@@ -60,6 +60,11 @@ class User(UserMixin, db.Model):
     # May use the web chat (/chat) with the recommended LLM; an administrator
     # switches it per user, allowed by default.
     chat_allowed = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    # "Pay with data" (training.py): an administrator grants it, then the user
+    # consents to their prompts and answers being kept for model training.
+    training_mode_allowed = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    training_consent_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    training_consent_version = db.Column(db.String(20), nullable=True)
     # NULL inherits CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES; administrators may
     # override it per account.
     chat_artifact_quota_mb = db.Column(db.Integer, nullable=True)
@@ -101,6 +106,7 @@ class User(UserMixin, db.Model):
     )
 
     owned_servers = db.relationship("McpServer", back_populates="owner", cascade="all, delete")
+    training_samples = db.relationship("TrainingSample", cascade="all, delete-orphan", lazy="select")
     server_icons = db.relationship("UserServerIcon", back_populates="user", cascade="all, delete-orphan")
     selections = db.relationship(
         "UserServerSelection", back_populates="user", cascade="all, delete-orphan"
@@ -1064,3 +1070,25 @@ class LlmUsage(db.Model):
     # usage.cost, USD) - to check our margin against.
     provider = db.Column(db.String(30), nullable=True)
     upstream_cost_usd = db.Column(db.Float, nullable=True)
+    # "training": paid with the user's data (training.py) - cost_usd is 0 and
+    # list_cost_usd keeps what the call would have cost.
+    billing_mode = db.Column(db.String(20), nullable=False, default="paid", server_default="paid")
+    list_cost_usd = db.Column(db.Float, nullable=True)
+
+
+class TrainingSample(db.Model):
+    """One prompt and its answer, kept for model training with the user's
+    consent (training.py). Never holds headers or credentials."""
+
+    __tablename__ = "training_samples"
+
+    id = db.Column(db.Integer, primary_key=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=_utcnow, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    usage_id = db.Column(db.Integer, db.ForeignKey("llm_usage.id", ondelete="SET NULL"), nullable=True)
+    source = db.Column(db.String(20), nullable=False)  # 'gateway' | 'web-chat'
+    model_alias = db.Column(db.String(150), nullable=False)
+    consent_version = db.Column(db.String(20), nullable=False)
+    request_json = db.Column(db.Text, nullable=False)
+    response_json = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(20), nullable=False, default="ok")  # 'ok' | 'aborted' | 'truncated'

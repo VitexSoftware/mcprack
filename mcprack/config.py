@@ -231,6 +231,14 @@ class Config:
     LLM_PRICE_MARGIN = float(os.environ.get("LLM_PRICE_MARGIN", "0.3"))
     LLM_PRICE_CACHE_READ_SHARE = float(os.environ.get("LLM_PRICE_CACHE_READ_SHARE", "0.1"))
     LLM_PRICE_USD_CZK = float(os.environ.get("LLM_PRICE_USD_CZK", "21"))
+    # "Pay with data": users an administrator allows may consent to their
+    # prompts and answers on local models being kept for training, instead of
+    # being billed. Raising TRAINING_CONSENT_VERSION (when the terms change)
+    # voids existing consents.
+    TRAINING_MODE_ENABLED = os.environ.get("TRAINING_MODE_ENABLED", "false").lower() in ("true", "1", "yes")
+    TRAINING_CONSENT_VERSION = os.environ.get("TRAINING_CONSENT_VERSION", "1")[:20]
+    TRAINING_SAMPLE_MAX_BYTES = int(os.environ.get("TRAINING_SAMPLE_MAX_BYTES", str(2 * 1024 * 1024)))
+    TRAINING_SAMPLE_RETENTION_DAYS = int(os.environ.get("TRAINING_SAMPLE_RETENTION_DAYS", "0"))  # 0 = keep
     # Web chat (/chat) with that LLM, the user's MCP servers as tools. Shown
     # only when an LLM is advertised; CHAT_ENABLED=false hides it anyway.
     CHAT_ENABLED = os.environ.get("CHAT_ENABLED", "true").lower() in ("true", "1", "yes")

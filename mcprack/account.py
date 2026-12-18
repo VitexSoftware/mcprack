@@ -18,7 +18,7 @@ from flask import Blueprint, abort, current_app, flash, redirect, render_templat
 from flask_babel import _, lazy_gettext as _l
 from flask_login import current_user, login_required
 
-from . import audit, llm_gateway, llm_usage
+from . import audit, llm_gateway, llm_usage, training
 from .config_formats import LLM_CLIENTS, llm_client_label, llm_client_setup
 from .extensions import db, limiter
 from .models import API_TOKEN_SCOPES, ApiToken
@@ -109,6 +109,59 @@ def usage():
         groups=USAGE_GROUPS,
         month=start.strftime("%Y-%m"),
     )
+
+
+@bp.app_context_processor
+def _training_context():
+    """`training_offered` for the navigation: an administrator allows this user
+    to pay with data."""
+    return {"training_offered": lambda: current_user.is_authenticated and training.allowed(current_user)}
+
+
+@bp.route("/account/training", methods=["GET"])
+@login_required
+def training_page():
+    # a user whose permission was taken away can still delete what was collected
+    if not training.allowed(current_user) and not training.sample_count(current_user):
+        abort(404)
+    return render_template("account_training.html", state=training.status(current_user))
+
+
+@bp.route("/account/training/consent", methods=["POST"])
+@login_required
+def training_consent():
+    # the version shown on the page: terms that changed meanwhile are not accepted
+    if request.form.get("agree") != "on" or request.form.get("version") != training.consent_version():
+        flash(_("Read the terms and tick the box to agree."), "error")
+    elif not training.consent(current_user):
+        abort(404)
+    else:
+        flash(_("Training mode is on. Calls to local models are no longer billed."), "success")
+    return redirect(url_for("account.training_page"))
+
+
+@bp.route("/account/training/withdraw", methods=["POST"])
+@login_required
+def training_withdraw():
+    delete = request.form.get("delete") == "1"
+    removed = training.withdraw(current_user, delete=delete)
+    if delete:
+        flash(_("Consent withdrawn and %(count)s collected samples deleted.", count=removed), "success")
+    else:
+        flash(_("Consent withdrawn. Nothing more is collected."), "success")
+    if training.allowed(current_user) or training.sample_count(current_user):
+        return redirect(url_for("account.training_page"))
+    return redirect(url_for("account.usage"))
+
+
+@bp.route("/account/training/delete", methods=["POST"])
+@login_required
+def training_delete():
+    removed = training.delete_samples(current_user, actor=current_user)
+    flash(_("%(count)s collected samples deleted.", count=removed), "success")
+    if training.allowed(current_user):
+        return redirect(url_for("account.training_page"))
+    return redirect(url_for("account.usage"))
 
 
 @bp.route("/account/llm/key", methods=["POST"])
