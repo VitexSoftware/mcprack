@@ -55,6 +55,7 @@ from .config_formats import (
     render_cline_config,
     render_claude_config,
     render_copilot_config,
+    render_vibe_config,
 )
 from .extensions import csrf, db
 from .urls import external_url
@@ -88,6 +89,9 @@ RENDERERS = {
     # Cline CLI: ~/.cline/data/settings/cline_mcp_settings.json (streamableHttp
     # entries). Cline does not expand ${VAR}, so it gets the self-contained URL.
     "cline": (render_cline_config, "cline_mcp_settings.json"),
+    # Mistral Vibe: uses mcpServers similar to Claude Desktop. Works with
+    # mcprack-sync-vibe for automatic synchronization.
+    "vibe": (render_vibe_config, "vibe_mcp_servers.json"),
     # Hermes Agent: the `mcp_servers` block of ~/.hermes/config.yaml (JSON is
     # valid YAML). Secret-free: the header uses ${MCPRACK_TOKEN} from ~/.hermes/.env.
     "hermes": (render_hermes_config, "hermes_mcp_servers.json"),
@@ -2067,6 +2071,8 @@ def view(client):
         from . import chat
 
         groups = [{"id": g["id"], "name": g["name"]} for g in chat._presets_payload(current_user)]
+    elif client == "vibe":
+        sync_base_url = external_url("catalog.index").rstrip("/")
     return render_template(
         "view_config.html", client=client, filename=filename, config_json=config_json, commands=commands, mode=mode,
         models_json=models_json, groups=groups, preset=preset, llm_yaml=llm_yaml,

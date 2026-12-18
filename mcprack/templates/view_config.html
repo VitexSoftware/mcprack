@@ -38,6 +38,19 @@ systemctl --user enable --now mcprack-sync-cline.timer</textarea>
   </div>
   {% endif %}
 
+  {% if client == 'vibe' and sync_base_url %}
+  <div class="card mt-lg mb-lg">
+    <h2>{{ _('Easiest: mcprack-sync-vibe') }}</h2>
+    <p class="text-sm text-muted">{{ _('Needs a personal API token (create one on the tokens page) or OAuth. The tool keeps your servers synchronized with Mistral Vibe.') }} <a href="{{ url_for('account.tokens') }}">{{ _('Create a token') }}</a></p>
+    {% if sync_base_url.startswith('http://') %}<p class="text-sm text-muted">{{ _('This address is plain http: use --allow-insecure with configure (trusted private network only).') }}</p>{% endif %}
+    <textarea id="vibe-sync-commands" rows="7" readonly>sudo apt install mistral-vibe mcprack-sync-vibe
+mcprack-sync-vibe configure --url {{ sync_base_url }}   # asks for token or OAuth
+mcprack-sync-vibe sync
+# keep it up to date automatically:
+systemctl --user enable --now mcprack-sync-vibe.timer</textarea>
+  </div>
+  {% endif %}
+
   <div class="card mt-lg mb-lg">
     <textarea id="config-json" rows="20" readonly data-copy-fail-message="{{ _('Copy failed — select the text manually.') }}">{{ config_json }}</textarea>
   </div>

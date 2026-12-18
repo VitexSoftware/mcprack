@@ -91,6 +91,13 @@ def render_claude_config(servers):
     return {"mcpServers": _render(servers, include_stdio_type=True)}
 
 
+def render_vibe_config(servers):
+    """Mistral Vibe config format: mcpServers with network entries.
+    Vibe uses the same structure as Claude Desktop - a list of server
+    definitions under mcpServers key."""
+    return {"mcpServers": _render(servers, include_stdio_type=False)}
+
+
 # The environment variable a Claude Code configuration reads the credential
 # from. Claude Code reads credential-looking names (ANTHROPIC_API_KEY,
 # NPM_TOKEN, HTTPS_PROXY, ...) as empty inside the url/headers of a remote

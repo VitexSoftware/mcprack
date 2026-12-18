@@ -192,6 +192,21 @@
       {% set client = 'cursor' %}
       {% include "_config_paths.html" %}
     </div>
+
+    <div class="client-card">
+      <h4>Mistral Vibe</h4>
+      <p class="text-sm text-muted">{{ _('Use mcprack-sync-vibe to synchronize your MCP servers from mcprack directly into Mistral Vibe config. Supports API tokens and OAuth.') }}</p>
+      <div class="client-card-actions">
+        <a href="{{ url_for('catalog.download', client='vibe') }}" class="btn btn-secondary" download>
+          ⬇️ {{ _('Download Config') }}
+        </a>
+        <a href="{{ url_for('catalog.view', client='vibe') }}" class="btn btn-secondary">
+          {{ _('View & Copy') }}
+        </a>
+      </div>
+      {% set client = 'vibe' %}
+      {% include "_config_paths.html" %}
+    </div>
   </div>
 </section>
 
