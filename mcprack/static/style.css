@@ -3772,3 +3772,16 @@ input[type="submit"]:active:not(:disabled) {
 @media (prefers-reduced-motion: reduce) {
   .chat-sessions { transition: none; }
 }
+
+/* no saved chats in demo mode: one centred column instead of the sidebar grid */
+.chat-workspace-solo { display: block; }
+.chat-page:has(.chat-workspace-solo) { width: 100%; max-width: 68rem; margin-inline: auto; }
+.chat-workspace-solo .chat-log { min-height: 45vh; }
+#chat-keep[hidden],
+#chat-sessions[hidden],
+#chat-sessions-toggle[hidden] { display: none; }
+
+/* chat files row: actions next to the label, the destructive one at the far end */
+.chat-artifacts-head { justify-content: flex-start; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
+.chat-artifacts-head .btn { margin: 0; }
+#chat-artifacts-delete-all { margin-left: auto; }

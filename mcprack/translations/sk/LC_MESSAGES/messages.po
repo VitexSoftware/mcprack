@@ -1321,12 +1321,11 @@ msgstr "Prebieha…"
 
 #: mcprack/templates/chat.html:119 mcprack/templates/chat.html:221
 msgid "Attach files"
-msgstr ""
+msgstr "Priložiť súbory"
 
 #: mcprack/templates/chat.html:120 mcprack/templates/chat.html:219
-#, fuzzy
 msgid "Chat files"
-msgstr "Vymazať filtre"
+msgstr "Súbory chatu"
 
 #: mcprack/templates/chat.html:121
 #, fuzzy
@@ -3367,6 +3366,9 @@ msgstr "Použiť predvolenú ikonu"
 #, python-format
 msgid "instance of %(username)s"
 msgstr "inštancia používateľa %(username)s"
+
+msgid "Delete all files"
+msgstr "Zmazať všetky súbory"
 
 #~ msgid "Install"
 #~ msgstr "Inštalácia"

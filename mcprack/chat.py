@@ -964,6 +964,8 @@ def index():
         chat_presets=_presets_payload(current_user),
         initial_preset=request.args.get("group", type=int),
         initial_chat=initial_chat,
+        # the demo login is shared, so chats are not stored on the server
+        history_enabled=not current_app.config.get("DEMO_MODE"),
         price_input=price_input,
         price_output=price_output,
         credit_unit=credit_unit,

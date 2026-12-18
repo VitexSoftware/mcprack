@@ -511,7 +511,7 @@
   // assistant reply, each tool result) is saved, so a closed tab or a crash
   // loses at most the reply that was still in flight.
   function requestSave() {
-    if (hydrating) return;
+    if (!d.historyUrl || hydrating) return;
     if (!messages.some(function (message) { return message.role !== 'note'; })) return;
     saveWanted = true;
     clearTimeout(saveTimer);
@@ -521,7 +521,7 @@
   function runSave() {
     clearTimeout(saveTimer);
     saveTimer = null;
-    if (!saveWanted || saving || pendingConflict) return saveChain;
+    if (!d.historyUrl || !saveWanted || saving || pendingConflict) return saveChain;
     saveWanted = false;
     saving = true;
     var target = chatId;

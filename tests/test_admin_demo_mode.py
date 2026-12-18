@@ -306,3 +306,17 @@ def test_demo_mode_blocks_secret_store_migration(app, client):
 
     assert resp.status_code == 200
     assert b"disabled" in resp.data.lower()
+
+
+def test_demo_mode_answers_fetch_with_403_not_redirect(app, client):
+    """A redirected PUT from chat.js ended as "HTTP 405" on the home page."""
+    app.config["DEMO_MODE"] = True
+    with app.app_context():
+        user = User(username="demofetch", auth_type="local", chat_allowed=True)
+        user.set_password("demofetch-password")
+        db.session.add(user)
+        db.session.commit()
+    client.post("/login", data={"username": "demofetch", "password": "demofetch-password"})
+    resp = client.put("/chat/api/history/active", json={"chat_id": None})
+    assert resp.status_code == 403
+    assert "demo" in resp.get_json()["error"]

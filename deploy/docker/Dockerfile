@@ -22,11 +22,14 @@ EXPOSE 8913
 # (docs/AUDIT-2026-11.md C-03).
 USER mcprack
 
+# Threaded workers are required: the aggregate proxy re-enters mcprack while
+# the client request holds a thread. 120 s stays above CHAT_LLM_TIMEOUT.
 ENTRYPOINT ["gunicorn", \
     "--bind", "127.0.0.1:8913", \
     "--workers", "4", \
-    "--worker-class", "sync", \
+    "--worker-class", "gthread", \
+    "--threads", "8", \
     "--worker-tmp-dir", "/dev/shm", \
-    "--timeout", "30", \
+    "--timeout", "120", \
     "--chdir", "/usr/lib/mcprack", \
     "wsgi:application"]

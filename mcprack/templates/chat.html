@@ -39,11 +39,11 @@
         <select id="chat-effort" class="form-control chat-model-select"
                 title="{{ _('How much the model thinks. Less is faster and cheaper.') }}"></select>
       </div>
-      <button type="button" id="chat-keep" class="btn btn-secondary" title="{{ _('Name this chat and keep it in the workspace menu') }}">
+      <button type="button" id="chat-keep" class="btn btn-secondary"{% if not history_enabled|default(true) %} hidden{% endif %} title="{{ _('Name this chat and keep it in the workspace menu') }}">
         <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 3h11l3 3v15H5zM8 3v6h7V3M8 13h8v8H8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
         {{ _('Keep') }}
       </button>
-      <button type="button" id="chat-sessions-toggle" class="btn btn-secondary chat-sessions-toggle"
+      <button type="button" id="chat-sessions-toggle" class="btn btn-secondary chat-sessions-toggle"{% if not history_enabled|default(true) %} hidden{% endif %}
               aria-controls="chat-sessions" aria-expanded="false" title="{{ _('Saved chats') }}">
         <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 9h8M8 12h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
         {{ _('Chats') }}
@@ -78,8 +78,8 @@
   <p class="text-sm text-muted chat-empty-hint">{{ _('You have no MCP servers selected, so the assistant has no tools.') }} <a href="{{ url_for('catalog.servers') }}">{{ _('Browse MCP servers') }}</a></p>
   {% endif %}
 
-  <div class="chat-workspace">
-  <aside id="chat-sessions" class="chat-sessions" aria-label="{{ _('Saved chats') }}">
+  <div class="chat-workspace{% if not history_enabled|default(true) %} chat-workspace-solo{% endif %}">
+  <aside id="chat-sessions" class="chat-sessions"{% if not history_enabled|default(true) %} hidden{% endif %} aria-label="{{ _('Saved chats') }}">
     <div class="chat-sessions-head">
       <strong>{{ _('Chats') }}</strong>
       <button type="button" id="chat-sessions-new" class="btn btn-primary btn-sm">{{ _('New chat') }}</button>
@@ -155,9 +155,9 @@
        data-t-select="{{ _('Select') }}"
        data-t-done="{{ _('Done') }}"
        data-t-select-chat="{{ _('Select chat') }}"
-       data-history-url="{{ url_for('chat.history_list') }}"
-       data-history-active-url="{{ url_for('chat.history_active') }}"
-       data-history-settings-url="{{ url_for('chat.history_settings') }}"
+       data-history-url="{{ url_for('chat.history_list') if history_enabled|default(true) }}"
+       data-history-active-url="{{ url_for('chat.history_active') if history_enabled|default(true) }}"
+       data-history-settings-url="{{ url_for('chat.history_settings') if history_enabled|default(true) }}"
        data-tools-url="{{ url_for('chat.tools') }}"
        data-render-url="{{ url_for('chat.render_markdown') }}"
        data-csrf="{{ csrf_token() }}"

@@ -180,6 +180,10 @@ def guard():
         return None
     if endpoint.startswith("api."):
         return jsonify(error={"code": "demo_mode", "message": MESSAGE}), 403
+    # fetch() follows a redirect with the same method, so a PUT/DELETE from a
+    # page script would end as "405" on the home page: answer it instead.
+    if request.is_json or request.accept_mimetypes.best == "application/json":
+        return jsonify(error=MESSAGE), 403
     flash(MESSAGE, "error")
     if endpoint.startswith("admin."):
         return redirect(url_for("admin.servers_list"))
