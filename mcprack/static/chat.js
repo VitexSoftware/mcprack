@@ -1300,7 +1300,10 @@
       if (!(meta && meta.destructive)) actions.appendChild(always);
       actions.appendChild(no);
       card.appendChild(actions); scroll();
-      if (meta && (meta.always_approved || (meta.read_only && autoRo.checked))) run(false); else ok.focus();
+      if (meta && (meta.always_approved || (meta.read_only && autoRo.checked))) run(false);
+      // Never take the focus from a field the user may be typing in: an Enter
+      // meant for the message would approve the tool.
+      else if (!document.activeElement || document.activeElement === document.body) ok.focus();
     });
   }
 
