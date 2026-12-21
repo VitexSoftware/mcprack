@@ -1,50 +1,92 @@
 {% extends "base.html" %}
 {% block title %}{{ _('Client configuration') }} — mcprack{% endblock %}
 {% block content %}
+{% macro logo(id, size) %}<img class="client-logo" src="{{ url_for('static', filename='client-logos/' ~ id ~ '.png') }}" alt="" width="{{ size }}" height="{{ size }}">{% endmacro %}
 
-{% macro client_card(key, title, desc, per_server=False, recommended=False) %}
-    <div class="client-card{% if recommended %} client-card-recommended{% endif %}">
-      <div class="client-card-head">
-        <h4>{{ title }}</h4>
-        {% if recommended %}<span class="badge badge-success">{{ _('Recommended') }}</span>{% endif %}
-      </div>
-      <p class="text-sm text-muted">{{ desc }}</p>
-      {{ caller() if caller else '' }}
-      <div class="client-card-actions">
-        <a href="{{ url_for('catalog.download', client=key) }}" class="btn btn-secondary" download>⬇️ {{ _('Download') }}</a>
-        <a href="{{ url_for('catalog.view', client=key) }}" class="btn btn-secondary">{{ _('View & Copy') }}</a>
-      </div>
-      {% if per_server %}
-      <details class="client-more">
-        <summary>{{ _('Config with one URL per server') }}</summary>
-        <div class="client-card-actions mt-sm">
-          <a href="{{ url_for('catalog.download', client=key, mode='servers') }}" class="btn btn-secondary" download>⬇️ {{ _('Download') }}</a>
-          <a href="{{ url_for('catalog.view', client=key, mode='servers') }}" class="btn btn-secondary">{{ _('View & Copy') }}</a>
-        </div>
-      </details>
-      {% endif %}
-      {% with client=key %}{% include "_config_paths.html" %}{% endwith %}
-    </div>
-{% endmacro %}
+<section class="section client-config">
+  <h1>{{ _('Client configuration') }}</h1>
+  <p class="text-muted">{{ _('Which application do you want to use mcprack in?') }}</p>
 
-<section class="section">
-  <h1>{{ _('Download Your Config') }}</h1>
-  <p class="text-muted text-sm">{{ _('Download or copy the config for your AI client:') }}</p>
-  <div class="action-links">
-    {% call client_card('cline', 'Cline CLI', _('Autonomous coding agent for the terminal (package cline-client). mcprack-sync-cline sets it up in one step: your MCP servers and the recommended LLM.'), recommended=(recommended_agent == 'cline')) %}
-      {% if recommended_llm %}<p class="text-sm">{{ _('Recommended LLM:') }} <code>{{ recommended_llm.model }}</code></p>{% endif %}
-    {% endcall %}
-    {{ client_card('hermes', 'Hermes Agent', _('Self-improving agent from Nous Research. Uses mcprack both for MCP servers and, through the LLM gateway, for models with pricing and usage tracking.')) }}
-    {{ client_card('opencode', 'OpenCode', _('Open-source terminal coding agent (opencode.ai). Uses mcprack both for MCP servers and, through the LLM gateway, for models with pricing and usage tracking.')) }}
-    {{ client_card('omp', 'oh-my-pi (omp)', _('Terminal coding agent. mcprack-sync-omp adds your MCP servers and keeps them up to date.'), per_server=True) }}
-    {{ client_card('claude', 'Claude Desktop', _('Works with Claude for Desktop application.'), per_server=True) }}
-    {{ client_card('claude-code', 'Claude Code', _('A .mcp.json without secrets, plus claude mcp add commands. Needs an API token in MCPRACK_TOKEN.'), per_server=True) }}
-    {{ client_card('vscode', 'GitHub Copilot / VS Code', _('Works with VS Code Copilot and other GitHub Copilot clients.'), per_server=True) }}
-    {{ client_card('cursor', 'Cursor', _('Works with the Cursor IDE MCP settings.'), per_server=True) }}
-    {{ client_card('vibe', 'Mistral Vibe', _('Use mcprack-sync-vibe to synchronize your MCP servers from mcprack directly into Mistral Vibe config. Supports API tokens and OAuth.')) }}
+  <div class="client-search" id="client-search" hidden>
+    <input type="text" id="client-search-input" class="form-control" role="combobox" autocomplete="off"
+           aria-expanded="false" aria-controls="client-search-list" aria-autocomplete="list"
+           aria-label="{{ _('Search application') }}" placeholder="{{ _('Start typing… e.g. copilot, claude, terminal') }}">
+    <ul id="client-search-list" role="listbox" class="client-search-list" hidden></ul>
+    <p class="client-search-empty text-sm text-muted" hidden>{{ _('No application matches.') }}</p>
   </div>
+
+  <nav class="client-chips" aria-label="{{ _('Application') }}">
+    {% for app in apps %}
+    <a class="client-chip{% if app.recommended %} client-recommended{% endif %}" data-client="{{ app.id }}"
+       data-search="{{ app.name }} {{ app.id }} {{ app.keywords }}"
+       href="{{ url_for('catalog.client_config', app=app.id) }}"
+       {% if app.id == app_info.id %}aria-current="true"{% endif %}>{{ logo(app.id, 24) }}{{ app.name }}{% if app.recommended %} ★{% endif %}</a>
+    {% endfor %}
+  </nav>
+
+  <article class="card client-detail">
+    <div class="client-detail-head">
+      {{ logo(app_info.id, 56) }}
+      <h2>{{ app_info.name }}</h2>
+      {% if app_info.recommended %}<span class="badge badge-success">{{ _('Recommended') }}</span>{% endif %}
+      <a class="client-home" href="{{ app_info.home }}" target="_blank" rel="noopener noreferrer">{{ _('Project homepage') }} ↗</a>
+    </div>
+    <p class="text-muted">{{ app_info.description }}</p>
+    {% if app_info.id == 'cline' and recommended_llm %}<p class="text-sm">{{ _('Recommended LLM:') }} <code>{{ recommended_llm.model }}</code></p>{% endif %}
+
+    {% if app_info.sync_url %}
+    <nav class="client-ways" aria-label="{{ _('Setup method') }}">
+      <a href="{{ url_for('catalog.client_config', app=app_info.id) }}" {% if way == 'auto' %}aria-current="true"{% endif %}>{{ _('Automatic (recommended)') }}</a>
+      <a href="{{ url_for('catalog.client_config', app=app_info.id, way='manual') }}" {% if way == 'manual' %}aria-current="true"{% endif %}>{{ _('Manual') }}</a>
+    </nav>
+    {% endif %}
+
+    {% if way == 'auto' %}
+      <p>{{ _('Run in a terminal. The tool then keeps your servers up to date.') }}</p>
+      <pre class="client-commands"><code>{{ sync_commands }}</code></pre>
+      <div class="flex-gap-wrap">
+        <button type="button" class="btn btn-primary copy-btn" data-copy-value="{{ sync_commands }}">{{ _('Copy') }}</button>
+        <a href="{{ url_for('account.tokens') }}" class="btn btn-secondary">{{ _('Create a token') }}</a>
+        <a href="{{ app_info.sync_url }}" target="_blank" rel="noopener noreferrer">{{ _('mcprack-sync-%(client)s project', client=app_info.id) }} ↗</a>
+      </div>
+      {% if base_url.startswith('http://') %}<p class="text-sm text-muted">{{ _('This address is plain http: use it on a trusted private network only.') }}</p>{% endif %}
+    {% elif error_message %}
+      <p class="note-box">{{ _(error_message) }} <a href="{{ url_for('catalog.servers') }}">{{ _('Choose servers') }}</a></p>
+    {% else %}
+      <h3>{{ _('1. Copy the configuration') }}</h3>
+      <p class="text-sm">
+        {{ _('One URL per selected server. To expose several servers under one URL, create a server group and use its group URL.') }}
+        <a href="{{ url_for('catalog.groups') }}">{{ _('Manage groups') }}</a>
+      </p>
+      {% if client == 'cline' and groups %}
+      <form method="get" class="flex-gap-wrap mb-lg" aria-label="{{ _('Server group') }}">
+        <input type="hidden" name="app" value="cline">
+        <input type="hidden" name="way" value="manual">
+        <label for="cline-preset">{{ _('Server group switched on in Cline') }}</label>
+        <select id="cline-preset" name="preset" class="form-control" data-auto-submit>
+          <option value="">{{ _('All my servers (mcprack)') }}</option>
+          {% for group in groups %}<option value="{{ group.id }}" {{ 'selected' if preset == group.id|string or preset == group.name else '' }}>{{ group.name }}</option>{% endfor %}
+        </select>
+        <noscript><button type="submit" class="btn btn-secondary">{{ _('Apply') }}</button></noscript>
+      </form>
+      {% endif %}
+      {% include "_proxy_auth_note.html" %}
+      <textarea id="config-json" class="client-textarea" rows="14" readonly data-copy-fail-message="{{ _('Copy failed — select the text manually.') }}">{{ config_json }}</textarea>
+      <div class="flex-gap-wrap">
+        <button type="button" id="copy-button" class="btn btn-primary">{{ _('Copy to clipboard') }}</button>
+        <a href="{{ url_for('catalog.download', client=client) }}" class="btn btn-secondary" download>⬇️ {{ _('Download File') }}</a>
+        <span id="copy-status" class="success-flash">✓ {{ _('Copied to clipboard!') }}</span>
+      </div>
+      <h3>{{ _('2. Put it in the file') }}</h3>
+      {% set paths_open = true %}
+      {% include "_config_paths.html" %}
+      {% include "_client_config_commands.html" %}
+    {% endif %}
+  </article>
 </section>
 
+<script src="{{ url_for('static', filename='client-config.js') }}"></script>
+<script src="{{ url_for('static', filename='copy-config.js') }}"></script>
 <script src="{{ url_for('static', filename='copy-connector.js') }}"></script>
 
 {% endblock %}

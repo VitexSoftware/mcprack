@@ -386,8 +386,8 @@ msgid "Any OS"
 msgstr "Ľubovoľný OS"
 
 #: mcprack/templates/_config_paths.html:61
-msgid "For all your projects use the claude mcp add commands on the View & Copy page instead (user scope)."
-msgstr "Pre všetky svoje projekty použite namiesto toho príkazy claude mcp add na stránke Zobraziť a kopírovať (rozsah používateľa)."
+msgid "For all your projects use the claude mcp add commands on the Client configuration page instead (user scope)."
+msgstr "Pre všetky svoje projekty použite namiesto toho príkazy claude mcp add na stránke Konfigurácia klienta (rozsah používateľa)."
 
 #: mcprack/templates/_config_paths.html:67
 msgid "VS Code (user profile — applies to every workspace). If the file already exists, merge the \"servers\" key into it instead of overwriting it:"
@@ -953,9 +953,8 @@ msgid "Then run: mcprack-sync-cline configure --url …  and paste the token whe
 msgstr "Potom spustite: mcprack-sync-cline configure --url …  a na otázku vložte token."
 
 #: mcprack/templates/account_tokens.html:19
-#, fuzzy
 msgid "Create a token"
-msgstr "Zrušiť všetky tokeny"
+msgstr "Vytvoriť token"
 
 #: mcprack/templates/account_tokens.html:27
 msgid "Purpose"
@@ -3348,6 +3347,83 @@ msgstr "inštancia používateľa %(username)s"
 
 msgid "Delete all files"
 msgstr "Zmazať všetky súbory"
+
+#: mcprack/templates/client_config.html
+msgid "Which application do you want to use mcprack in?"
+msgstr "V ktorej aplikácii chcete mcprack používať?"
+
+#: mcprack/templates/client_config.html
+msgid "Search application"
+msgstr "Hľadať aplikáciu"
+
+#: mcprack/templates/client_config.html
+msgid "Start typing… e.g. copilot, claude, terminal"
+msgstr "Začnite písať… napr. copilot, claude, terminal"
+
+#: mcprack/templates/client_config.html
+msgid "No application matches."
+msgstr "Žiadna aplikácia nezodpovedá."
+
+#: mcprack/templates/client_config.html
+msgid "Application"
+msgstr "Aplikácia"
+
+#: mcprack/templates/client_config.html
+msgid "Project homepage"
+msgstr "Domovská stránka projektu"
+
+#: mcprack/templates/client_config.html
+msgid "Setup method"
+msgstr "Spôsob nastavenia"
+
+#: mcprack/templates/client_config.html
+msgid "Automatic (recommended)"
+msgstr "Automaticky (odporúčané)"
+
+#: mcprack/templates/client_config.html
+msgid "Manual"
+msgstr "Ručne"
+
+#: mcprack/templates/client_config.html
+msgid "Run in a terminal. The tool then keeps your servers up to date."
+msgstr "Spustite v termináli. Nástroj potom bude vaše servery udržiavať aktuálne."
+
+#: mcprack/templates/client_config.html
+msgid "Copy"
+msgstr "Kopírovať"
+
+#: mcprack/templates/client_config.html
+#, python-format
+msgid "mcprack-sync-%(client)s project"
+msgstr "Projekt mcprack-sync-%(client)s"
+
+#: mcprack/templates/client_config.html
+msgid "This address is plain http: use it on a trusted private network only."
+msgstr "Táto adresa je obyčajné http: používajte ju iba v dôveryhodnej privátnej sieti."
+
+#: mcprack/templates/client_config.html
+msgid "Choose servers"
+msgstr "Vybrať servery"
+
+#: mcprack/templates/client_config.html
+msgid "1. Copy the configuration"
+msgstr "1. Skopírujte konfiguráciu"
+
+#: mcprack/templates/client_config.html
+msgid "One URL per selected server. To expose several servers under one URL, create a server group and use its group URL."
+msgstr "Jedna URL pre každý vybraný server. Ak chcete viac serverov pod jednou URL, vytvorte skupinu serverov a použite URL skupiny."
+
+#: mcprack/templates/client_config.html
+msgid "Apply"
+msgstr "Použiť"
+
+#: mcprack/templates/client_config.html
+msgid "2. Put it in the file"
+msgstr "2. Uložte ju do súboru"
+
+#: mcprack/templates/client_config.html
+msgid "You haven't selected any MCP servers yet."
+msgstr "Zatiaľ ste nevybrali žiadne MCP servery."
 
 #~ msgid "Install"
 #~ msgstr "Inštalácia"

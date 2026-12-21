@@ -31,6 +31,7 @@ from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 from . import appstream_icons, composition_proxy, server_info
 from . import audit
+from . import client_apps
 from . import endpoint_policy
 from . import env_detection
 from . import env_policy
@@ -626,15 +627,43 @@ def index():
     )
 
 
+_CLIENT_COOKIE = "mcprack_client"
+
+
 @bp.route("/client-config")
 @login_required
 def client_config():
-    """Download or view the configuration of the user's AI client."""
-    return render_template(
-        "client_config.html",
-        recommended_agent=current_app.config.get("RECOMMENDED_AGENT") or "cline",
-        recommended_llm=recommended_llm(current_app.config),
+    """Pick an AI client and get its configuration; ?app= selects the client,
+    otherwise the last one picked here, otherwise the recommended one."""
+    recommended = current_app.config.get("RECOMMENDED_AGENT") or "cline"
+    apps = client_apps.apps(recommended)
+    requested = request.args.get("app")
+    selected = (
+        client_apps.find(apps, requested)
+        or client_apps.find(apps, request.cookies.get(_CLIENT_COOKIE))
+        or client_apps.find(apps, recommended)
+        or apps[0]
     )
+    way = "manual" if request.args.get("way") == "manual" or not selected["sync_url"] else "auto"
+    context, error_message = _client_view_context(selected["id"])
+    base_url = external_url("catalog.index").rstrip("/")
+    response = make_response(render_template(
+        "client_config.html",
+        apps=apps,
+        app_info=selected,
+        way=way,
+        error_message=error_message,
+        sync_commands=client_apps.sync_commands(selected["id"], base_url),
+        base_url=base_url,
+        recommended_llm=recommended_llm(current_app.config),
+        **(context or {"client": selected["id"]}),
+    ))
+    if client_apps.find(apps, requested):
+        response.set_cookie(
+            _CLIENT_COOKIE, selected["id"], max_age=365 * 24 * 3600, path=request.path,
+            httponly=True, samesite="Lax", secure=request.is_secure,
+        )
+    return response
 
 
 @bp.route("/groups")
@@ -2061,9 +2090,9 @@ def download(client):
     )
 
 
-@bp.route("/view/<client>")
-@login_required
-def view(client):
+def _client_view_context(client):
+    """(template context, error message) of one client's generated config,
+    shared by the View & Copy page and the Client configuration page."""
     mode = _config_mode(request.args.get("mode"))
     preset = request.args.get("preset")
     models_json, groups, llm_yaml, llm_json, sync_base_url = None, [], None, None, None
@@ -2072,8 +2101,7 @@ def view(client):
             client, auth=request.args.get("auth"), mode=mode, preset=preset
         )
     if config_json is None:
-        flash(error_message, "error")
-        return redirect(url_for("catalog.index"))
+        return None, error_message
 
     commands = None
     if client == "hermes":
@@ -2110,9 +2138,18 @@ def view(client):
         groups = [{"id": g["id"], "name": g["name"]} for g in chat._presets_payload(current_user)]
     elif client == "vibe":
         sync_base_url = external_url("catalog.index").rstrip("/")
-    return render_template(
-        "view_config.html", client=client, filename=filename, config_json=config_json, commands=commands, mode=mode,
-        models_json=models_json, groups=groups, preset=preset, llm_yaml=llm_yaml,
-        llm_json=llm_json,
-        sync_base_url=sync_base_url,
-    )
+    return {
+        "client": client, "filename": filename, "config_json": config_json, "commands": commands, "mode": mode,
+        "models_json": models_json, "groups": groups, "preset": preset, "llm_yaml": llm_yaml,
+        "llm_json": llm_json, "sync_base_url": sync_base_url,
+    }, None
+
+
+@bp.route("/view/<client>")
+@login_required
+def view(client):
+    context, error_message = _client_view_context(client)
+    if context is None:
+        flash(error_message, "error")
+        return redirect(url_for("catalog.index"))
+    return render_template("view_config.html", **context)

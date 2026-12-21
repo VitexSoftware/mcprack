@@ -7,6 +7,17 @@ Files: *
 Copyright: 2026 Vitex Software
 License: MIT
 
+Files: mcprack/static/client-logos/*
+Copyright: the respective projects (Cline, Nous Research, OpenCode, oh-my-pi,
+ Anthropic, GitHub, Anysphere, Mistral AI)
+License: trademark-identification
+Comment: Taken from Simple Icons (CC0-1.0) or the project's own site or GitHub
+ organisation; used only to identify the client a configuration is for.
+
+License: trademark-identification
+ Logos and product names are trademarks of their respective owners. They are
+ included for identification only and imply no endorsement.
+
 License: MIT
  Permission is hereby granted, free of charge, to any person obtaining a copy
  of this software and associated documentation files (the "Software"), to deal

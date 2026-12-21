@@ -3829,3 +3829,29 @@ input[type="submit"]:active:not(:disabled) {
 .client-card-actions { margin-top: auto; display: flex; flex-wrap: wrap; }
 .client-card-actions .btn { flex: 1 1 auto; }
 .client-more summary, .client-card .config-paths summary { cursor: pointer; font-size: var(--fs-sm, 0.875rem); color: var(--color-text-secondary); }
+
+/* Client configuration: search, application links and one detail panel */
+.client-config { max-width: 60rem; }
+.client-search { position: relative; margin-bottom: var(--space-sm); }
+.client-search input { width: 100%; min-height: 3rem; font-size: 1.1rem; }
+.client-search-list { position: absolute; z-index: 20; left: 0; right: 0; max-height: 20rem; overflow-y: auto; margin: 0.25rem 0 0; padding: var(--space-xs); list-style: none; background: var(--color-surface); border: 1px solid var(--color-border-secondary); border-radius: var(--border-radius-md); }
+.client-search-list li { padding: 0.6rem 0.75rem; border-radius: var(--border-radius-md); cursor: pointer; }
+.client-search-list li:hover, .client-search-list li[aria-selected="true"] { background: var(--color-bg-tertiary); }
+.client-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: var(--space-md); }
+.client-chip { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.9rem; border: 1px solid var(--color-border); border-radius: var(--border-radius-full); color: var(--color-text); }
+.client-chip[aria-current="true"] { border-color: var(--color-accent); background: var(--color-accent-soft); }
+.client-detail { min-width: 0; }
+.client-logo { flex: none; border-radius: var(--border-radius-md); }
+.client-chip, .client-search-list li { gap: 0.5rem; }
+.client-search-list li { display: flex; align-items: center; }
+.client-detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+.client-detail-head h2 { margin: 0; }
+.client-home { margin-left: auto; }
+.client-ways { display: flex; gap: var(--space-md); margin-bottom: var(--space-md); border-bottom: 1px solid var(--color-border); }
+.client-ways a { display: inline-flex; align-items: center; min-height: 2.75rem; border-bottom: 3px solid transparent; color: var(--color-text); }
+.client-ways a[aria-current="true"] { border-bottom-color: var(--color-accent); }
+.client-commands { overflow-x: auto; padding: var(--space-sm); border: 1px solid var(--color-border); border-radius: var(--border-radius-md); }
+.client-commands code { padding: 0; background: none; }
+.client-detail h3, .client-detail .config-paths { margin-top: var(--space-md); }
+.client-textarea { width: 100%; margin-bottom: var(--space-sm); }
+.client-detail .os-current td { background: var(--color-accent-soft); }

@@ -1441,6 +1441,18 @@ backend would have answered, which can mask the backend's own error.
 
 See `debian/README.Debian` for more detail.
 
+### Client configuration page
+
+`/client-config` shows one application at a time: find it by typing (or click
+its logo), then either set it up **automatically** with its `mcprack-sync-*`
+tool or **manually** (copy or download the file, with the path for your OS).
+Each application links to its project homepage. `?app=<client>` is a deep link
+and the last one picked is remembered in a cookie. `/view/<client>` still works.
+
+Logos belong to their owners and only identify the client
+(`mcprack/static/client-logos/`); add one there with every new client in
+`mcprack/client_apps.py`.
+
 ### Cline CLI (recommended agent)
 
 mcprack recommends [Cline CLI](https://github.com/cline/cline) (Debian package
@@ -1519,7 +1531,7 @@ mcprack-sync-cline sync --set-default    # MCP servers + the advertised LLM as C
 cline "what MCP tools do you have?"
 ```
 
-Without the sync tool, *View & Copy* shows the equivalent commands
+Without the sync tool, the *Manual* way on the Client configuration page shows the equivalent commands
 (`cline mcp add mcprack <url> --transport streamableHttp --yes` and
 `cline auth -p openai-compatible -b <base_url> -m <model> -k none`).
 `mcprack user config verify USERNAME cline` checks the generated URL.
@@ -1751,7 +1763,7 @@ such as `ANTHROPIC_API_KEY`, `NPM_TOKEN` or `HTTPS_PROXY` as empty inside the
 2. `export MCPRACK_TOKEN=<token>` (shell profile, direnv, a secret manager —
    not the repository).
 3. Either save the download as `.mcp.json`, or use the copyable commands on the
-  *View & Copy* page, which adds the aggregate MCP server for all your projects:
+  *Client configuration* page, which adds the aggregate MCP server for all your projects:
 
   ```sh
   claude mcp add --transport http --scope user mcprack https://mcprack.example.com/proxy/mcp/aggregate --header "Authorization: Bearer $MCPRACK_TOKEN"

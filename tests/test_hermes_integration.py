@@ -149,6 +149,6 @@ def test_view_hermes_without_llm_has_no_llm_block(app, client, hana):
 
 def test_catalog_offers_hermes(app, client, hana):
     _login(client)
-    html = client.get("/client-config").get_data(as_text=True)
+    html = client.get("/client-config?app=hermes&way=manual").get_data(as_text=True)
     assert "Hermes Agent" in html
     assert "/download/hermes" in html

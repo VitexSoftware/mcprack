@@ -1,6 +1,6 @@
 {# Expects `client` ('opencode', 'omp', 'hermes', 'cline', 'claude', 'claude-code', 'copilot', 'cursor', or 'vscode') in context. #}
 {% if client == 'opencode' %}
-<details class="config-paths">
+<details class="config-paths"{% if paths_open %} open{% endif %}>
   <summary>{{ _('Where to put this file') }}</summary>
 
   <p class="text-sm text-muted">{{ _('OpenCode — merge the "mcp" key into this file; the secrets MCPRACK_TOKEN and MCPRACK_LLM_KEY are read from your environment:') }}</p>
@@ -12,7 +12,7 @@
   </table>
 </details>
 {% elif client == 'omp' %}
-<details class="config-paths">
+<details class="config-paths"{% if paths_open %} open{% endif %}>
   <summary>{{ _('Where to put this file') }}</summary>
 
   <p class="text-sm text-muted">{{ _('oh-my-pi (omp) — merge the "mcpServers" key into this file. With a token, put it in ~/.omp/agent/.env as MCPRACK_TOKEN (an API token with the scope proxy:access); with OAuth run /mcp reauth in omp.') }}</p>
@@ -27,7 +27,7 @@
   <p class="text-sm text-muted">{{ _('Or install <code>mcprack-sync-omp</code> and run <code>mcprack-sync-omp sync</code> to keep this file up to date automatically.') }}</p>
 </details>
 {% elif client == 'hermes' %}
-<details class="config-paths">
+<details class="config-paths"{% if paths_open %} open{% endif %}>
   <summary>{{ _('Where to put this file') }}</summary>
 
   <p class="text-sm text-muted">{{ _('Hermes Agent — merge the "mcp_servers" key into this file; secrets such as MCPRACK_TOKEN and MCPRACK_LLM_KEY go to ~/.hermes/.env:') }}</p>
@@ -38,7 +38,7 @@
   </table>
 </details>
 {% elif client == 'cline' %}
-<details class="config-paths">
+<details class="config-paths"{% if paths_open %} open{% endif %}>
   <summary>{{ _('Where to put this file') }}</summary>
 
   <p class="text-sm text-muted">{{ _('Cline CLI — merge the "mcpServers" key into this file (it may already list local servers). The file contains your personal access URL: keep it private.') }}</p>
@@ -52,7 +52,7 @@
   <p class="text-sm text-muted">{{ _('Easiest: <code>apt install cline-client mcprack-sync-cline</code>, then <code>mcprack-sync-cline configure --url …</code> and <code>mcprack-sync-cline sync --set-default</code>. It keeps the servers up to date and preconfigures the recommended LLM.') }}</p>
 </details>
 {% elif client == 'claude' %}
-<details class="config-paths">
+<details class="config-paths"{% if paths_open %} open{% endif %}>
   <summary>{{ _('Where to put this file') }}</summary>
 
   <p class="text-sm text-muted">{{ _('Claude Desktop app — replace the whole file at:') }}</p>
@@ -75,7 +75,7 @@
   <p class="text-sm text-muted">{{ _('Or install <code>mcprack-sync-claude</code> and run <code>mcprack-sync-claude sync</code> to keep this file up to date automatically.') }}</p>
 </details>
 {% elif client == 'claude-code' %}
-<details class="config-paths">
+<details class="config-paths"{% if paths_open %} open{% endif %}>
   <summary>{{ _('Where to put this file') }}</summary>
 
   <p class="text-sm text-muted">{{ _('Claude Code, project scope — save it as .mcp.json in the root of the project. The file contains no secret, so it can be committed; Claude Code reads the token from the MCPRACK_TOKEN environment variable and asks for approval before using a project-scoped server.') }}</p>
@@ -85,10 +85,10 @@
     </tbody>
   </table>
 
-  <p class="text-sm text-muted">{{ _('For all your projects use the claude mcp add commands on the View & Copy page instead (user scope).') }}</p>
+  <p class="text-sm text-muted">{{ _('For all your projects use the claude mcp add commands on the Client configuration page instead (user scope).') }}</p>
 </details>
 {% elif client == 'copilot' or client == 'vscode' %}
-<details class="config-paths">
+<details class="config-paths"{% if paths_open %} open{% endif %}>
   <summary>{{ _('Where to put this file') }}</summary>
 
   <p class="text-sm text-muted">{{ _('VS Code (user profile — applies to every workspace). If the file already exists, merge the "servers" key into it instead of overwriting it:') }}</p>
@@ -103,7 +103,7 @@
   <p class="text-sm text-muted">{{ _('Or install <code>mcprack-sync-vscode</code> and run <code>mcprack-sync-vscode sync</code> to keep this file up to date automatically.') }}</p>
 </details>
 {% elif client == 'cursor' %}
-<details class="config-paths">
+<details class="config-paths"{% if paths_open %} open{% endif %}>
   <summary>{{ _('Where to put this file') }}</summary>
 
   <p class="text-sm text-muted">{{ _('Cursor (user profile). If the file already exists, merge the "mcpServers" key into it instead of overwriting it:') }}</p>

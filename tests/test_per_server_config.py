@@ -74,9 +74,9 @@ def test_view_page_lists_per_server_claude_commands(app, client):
 
 def test_catalog_has_download_links(app, client):
     _setup(app, client)
-    body = client.get("/client-config").get_data(as_text=True)
     for name in ("claude", "claude-code", "vscode", "cursor"):
-        assert f"/download/{name}" in body
+        body = client.get(f"/client-config?app={name}&way=manual").get_data(as_text=True)
+        assert f'href="/download/{name}"' in body
 
 
 def test_nothing_selected_is_still_an_error(app, client):

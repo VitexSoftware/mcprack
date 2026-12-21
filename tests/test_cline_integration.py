@@ -143,15 +143,15 @@ def test_catalog_recommends_cline_first(app, client, dana):
     app.config.update(LLM)
     _login(client)
     html = client.get("/client-config").get_data(as_text=True)
-    assert "client-card-recommended" in html
+    assert "client-recommended" in html
     assert html.index("Cline CLI") < html.index("Claude Desktop")
     assert "Qwen3.5-9B-Q6_K.gguf" in html
 
 
 def test_catalog_without_recommendation_has_no_badge(app, client, dana):
-    app.config["RECOMMENDED_AGENT"] = "claude-code"
+    app.config["RECOMMENDED_AGENT"] = "none"
     _login(client)
-    assert "client-card-recommended" not in client.get("/client-config").get_data(as_text=True)
+    assert "client-recommended" not in client.get("/client-config").get_data(as_text=True)
 
 
 def test_me_agent_advertises_client_and_llm(app, client, dana):
