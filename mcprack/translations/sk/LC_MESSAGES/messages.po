@@ -762,7 +762,7 @@ msgstr "Zrušiť tento kľúč? Agent, ktorý ho používa, prestane fungovať."
 #: mcprack/templates/account_llm.html:77
 #: mcprack/templates/account_tokens.html:53 mcprack/templates/chat.html:99
 msgid "Revoke"
-msgstr ""
+msgstr "Odvolať"
 
 #: mcprack/templates/account_llm.html:85
 msgid "You have no key yet."
@@ -1190,23 +1190,20 @@ msgid "Save chat"
 msgstr "Nový chat"
 
 #: mcprack/templates/chat.html:49
-#, fuzzy
 msgid "Download Markdown"
-msgstr "Stiahnuť konfiguráciu"
+msgstr "Stiahnuť Markdown"
 
 #: mcprack/templates/chat.html:50
 msgid "One self-contained file: images, styles and an expandable JSON view included; works offline."
-msgstr ""
+msgstr "Jeden samostatný súbor: obsahuje obrázky, štýly a rozbaľovacie zobrazenie JSON; funguje offline."
 
 #: mcprack/templates/chat.html:50
-#, fuzzy
 msgid "Download HTML"
-msgstr "Stiahnuť súbor"
+msgstr "Stiahnuť HTML"
 
 #: mcprack/templates/chat.html:51
-#, fuzzy
 msgid "Download JSON"
-msgstr "Stiahnuť konfiguráciu"
+msgstr "Stiahnuť JSON"
 
 #: mcprack/templates/chat.html:55
 msgid "Loading available tools…"
@@ -1226,7 +1223,7 @@ msgstr "Nemáte vybrané žiadne MCP servery, asistent preto nemá nástroje."
 
 #: mcprack/templates/chat.html:74
 msgid "Always-run tools"
-msgstr ""
+msgstr "Vždy spúšťané nástroje"
 
 #: mcprack/templates/chat.html:75
 #, python-format
@@ -1238,14 +1235,12 @@ msgid "These tools run without asking. An approval lapses when the tool or its s
 msgstr ""
 
 #: mcprack/templates/chat.html:77
-#, fuzzy
 msgid "Revoke all"
-msgstr "Zrušiť všetky tokeny"
+msgstr "Odvolať všetky"
 
 #: mcprack/templates/admin/user_form.html:81 mcprack/templates/chat.html:81
-#, fuzzy
 msgid "Saved chats"
-msgstr "Nový chat"
+msgstr "Uložené čety"
 
 #: mcprack/templates/chat.html:83
 msgid "Keep saved chats for"
@@ -1253,36 +1248,35 @@ msgstr ""
 
 #: mcprack/templates/chat.html:85
 msgid "Until I delete them"
-msgstr ""
+msgstr "Kým ich nezmažem"
 
 #: mcprack/templates/chat.html:86
 msgid "30 days"
-msgstr ""
+msgstr "30 dní"
 
 #: mcprack/templates/chat.html:87
 msgid "90 days"
-msgstr ""
+msgstr "90 dní"
 
 #: mcprack/templates/chat.html:88
 msgid "180 days"
-msgstr ""
+msgstr "180 dní"
 
 #: mcprack/templates/chat.html:89
 msgid "1 year"
-msgstr ""
+msgstr "1 rok"
 
 #: mcprack/templates/chat.html:100
 msgid "No tool is approved permanently."
-msgstr ""
+msgstr "Žiadny nástroj nie je schválený natrvalo."
 
 #: mcprack/templates/chat.html:101
-#, fuzzy
 msgid "expired"
-msgstr "Povinné"
+msgstr "vypršané"
 
 #: mcprack/templates/chat.html:102
 msgid "destructive"
-msgstr ""
+msgstr "deštruktívny"
 
 #: mcprack/templates/chat.html:113
 msgid "Run"
@@ -1290,11 +1284,11 @@ msgstr "Spustiť"
 
 #: mcprack/templates/chat.html:114
 msgid "Always run"
-msgstr ""
+msgstr "Vždy spustiť"
 
 #: mcprack/templates/chat.html:115
 msgid "Permanently approve this tool for your account, with any arguments, including in new chats."
-msgstr ""
+msgstr "Natrvalo schváliť tento nástroj pre váš účet, s ľubovoľnými argumentmi, aj v nových četoch."
 
 #: mcprack/templates/admin/access_requests.html:27
 #: mcprack/templates/admin/user_form.html:131 mcprack/templates/chat.html:116
@@ -1319,9 +1313,8 @@ msgid "Chat files"
 msgstr "Súbory chatu"
 
 #: mcprack/templates/chat.html:121
-#, fuzzy
 msgid "Remove"
-msgstr "Odobrať tému"
+msgstr "Odobrať"
 
 #: mcprack/templates/admin/template_form.html:42
 #: mcprack/templates/admin/user_form.html:171
@@ -1332,7 +1325,7 @@ msgstr "Uložiť"
 
 #: mcprack/templates/chat.html:125
 msgid "Open"
-msgstr ""
+msgstr "Otvoriť"
 
 #: mcprack/templates/admin/servers_list.html:97
 #: mcprack/templates/admin/templates_list.html:33
@@ -1363,9 +1356,8 @@ msgid "Error"
 msgstr "Chyba"
 
 #: mcprack/templates/chat.html:133 mcprack/templates/chat.html:207
-#, fuzzy
 msgid "MCP servers in this chat"
-msgstr "Register MCP serverov"
+msgstr "MCP servery v tomto čete"
 
 #: mcprack/templates/chat.html:134
 #, python-brace-format
@@ -1378,33 +1370,32 @@ msgstr "Dostupné nástroje sa nepodarilo načítať."
 
 #: mcprack/templates/chat.html:136
 msgid "mcprack chat"
-msgstr ""
+msgstr "mcprack čet"
 
 #: mcprack/templates/chat.html:139
 msgid "The HTML export failed:"
-msgstr ""
+msgstr "Export do HTML zlyhal:"
 
 #: mcprack/templates/chat.html:140
 #, python-brace-format
 msgid "Exported {date}"
-msgstr ""
+msgstr "Exportované {date}"
 
 #: mcprack/templates/chat.html:141
 msgid "Expand all"
-msgstr ""
+msgstr "Rozbaliť všetko"
 
 #: mcprack/templates/chat.html:142
 msgid "Collapse all"
-msgstr ""
+msgstr "Zbaliť všetko"
 
 #: mcprack/templates/chat.html:143
 msgid "Raw"
-msgstr ""
+msgstr "Zdroj"
 
 #: mcprack/templates/chat.html:144
-#, fuzzy
 msgid "Tree"
-msgstr "Obnoviť"
+msgstr "Strom"
 
 #: mcprack/templates/chat.html:145
 #, python-brace-format
@@ -1429,13 +1420,13 @@ msgid "Some tools could not be included in this estimate."
 msgstr "Niektoré nástroje nebolo možné zahrnúť do tohto odhadu."
 
 #: mcprack/templates/chat.html:150
-#, fuzzy, python-brace-format
+#, python-brace-format
 msgid "Storage: {used} / {limit} ({percent})"
-msgstr "Odhad kontextu: {used} / {limit} tokenov ({percent})"
+msgstr "Úložisko: {used} / {limit} ({percent})"
 
 #: mcprack/templates/chat.html:151
 msgid "Storage: quota unavailable"
-msgstr ""
+msgstr "Úložisko: kvóta nie je dostupná"
 
 #: mcprack/templates/chat.html:155
 msgid "Model default"
@@ -1562,7 +1553,7 @@ msgstr "Zastavené po príliš veľa kolách nástrojov – pokračujte ďalšou
 
 #: mcprack/templates/chat.html:192
 msgid "Waiting for a response"
-msgstr ""
+msgstr "Čaká sa na odpoveď"
 
 #: mcprack/templates/chat.html:208
 msgid "Click a server to leave it out of this chat temporarily and free room in the context window."
@@ -1570,7 +1561,7 @@ msgstr "Kliknutím na server ho dočasne vyradíte z chatu a uvoľníte miesto v
 
 #: mcprack/templates/chat.html:208
 msgid "MCP"
-msgstr ""
+msgstr "MCP"
 
 #: mcprack/templates/chat.html:228
 msgid "Message… (Enter to send, Shift+Enter for a new line, /help for commands)"
@@ -1589,9 +1580,8 @@ msgid "Estimating context…"
 msgstr "Odhadujem naplnenie kontextu…"
 
 #: mcprack/templates/chat.html:251
-#, fuzzy
 msgid "Storage: checking…"
-msgstr "Overuje sa…"
+msgstr "Úložisko: zisťujem…"
 
 #: mcprack/templates/forgot_password.html:2
 msgid "Forgot password"
@@ -3424,6 +3414,58 @@ msgstr "2. Uložte ju do súboru"
 #: mcprack/templates/client_config.html
 msgid "You haven't selected any MCP servers yet."
 msgstr "Zatiaľ ste nevybrali žiadne MCP servery."
+
+#: mcprack/templates/chat.html
+msgid "Keep chats for"
+msgstr "Uchovávať čety"
+
+#: mcprack/templates/chat.html
+msgid "Copied"
+msgstr "Skopírované"
+
+#: mcprack/templates/chat.html
+msgid "Skills"
+msgstr "Zručnosti"
+
+#: mcprack/templates/chat.html
+msgid "Search skills…"
+msgstr "Hľadať zručnosti…"
+
+#: mcprack/templates/chat.html
+msgid "No matching skill."
+msgstr "Žiadna zručnosť nezodpovedá."
+
+#: mcprack/templates/chat.html
+msgid "Delete all files of this chat? The conversation stays, but it can no longer use them."
+msgstr "Zmazať všetky súbory tohto četu? Konverzácia zostane, ale už ich nebude môcť použiť."
+
+#: mcprack/templates/chat.html
+msgid "Delete chat"
+msgstr "Zmazať čet"
+
+#: mcprack/templates/chat.html
+msgid "Delete every saved chat and all of their files?"
+msgstr "Zmazať všetky uložené čety a všetky ich súbory?"
+
+#: mcprack/templates/chat.html
+msgid "Delete this chat and all of its files?"
+msgstr "Zmazať tento čet a všetky jeho súbory?"
+
+#: mcprack/templates/chat.html
+msgid "Delete {count} selected chat(s) and all of their files?"
+msgstr "Zmazať vybrané čety ({count}) a všetky ich súbory?"
+
+#: mcprack/templates/chat.html
+msgid "Freed {bytes}."
+msgstr "Uvoľnené {bytes}."
+
+#: mcprack/templates/chat.html
+msgid "Training mode"
+msgstr "Tréningový režim"
+
+#: mcprack/templates/chat.html
+msgid "Your prompts on local models are kept for training and are not billed."
+msgstr "Vaše otázky na lokálne modely sa ukladajú na tréning a neúčtujú sa."
 
 #~ msgid "Install"
 #~ msgstr "Inštalácia"

@@ -2352,3 +2352,167 @@ msgstr ""
 #: mcprack/templates/_config_paths.html
 msgid "Profile"
 msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "1 year"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "30 days"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "90 days"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "180 days"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Keep chats for"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Until I delete them"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Collapse all"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Expand all"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Copy"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Copied"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Skills"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Search skills…"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "No matching skill."
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Chat settings"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Delete all files"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Delete all files of this chat? The conversation stays, but it can no longer use them."
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Delete chat"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Delete every saved chat and all of their files?"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Delete this chat and all of its files?"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Delete {count} selected chat(s) and all of their files?"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Freed {bytes}."
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Download HTML"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Download JSON"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Download Markdown"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Exported {date}"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "MCP"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "MCP servers in this chat"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "One self-contained file: images, styles and an expandable JSON view included; works offline."
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Open"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Raw"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Tree"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Remove"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Saved chats"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Storage: checking…"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Storage: quota unavailable"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Storage: {used} / {limit} ({percent})"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "The HTML export failed:"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Training mode"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Your prompts on local models are kept for training and are not billed."
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "Waiting for a response"
+msgstr ""
+
+#: mcprack/templates/chat.html
+msgid "mcprack chat"
+msgstr ""

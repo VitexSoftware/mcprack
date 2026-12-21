@@ -158,6 +158,11 @@
     Array.prototype.forEach.call(skillCheckboxes, function (checkbox) {
       checkbox.disabled = !checkbox.checked && selectedSkills.length >= 5;
     });
+    var count = document.getElementById('chat-skill-count');
+    if (count) {
+      count.textContent = String(selectedSkills.length);
+      count.hidden = !selectedSkills.length;
+    }
     if (refreshContext) scheduleContext();
   }
   Array.prototype.forEach.call(skillCheckboxes, function (checkbox) {
@@ -165,6 +170,68 @@
     checkbox.addEventListener('change', function () { updateSkillSelection(true); });
   });
   updateSkillSelection(false);
+
+  // Type-ahead in the skill menu: every word must occur in the name or the
+  // description (case and diacritics ignored); ticked skills stay listed.
+  // Arrows move the highlight, Enter toggles it, Esc clears, then closes.
+  (function initSkillSearch() {
+    var picker = document.getElementById('chat-skills');
+    var search = document.getElementById('chat-skill-search');
+    if (!picker || !search) return;
+    var options = Array.prototype.slice.call(picker.querySelectorAll('.chat-skill-option'));
+    var empty = document.getElementById('chat-skill-empty');
+    var active = null;
+    function fold(text) { return text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+    function highlight(option) {
+      if (active) active.classList.remove('is-active');
+      active = option || null;
+      if (active) { active.classList.add('is-active'); active.scrollIntoView({ block: 'nearest' }); }
+    }
+    function shown() { return options.filter(function (option) { return !option.hidden; }); }
+    function filter() {
+      var words = fold(search.value).split(/\s+/).filter(Boolean);
+      var matches = [];
+      options.forEach(function (option) {
+        var text = fold(option.textContent + ' ' + option.title);
+        var match = words.every(function (word) { return text.indexOf(word) >= 0; });
+        if (match) matches.push(option);
+        option.hidden = !match && !option.querySelector('input').checked;
+      });
+      empty.hidden = matches.length > 0;
+      highlight(words.length ? matches[0] : null);
+    }
+    search.addEventListener('input', filter);
+    search.addEventListener('keydown', function (ev) {
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        var list = shown();
+        if (!list.length) return;
+        var step = ev.key === 'ArrowDown' ? 1 : -1;
+        var at = list.indexOf(active);
+        highlight(list[at < 0 ? (step > 0 ? 0 : list.length - 1) : (at + step + list.length) % list.length]);
+      } else if (ev.key === 'Enter') {
+        ev.preventDefault();  // never submit the message form from here
+        if (active && !active.hidden) active.querySelector('input').click();
+      }
+    });
+    picker.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault();
+      if (search.value) { search.value = ''; filter(); return; }
+      picker.open = false;
+      picker.querySelector('summary').focus();
+    });
+    picker.addEventListener('toggle', function () {
+      if (picker.open) search.focus();
+      else { search.value = ''; filter(); }
+    });
+  })();
+  // The pop-up menus close on a click elsewhere, like any menu.
+  document.addEventListener('click', function (ev) {
+    Array.prototype.forEach.call(document.querySelectorAll('.chat-skill-picker[open], .chat-more[open]'), function (menu) {
+      if (!menu.contains(ev.target)) menu.open = false;
+    });
+  });
   function findModel(id) {
     for (var i = 0; i < models.length; i++) if (models[i].id === id) return models[i];
     return null;
@@ -268,7 +335,29 @@
     var body = el('div', 'chat-msg-body', text);
     b.appendChild(body);
     if (role === 'user' || role === 'assistant' || role === 'error') addTime(b, createdAt);
+    if (role === 'assistant') addCopy(b, text);
     log.appendChild(b); scroll(); return b;
+  }
+  // navigator.clipboard exists only on https; intranet instances run on http.
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    var area = el('textarea', 'visually-hidden', text);
+    document.body.appendChild(area);
+    area.select();
+    var done = document.execCommand('copy');
+    area.remove();
+    return done ? Promise.resolve() : Promise.reject(new Error('copy failed'));
+  }
+  function addCopy(b, text) {
+    var button = el('button', 'chat-link-button chat-msg-copy', d.tCopy);
+    button.type = 'button';
+    button.addEventListener('click', function () {
+      copyText(text).then(function () {
+        button.textContent = d.tCopied;
+        setTimeout(function () { button.textContent = d.tCopy; }, 1500);
+      }).catch(function (err) { bubble('error', err.message); });
+    });
+    b.appendChild(button);
   }
   function highlightJson(node) {
     var text = node.textContent;
@@ -314,7 +403,12 @@
     Array.prototype.forEach.call(body.querySelectorAll('code.language-json'), highlightJson);
     scroll();
   }
-  function busy(on) { send.disabled = on; input.disabled = on; }
+  function busy(on) { send.disabled = on; }
+  // The message box grows with its text (up to the CSS max-height).
+  function fitInput() {
+    input.style.height = 'auto';
+    input.style.height = input.scrollHeight + 'px';
+  }
 
   // The chat session sidebar is a column on wide screens and a drawer on
   // narrow ones (CSS decides; this only toggles the class).
@@ -1386,7 +1480,7 @@
 
   function render() {
     log.textContent = '';
-    if (!messages.length) { bubble('note', d.tEmpty); return; }
+    if (!messages.length) { bubble('note', d.tEmpty).classList.add('chat-welcome'); return; }
     var replies = [];
     messages.forEach(function (m) {
       if (m.role === 'user') bubble('user', m.content, m.created_at);
@@ -1499,7 +1593,10 @@
         (data.tools || []).forEach(function (tool) { toolMeta[tool.name] = tool; });
         renderServerStrip(data);
         hydrateToolCards();
-        if (data.note) bubble('note', data.note);
+        // Reloaded on every scope change: keep one copy of the server warning.
+        var stale = log.querySelector('.chat-server-note');
+        if (stale) stale.remove();
+        if (data.note) bubble('note', data.note).classList.add('chat-server-note');
         var count = document.getElementById('chat-tool-count');
         if (count && data.tools) {
           var serverCount = new Set(data.tools.map(function (tool) { return tool.server_id; })).size;
@@ -1648,11 +1745,12 @@
     ev.preventDefault();
     var text = input.value.trim();
     if ((!text && !pendingArtifacts.length) || send.disabled) return;
-    if (text.charAt(0) === '/' && runCommand(text)) { input.value = ''; return; }
+    if (text.charAt(0) === '/' && runCommand(text)) { input.value = ''; fitInput(); return; }
     toolServers = null;
     if (!text) text = 'Process the attached file' + (pendingArtifacts.length > 1 ? 's' : '') + '.';
     if (!messages.length) log.textContent = '';
     input.value = '';
+    fitInput();
     var userMessage = { role: 'user', content: text, created_at: new Date().toISOString() };
     if (pendingArtifacts.length) {
       userMessage.artifact_ids = pendingArtifacts.map(function (item) { return item.id; });
@@ -1682,7 +1780,7 @@
   input.addEventListener('keydown', function (ev) {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); form.requestSubmit(); }
   });
-  input.addEventListener('input', scheduleContext);
+  input.addEventListener('input', function () { fitInput(); scheduleContext(); });
   function resetChat() {
     messages = [];
     artifacts = [];
