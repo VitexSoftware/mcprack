@@ -2605,6 +2605,14 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
   background: var(--color-bg-secondary);
   box-shadow: var(--shadow-sm);
 }
+.server-hero-icons { position: relative; display: inline-flex; flex-shrink: 0; }
+.server-hero-icons .server-package-badge { position: absolute; right: -8px; bottom: -8px; }
+.server-package-badge {
+  padding: 2px;
+  border-radius: var(--border-radius-md);
+  background: var(--color-bg-secondary);
+  box-shadow: var(--shadow-sm);
+}
 .server-page .lead { font-size: var(--fs-lg); color: var(--color-text); }
 .info-list { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-sm) var(--space-lg); margin: 0 0 var(--space-md); }
 .info-list dt { color: var(--color-text-tertiary); font-weight: var(--fw-medium); }

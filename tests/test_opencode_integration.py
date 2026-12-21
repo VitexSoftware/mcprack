@@ -94,15 +94,15 @@ def test_opencode_config_is_secret_free_and_uses_the_bearer_url(app, client, han
     _login(client)
     body = client.get("/api/v1/me/config/opencode").get_json()["data"]
     assert body["filename"] == "opencode.json"
-    entry = body["config"]["mcp"]["mcprack"]
-    assert entry["url"] == "https://mcprack.example.com/proxy/mcp/aggregate"
+    entry = body["config"]["mcp"]["zabbix"]
+    assert entry["url"] == f"https://mcprack.example.com/proxy/mcp/{hana['server']}"
     assert entry["headers"] == {"Authorization": "Bearer {env:MCPRACK_TOKEN}"}
 
 
 def test_opencode_config_with_oauth_has_no_header(app, client, hana):
     app.config["OAUTH_ENABLED"] = True
     _login(client)
-    entry = client.get("/api/v1/me/config/opencode").get_json()["data"]["config"]["mcp"]["mcprack"]
+    entry = client.get("/api/v1/me/config/opencode").get_json()["data"]["config"]["mcp"]["zabbix"]
     assert "headers" not in entry
 
 
@@ -139,6 +139,6 @@ def test_view_opencode_without_llm_has_no_llm_block(app, client, hana):
 
 def test_catalog_offers_opencode(app, client, hana):
     _login(client)
-    html = client.get("/").get_data(as_text=True)
+    html = client.get("/client-config").get_data(as_text=True)
     assert "OpenCode" in html
     assert "/download/opencode" in html

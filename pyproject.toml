@@ -48,6 +48,11 @@ Issues = "https://github.com/VitexSoftware/mcprack/issues"
 [project.scripts]
 mcprack = "mcprack.__main__:main"
 
+[tool.pytest.ini_options]
+# tests/e2e has its own conftest.py and module names that clash with tests/;
+# run it explicitly (make e2e).
+norecursedirs = ["*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv", "{arch}", "e2e"]
+
 [tool.setuptools]
 packages = ["mcprack"]
 include-package-data = true

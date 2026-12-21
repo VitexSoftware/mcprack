@@ -12,6 +12,9 @@
     {% if icon_url %}
     <div class="server-icon-container">
       <img src="{{ icon_url }}" alt="" class="server-icon" width="48" height="48">
+      {% if package_icon_url %}
+      <img src="{{ package_icon_url }}" alt="{{ _('MCP server package icon') }}" title="{{ _('MCP server package icon') }}" class="server-package-badge" width="24" height="24">
+      {% endif %}
       <small class="text-muted">Detected from AppStream metadata</small>
     </div>
     {% endif %}

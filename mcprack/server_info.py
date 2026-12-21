@@ -22,6 +22,7 @@ only, never values).
 import json
 import logging
 import re
+import time
 import uuid as uuid_module
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -74,6 +75,31 @@ def load_manifest(server):
         if data:
             return data
     return {}
+
+
+# command -> (time, path): the manifest is up to several MiB and the icon
+# endpoint is hit once per listed server.
+_service_icon_cache = {}
+
+
+def service_icon_path(server):
+    """The logo of the service `server` talks to (``serviceIcon`` of its
+    server.json, installed in the icon theme), or None. This is not the package
+    icon (appstream_icons.resolve_server_icon_path), which stands for the MCP
+    server itself."""
+    command = getattr(server, "command", None)
+    if not command:
+        return None
+    now = time.monotonic()
+    cached = _service_icon_cache.get(command)
+    if cached is not None and now - cached[0] < appstream_icons.INDEX_TTL:
+        return cached[1]
+    name = manifest_mod.extension(load_manifest(server)).get("serviceIcon")
+    path = appstream_icons.resolve_icon_name(name)
+    if len(_service_icon_cache) > 512:
+        _service_icon_cache.clear()
+    _service_icon_cache[command] = (now, path)
+    return path
 
 
 def _plugin_candidates(command):

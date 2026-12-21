@@ -250,6 +250,10 @@ mcprack server probe /usr/bin/mcp-server-<name> --set-env <PREFIX>_READ_ONLY=tru
   - **Install it** in the server package at `/usr/share/<binary>/server.json` (`debian/<package>.install`: `server.json usr/share/<binary>/`). A companion package may instead ship `/usr/share/mcprack/manifests/<binary>.json` for a server whose package it does not control. Until it is installed mcprack cannot see it. Maximum size 1 MiB (it lists every tool).
   - Do not repeat the same facts elsewhere by hand: author/description/homepage live here, the AppStream metainfo is kept consistent with it.
   - AppStream metainfo (distribution catalogues, and the fallback for the page): `<name>`, `<summary>`, `<description>`, `<project_license>`, `<developer><name>`, `<url type="homepage">`, `<url type="vcs-browser">` (many existing files lack it), `<url type="bugtracker">`, `<provides><binary>mcp-server-<name></binary></provides>` (how mcprack matches the metainfo to the server), `<icon>`.
+  - **Two icons, two meanings** (vitex#358):
+    - **Package icon** - AppStream `<icon type="stock"><binary></icon>`, `debian/<binary>.svg` installed to `usr/share/icons/hicolor/scalable/apps/`. It identifies the Debian package / the MCP server and may carry the Model Context Protocol mark.
+    - **Service logo** (required for a server of one particular service) - the logo of the target service itself (AbraFlexi, Zabbix, ...): `debian/<binary>-service.svg`, installed by `debian/<package>.install` (with the `debian/` prefix) to `usr/share/icons/hicolor/scalable/apps/`, and named in `server.json` as `cz.vitexsoftware.mcp.serviceIcon: "<binary>-service"` (icon name only - no path, no suffix). mcprack shows it in its listings. **No MCP mark, no "MCP" lettering**, square SVG, readable at 24 px. The logo is a third party's trademark: give it its own `Files: debian/<binary>-service.svg` paragraph in `debian/copyright` with its source and the trademark owner.
+    - A generic server with no target service (filesystem, datetime, mathematica) omits `serviceIcon`; mcprack then shows the package icon.
   - Existing servers without a UUID: assign one in the next release; until then mcprack generates a per-instance UUID and says so on the page. A server that has only `lhm.plugin.json` is still read by mcprack as a fallback and flagged on its page until its `server.json` exists.
 - `CHANGELOG.md` + `debian/changelog` kept in sync; `debian/copyright` present.
 
@@ -303,6 +307,7 @@ with an `upstream` remote, or packaged from a third-party repo), it must not be 
 - [ ] Jenkinsfile + Jenkinsfile.release with buildBlocker; no forky / `--ipc=host`
 - [ ] ONE `server.json`, valid per `mcprack/schemas/mcp-server.schema.json` (`python3 -m mcprack.manifest validate server.json` passes): Registry fields, `packages[].environmentVariables` listing every env variable (name, required, secret, default, choices), and `cz.vitexsoftware.mcp` with `uuid` (fixed forever), `author`, functional `topics` and every tool; installed to `/usr/share/<binary>/server.json`; a test asserts each variable name appears in the README env table
 - [ ] AppStream metainfo has summary, description, license, developer, homepage, `vcs-browser`, bugtracker and `<provides><binary>`
+- [ ] `serviceIcon` in `server.json` names the installed `<binary>-service.svg` (service logo without MCP mark; trademark noted in `debian/copyright`), or the server has no target service
 - [ ] README, SKILL.md, server.json, metainfo, changelogs, mcprack README list updated
 - [ ] Annotation, name-consistency and read-only tests pass (`pytest`)
 - [ ] Fork only: upstream checked for new releases / security fixes, all backported (or skip reason documented), upstream base version recorded (§9)

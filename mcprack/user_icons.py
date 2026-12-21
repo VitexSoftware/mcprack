@@ -100,9 +100,12 @@ def resolve(user, server):
     return row
 
 
-def url(server):
+def url(server, kind="service"):
     """Icon URL for the signed-in user. The version parameter makes a browser
-    fetch again after an upload or a reset."""
+    fetch again after an upload or a reset. kind="package" asks for the icon of
+    the MCP server package, which a user's own icon does not replace."""
+    if kind == "package":
+        return url_for("catalog.server_icon", server_id=server.id, kind=kind)
     if "icon_versions" not in g:
         rows = db.session.query(UserServerIcon.server_id, UserServerIcon.sha256).filter(
             UserServerIcon.user_id == current_user.id

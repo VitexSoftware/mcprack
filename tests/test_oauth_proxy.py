@@ -318,6 +318,7 @@ def test_oauth_registers_management_as_a_selectable_catalog_server(
             user_id=user.id, server_id=server.id
         ))
         db.session.commit()
+        server_id = server.id
 
     _login(oauth_client)
     response = oauth_client.get("/api/v1/me/config/vscode")
@@ -325,7 +326,7 @@ def test_oauth_registers_management_as_a_selectable_catalog_server(
     assert response.status_code == 200
     servers = response.get_json()["data"]["config"]["servers"]
     assert list(servers) == ["mcprack-management"]
-    assert servers["mcprack-management"]["url"].endswith(f"/proxy/mcp/{server.id}")
+    assert servers["mcprack-management"]["url"].endswith(f"/proxy/mcp/{server_id}")
 
 
 def test_selected_management_server_is_served_through_per_user_relay(

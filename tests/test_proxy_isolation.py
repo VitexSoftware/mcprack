@@ -113,6 +113,8 @@ def test_the_credentials_are_removed_when_an_idle_instance_is_reaped(monkeypatch
     stopped = []
     monkeypatch.setattr(user_proxy, "_stop_pid", lambda pid, timeout=3.0: stopped.append(pid))
     monkeypatch.setattr(user_proxy, "_pid_running", lambda pid: True)
+    # 4242 may be a real process on the machine running the tests
+    monkeypatch.setattr(user_proxy, "_process_is_ours", lambda pid, config_path: True)
 
     with patch("mcprack.user_proxy.audit.log_audit_event"):
         user_proxy.cleanup_idle_proxies()

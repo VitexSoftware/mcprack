@@ -257,6 +257,9 @@ Admin → All Users → edit the user → **Server access & config selection**
 table: pick **Allow**/**Deny** per server, and tick **Included in config**
 for the subset that should be in their generated config. A denied server
 is automatically excluded from the saved selection even if it was ticked.
+Above the table, the same name search and topic filter as on `/servers` narrow
+the list; filtering only hides rows, so hidden servers keep their settings and
+are saved with the form.
 
 ### Set individual credentials for one user on one server
 

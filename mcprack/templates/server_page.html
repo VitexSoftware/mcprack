@@ -4,7 +4,10 @@
 <section class="section server-page">
   <div class="form-header">
     <div class="user-hero">
-      <img src="{{ server_icon_url(server) }}" alt="" class="server-hero-icon" width="64" height="64">
+      <span class="server-hero-icons">
+        <img src="{{ server_icon_url(server) }}" alt="" class="server-hero-icon" width="64" height="64">
+        {% if show_package_icon %}<img src="{{ server_icon_url(server, 'package') }}" alt="{{ _('MCP server package icon') }}" title="{{ _('MCP server package icon') }}" class="server-package-badge" width="24" height="24">{% endif %}
+      </span>
       <div>
         <h1>{{ server.label if server.is_instance else info.title }}</h1>
         <div class="user-hero-meta">

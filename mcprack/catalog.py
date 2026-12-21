@@ -51,6 +51,7 @@ from .config_formats import (
     recommended_llm,
     render_claude_code_config,
     render_hermes_config,
+    render_omp_config,
     render_opencode_config,
     render_cline_config,
     render_claude_config,
@@ -98,6 +99,9 @@ RENDERERS = {
     # OpenCode (opencode.ai): the `mcp` key of opencode.json. Secret-free: the
     # header uses {env:MCPRACK_TOKEN}.
     "opencode": (render_opencode_config, "opencode.json"),
+    # oh-my-pi (omp): ~/.omp/agent/mcp.json. Secret-free: the header uses
+    # ${MCPRACK_TOKEN}, which mcprack-sync-omp stores in ~/.omp/agent/.env.
+    "omp": (render_omp_config, "mcp.json"),
 }
 
 PROXY_TOKEN_SALT = "mcprack-user-proxy"
@@ -619,6 +623,15 @@ def index():
         "catalog.html",
         servers=servers,
         group_cards=_group_cards(current_user, only_subscribed=True),
+    )
+
+
+@bp.route("/client-config")
+@login_required
+def client_config():
+    """Download or view the configuration of the user's AI client."""
+    return render_template(
+        "client_config.html",
         recommended_agent=current_app.config.get("RECOMMENDED_AGENT") or "cline",
         recommended_llm=recommended_llm(current_app.config),
     )
@@ -697,15 +710,19 @@ def server_subscription(server_uuid):
             abort(403)
         if selection is None:
             db.session.add(UserServerSelection(user_id=current_user.id, server_id=server.id))
-        flash(_("Subscribed to %(server)s.", server=server.label), "success")
     elif action == "unsubscribe":
         if selection is not None:
             db.session.delete(selection)
-        flash(_("Unsubscribed from %(server)s.", server=server.label), "success")
     else:
         abort(400)
 
     db.session.commit()
+    if request.accept_mimetypes.best == "application/json":
+        return jsonify({"subscribed": action == "subscribe", "server": server.label})
+    if action == "subscribe":
+        flash(_("Subscribed to %(server)s.", server=server.label), "success")
+    else:
+        flash(_("Unsubscribed from %(server)s.", server=server.label), "success")
     return redirect(url_for("catalog.server_page", server_uuid=server.uuid))
 
 
@@ -821,6 +838,7 @@ def server_page(server_uuid):
         "server_page.html",
         server=server,
         info=server_info.describe(server),
+        show_package_icon=_shows_package_icon(server),
         permission_allowed=permission_allowed,
         selected=selected,
         configured=configured,
@@ -864,11 +882,27 @@ def request_server_access(server_id):
     return redirect(url_for("catalog.server_page", server_uuid=server.uuid))
 
 
+def _shows_package_icon(server):
+    """Whether the package icon is worth showing next to the main one: only
+    when the server has a service logo of its own and a package icon too."""
+    kind_server = server.parent if server.is_instance else server
+    return all(
+        appstream_icons.is_safe_icon_path(path)
+        for path in (
+            server_info.service_icon_path(kind_server),
+            appstream_icons.resolve_server_icon_path(kind_server),
+        )
+    )
+
+
 @bp.route("/icon/server/<int:server_id>")
 @login_required
 def server_icon(server_id):
     server = _visible_or_404(db.session.get(McpServer, server_id))
-    own = user_icons.resolve(current_user, server)
+    # "service" (default): the user's own icon, else the logo of the service,
+    # else the package icon. "package": the icon of the MCP server package only.
+    package_only = request.args.get("kind") == "package"
+    own = None if package_only else user_icons.resolve(current_user, server)
     if own is not None:
         response = make_response(own.data)
         response.mimetype = own.mimetype
@@ -881,7 +915,10 @@ def server_icon(server_id):
             )
         response.set_etag(own.sha256)
         return response.make_conditional(request)
-    icon_path = appstream_icons.resolve_server_icon_path(server.parent if server.is_instance else server)
+    kind_server = server.parent if server.is_instance else server
+    icon_path = None if package_only else server_info.service_icon_path(kind_server)
+    if not (icon_path and appstream_icons.is_safe_icon_path(icon_path)):
+        icon_path = appstream_icons.resolve_server_icon_path(kind_server)
     if not appstream_icons.is_safe_icon_path(icon_path):
         return redirect(url_for("static", filename="mcprack-app-icon.svg"))
     return send_file(icon_path)
@@ -1861,7 +1898,7 @@ def _selected_server_connectors(user):
 
 # Clients whose generated file must not contain the per-user path token: they
 # get the secret-free Bearer URL instead.
-BEARER_CLIENTS = frozenset({"claude-code", "hermes", "opencode"})
+BEARER_CLIENTS = frozenset({"claude-code", "hermes", "omp", "opencode"})
 
 
 def _bearer_relay_url(server):

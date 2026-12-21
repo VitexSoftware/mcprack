@@ -643,7 +643,7 @@ def user_override_reset(username, server_name):
 @user_config_cli.command("show")
 @click.argument("username")
 @click.argument("client")
-@click.option("--per-server", is_flag=True, help="One URL per selected server instead of the single aggregate URL.")
+@click.option("--per-server", is_flag=True, help="One URL per selected server (this is the default).")
 def user_config_show(username, client, per_server):
     """Print a user's generated MCP client config (claude/copilot) to stdout."""
     user = _get_user_or_fail(username)
@@ -769,7 +769,7 @@ def user_config_verify(username, client, base_url, only, timeout, insecure):
     type=click.Path(dir_okay=False),
     help="Write to this path instead of the client's default filename in the current directory.",
 )
-@click.option("--per-server", is_flag=True, help="One URL per selected server instead of the single aggregate URL.")
+@click.option("--per-server", is_flag=True, help="One URL per selected server (this is the default).")
 def user_config_download(username, client, out_path, per_server):
     """Write a user's generated MCP client config (claude/copilot) to a file."""
     user = _get_user_or_fail(username)

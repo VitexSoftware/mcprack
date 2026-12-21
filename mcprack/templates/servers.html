@@ -12,41 +12,15 @@
   <span class="text-muted">— {{ _('named sets of servers with their own aggregate URL; they do not change your subscriptions.') }}</span></p>
 
 <section class="section">
-  <form id="server-selection-form" method="post" action="{{ url_for('catalog.selection') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div id="server-selection" data-csrf="{{ csrf_token() }}"
+       data-saved="{{ _('Saved.') }}" data-error="{{ _('Saving failed.') }}">
     {% if servers %}
-    <div class="server-filters" id="server-filters" hidden>
-      <div class="form-group">
-        <label for="server-name-filter">{{ _('Server name') }}</label>
-        <input type="search" id="server-name-filter" list="server-name-suggestions"
-               placeholder="{{ _('Search by server name') }}" autocomplete="off">
-        <datalist id="server-name-suggestions">
-          {% for server in servers %}
-          <option value="{{ server.name }}">{{ server.label }}</option>
-          {% if server.label != server.name %}<option value="{{ server.label }}">{{ server.name }}</option>{% endif %}
-          {% endfor %}
-        </datalist>
-      </div>
-      <div class="form-group">
-        <label for="server-topic-filter">{{ _('Topics') }}</label>
-        <div class="topic-pillbox">
-          <div id="selected-server-topics" class="topic-pills" aria-live="polite"
-               data-remove-label="{{ _('Remove topic') }}"></div>
-          <select id="server-topic-filter" aria-describedby="server-topic-help" {{ 'disabled' if not available_topics else '' }}>
-            <option value="">{{ _('Add a topic') }}</option>
-            {% for topic in available_topics %}<option value="{{ topic }}">{{ topic }}</option>{% endfor %}
-          </select>
-        </div>
-        <small id="server-topic-help" class="text-muted">{{ _('Servers must match all selected topics.') }}</small>
-      </div>
-      <button type="button" id="clear-server-filters" class="btn btn-sm btn-secondary">{{ _('Clear filters') }}</button>
-      <p id="server-filter-empty" class="text-muted" role="status" hidden>{{ _('No matching servers.') }}</p>
-    </div>
+    {% include '_server_filters.html' %}
     <div class="table-scroll">
       <table class="datatable" id="server-selection-table" data-dt-page-length="25">
         <thead>
           <tr>
-            <th data-orderable="false" data-searchable="false">{{ _('Select') }}</th>
+            <th data-orderable="false" data-searchable="false">{{ _('Subscription') }}</th>
             <th>{{ _('Server') }}</th>
             <th>{{ _('Category') }}</th>
             <th>{{ _('Topics') }}</th>
@@ -62,10 +36,18 @@
           <tr data-server-name="{{ server.name }}" data-server-label="{{ server.label }}"
               data-server-topics="{{ server_topics[server.id] | tojson | forceescape }}">
             <td>
-              <input type="checkbox" class="server-checkbox" name="server_id" value="{{ server.id }}"
-                     data-selectable="{{ 1 if selectable else 0 }}"
-                     {{ "checked" if server.id in selected_ids else "" }} {{ "disabled" if not selectable and server.id not in selected_ids else "" }}
-                     id="server-{{ server.id }}" aria-label="{{ _('Select %(label)s', label=server.label) }}">
+              {% set is_sub = server.id in selected_ids %}
+              <div class="segmented" role="radiogroup" aria-label="{{ server.label }}" data-selectable="{{ 1 if selectable else 0 }}"
+                   data-url="{{ url_for('catalog.server_subscription', server_uuid=server.uuid) }}">
+                <label class="segmented-option segmented-allow">
+                  <input type="radio" name="server_sub_{{ server.id }}" value="subscribe" {{ "checked" if is_sub else "" }} {{ "disabled" if not selectable and not is_sub else "" }}>
+                  <span>{{ _('Subscribe') }}</span>
+                </label>
+                <label class="segmented-option segmented-deny">
+                  <input type="radio" name="server_sub_{{ server.id }}" value="unsubscribe" {{ "checked" if not is_sub else "" }}>
+                  <span>{{ _('Unsubscribe') }}</span>
+                </label>
+              </div>
             </td>
             <td>
               <div class="flex-gap-sm flex-center">
@@ -91,12 +73,12 @@
             <td>
               {% if not server.enabled %}
               <span class="badge badge-warning">{{ _('Disabled') }}</span>
-              {% if server.id in selected_ids %}<br><small class="text-muted">{{ _('Subscribed, but inactive — untick to remove.') }}</small>{% endif %}
+              {% if server.id in selected_ids %}<br><small class="text-muted">{{ _('Subscribed, but inactive — switch to Unsubscribe to remove.') }}</small>{% endif %}
               {% elif permitted %}
               <span class="badge badge-success">{{ _('Access allowed') }}</span>
               {% else %}
               <span class="badge badge-warning">{{ _('Access not allowed') }}</span>
-              {% if server.id in selected_ids %}<br><small class="text-muted">{{ _('Subscribed, but inactive — untick to remove.') }}</small>{% endif %}
+              {% if server.id in selected_ids %}<br><small class="text-muted">{{ _('Subscribed, but inactive — switch to Unsubscribe to remove.') }}</small>{% endif %}
               {% endif %}
             </td>
             <td class="nowrap">
@@ -112,13 +94,11 @@
         </tbody>
       </table>
     </div>
-    <div class="mt-lg">
-      <button type="submit" id="save-subscriptions" class="btn btn-primary">{{ _('Save subscriptions') }}</button>
-    </div>
     {% else %}
     {% call empty_state() %}{{ _('No MCP servers are registered yet.') }}{% endcall %}
     {% endif %}
-  </form>
+  </div>
+  <p id="subscription-status" class="text-sm text-muted" role="status" aria-live="polite"></p>
 
 </section>
 

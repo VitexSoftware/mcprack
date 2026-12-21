@@ -119,6 +119,13 @@ def render_claude_code_config(servers, header=True):
     return {"mcpServers": result}
 
 
+def render_omp_config(servers, header=True):
+    """oh-my-pi's `~/.omp/agent/mcp.json`. Same shape as Claude Code's: omp
+    expands `${MCPRACK_TOKEN}` (from its own .env too), and without the header
+    (OAuth) the user runs `/mcp reauth <name>`."""
+    return render_claude_code_config(servers, header=header)
+
+
 def claude_code_commands(servers, header=True, scope="user"):
     """`claude mcp add` command lines equivalent to the `.mcp.json`. Every
     value is shell-quoted; the header is double-quoted so the user's own shell

@@ -1037,14 +1037,6 @@ msgstr "Predchádzajúce"
 msgid "Next"
 msgstr "Ďalšie"
 
-#: mcprack/templates/catalog.html:6
-msgid "MCP overview"
-msgstr "Prehľad MCP"
-
-#: mcprack/templates/catalog.html:7
-msgid "Your connected MCP services and aggregate endpoint."
-msgstr "Pripojené služby MCP a agregovaný endpoint."
-
 #: mcprack/templates/catalog.html:12
 msgid "Aggregated MCP URL"
 msgstr "Agregovaná MCP URL"
@@ -2160,10 +2152,6 @@ msgstr "Vybrať %(label)s"
 msgid "Server details"
 msgstr "Detail servera"
 
-#: mcprack/templates/servers.html:133 mcprack/templates/servers.html:138
-msgid "Subscribed, but inactive — untick to remove."
-msgstr ""
-
 #: mcprack/templates/servers.html:135
 msgid "Access allowed"
 msgstr "Prístup povolený"
@@ -2179,10 +2167,6 @@ msgstr "Nastaviť vlastné prihlasovacie údaje"
 #: mcprack/templates/servers.html:147
 msgid "Details"
 msgstr "Podrobnosti"
-
-#: mcprack/templates/servers.html:155
-msgid "Save subscriptions"
-msgstr "Uložiť odbery"
 
 #: mcprack/templates/servers.html:156
 msgid "Finish or cancel the group editor first."
@@ -3716,6 +3700,22 @@ msgstr "Zobrazí sa pod položkou Chat v menu pracovného priestoru."
 msgid "Chat name"
 msgstr "Názov chatu"
 
+#: mcprack/templates/servers.html
+msgid "Subscription"
+msgstr "Odber"
+
+#: mcprack/templates/servers.html
+msgid "Saved."
+msgstr "Uložené."
+
+#: mcprack/templates/servers.html
+msgid "Saving failed."
+msgstr "Uloženie zlyhalo."
+
+#: mcprack/templates/servers.html
+msgid "Subscribed, but inactive — switch to Unsubscribe to remove."
+msgstr "Odoberané, ale neaktívne — prepnite na Zrušiť odber na odstránenie."
+
 #: mcprack/templates/catalog.html
 msgid "Create a group"
 msgstr "Vytvoriť skupinu"
@@ -3814,3 +3814,28 @@ msgid ""
 msgstr ""
 "Nástroj mcprack-sync-vibe synchronizuje vaše MCP servery z mcprack priamo"
 " do konfigurácie Mistral Vibe. Podporuje API tokeny aj OAuth."
+
+#: mcprack/templates/server_page.html
+#: mcprack/templates/admin/server_form.html
+msgid "MCP server package icon"
+msgstr "Ikona balíka MCP servera"
+
+#: mcprack/templates/_nav.html mcprack/templates/client_config.html
+msgid "Client configuration"
+msgstr "Konfigurácia klienta"
+
+#: mcprack/templates/_config_paths.html
+msgid "oh-my-pi (omp) — merge the \"mcpServers\" key into this file. With a token, put it in ~/.omp/agent/.env as MCPRACK_TOKEN (an API token with the scope proxy:access); with OAuth run /mcp reauth in omp."
+msgstr "oh-my-pi (omp) — kľúč „mcpServers“ zlúčte do tohto súboru. S tokenom ho uložte do ~/.omp/agent/.env ako MCPRACK_TOKEN (API token s rozsahom proxy:access); s OAuth spustite v omp /mcp reauth."
+
+#: mcprack/templates/_config_paths.html
+msgid "Or install <code>mcprack-sync-omp</code> and run <code>mcprack-sync-omp sync</code> to keep this file up to date automatically."
+msgstr "Alebo nainštalujte <code>mcprack-sync-omp</code> a spustite <code>mcprack-sync-omp sync</code>, súbor potom zostane aktuálny automaticky."
+
+#: mcprack/templates/_config_paths.html
+msgid "Terminal coding agent. mcprack-sync-omp adds your MCP servers and keeps them up to date."
+msgstr "Agent na programovanie v termináli. mcprack-sync-omp pridá vaše MCP servery a udržiava ich aktuálne."
+
+#: mcprack/templates/_config_paths.html
+msgid "Profile"
+msgstr "Profil"

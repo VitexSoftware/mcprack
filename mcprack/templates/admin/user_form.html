@@ -108,8 +108,9 @@
         <h2 class="form-card-title">🔧 {{ _('Server access &amp; config selection') }}</h2>
         <p class="form-card-description">{{ _('Allow or deny each server for this user, and tick which allowed servers should actually be included in their generated config — the admin decides this on their behalf, no login required.') }}</p>
         {% if available_servers %}
+        {% include '_server_filters.html' %}
         <div class="table-scroll">
-          <table>
+          <table id="server-selection-table">
             <thead>
               <tr>
                 <th>{{ _('Server') }}</th>
@@ -121,7 +122,8 @@
             <tbody>
               {% for server in available_servers %}
               {% set allowed = permission_map.get(server.id, True) %}
-              <tr>
+              <tr data-server-name="{{ server.name }}" data-server-label="{{ server.label }}"
+                  data-server-topics="{{ server_topics[server.id] | tojson | forceescape }}">
                 <td>
                   <div class="flex-gap-sm flex-center">
                     <a href="{{ url_for('catalog.server_page', server_uuid=server.uuid) }}" class="icon-link" title="{{ _('About this server') }}"><img src="{{ server_icon_url(server) }}" alt="" class="server-icon" loading="lazy" width="24" height="24"></a>
@@ -237,4 +239,5 @@
   {% endif %}
 </section>
 <script src="{{ url_for('static', filename='admin-user-chats.js') }}"></script>
+<script src="{{ url_for('static', filename='catalog-selection.js') }}"></script>
 {% endblock %}

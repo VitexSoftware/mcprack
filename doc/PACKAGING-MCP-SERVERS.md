@@ -356,6 +356,24 @@ For both packages after every change:
    `command`/`transport`/`env config`; remove the companion package, confirm
    `mcprack server show mcp-server-<name>` reports "No such MCP server".
 
+## Service logo (`serviceIcon`)
+
+Besides the AppStream stock icon (`<binary>.svg`, the *package* icon) a server
+for a particular service ships that service's own logo, which mcprack shows in
+listings:
+
+- `debian/<binary>-service.svg`: square SVG readable at 24 px, **without** the
+  MCP mark or lettering.
+- Install it to `/usr/share/icons/hicolor/scalable/apps/` (in a `.install` file
+  keep the `debian/` prefix on the source path).
+- In `server.json`, block `cz.vitexsoftware.mcp`:
+  `"serviceIcon": "<binary>-service"` (bare icon name, no path or suffix). The
+  manifest must be installed to `/usr/share/<binary>/server.json`.
+- Add a `Files: debian/<binary>-service.svg` paragraph naming the trademark
+  owner and the source to `debian/copyright`.
+
+Generic servers with no target service (filesystem, datetime, …) omit it.
+
 ## Configuration manifest (`server.json`)
 
 mcprack pre-fills the **Environment Variables** section of a server's edit

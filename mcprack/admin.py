@@ -30,6 +30,7 @@ from . import server_changes
 from . import passwords
 from . import appstream_icons
 from . import secret_store
+from . import server_info
 from . import server_instances
 from . import training
 from . import tool_prefix as tool_prefix_rules
@@ -504,10 +505,11 @@ def server_edit(server_id):
                 }
             )
 
-    icon_path = appstream_icons.resolve_server_icon_path(server)
-    icon_url = None
-    if appstream_icons.is_safe_icon_path(icon_path):
-        icon_url = user_icons.url(server)
+    has_package_icon = appstream_icons.is_safe_icon_path(appstream_icons.resolve_server_icon_path(server))
+    service_icon = server_info.service_icon_path(server)
+    has_service_icon = bool(service_icon) and appstream_icons.is_safe_icon_path(service_icon)
+    icon_url = user_icons.url(server) if has_package_icon or has_service_icon else None
+    package_icon_url = user_icons.url(server, "package") if has_package_icon and has_service_icon else None
 
     t_render = time.time()
     logger.info(f"server_edit({server.name}): total {t_render - t_start:.2f}s (db {t_db - t_start:.2f}s, secrets {t_secrets_end - t_secrets_start:.2f}s if fetched)")
@@ -520,6 +522,7 @@ def server_edit(server_id):
         server=server,
         env_rows=env_rows,
         icon_url=icon_url,
+        package_icon_url=package_icon_url,
         demo_mode=current_app.config.get("DEMO_MODE", False),
     )
 
@@ -1847,6 +1850,7 @@ def user_edit(user_id):
         row.server_id for row in UserServerOverride.query.filter_by(user_id=user.id).all()
     }
     templates = ConfigTemplate.query.order_by(ConfigTemplate.name).all()
+    server_topics = {server.id: catalog.server_info.topics(server) for server in available_servers}
     saved_chats_total = ChatHistory.query.filter_by(user_id=user.id).count()
     saved_chats = (
         ChatHistory.query.filter_by(user_id=user.id)
@@ -1860,6 +1864,9 @@ def user_edit(user_id):
         training_state=training.status(user),
         user=user,
         available_servers=available_servers,
+        servers=available_servers,
+        server_topics=server_topics,
+        available_topics=sorted({t for topics in server_topics.values() for t in topics}),
         permission_map=permission_map,
         selected_ids=selected_ids,
         override_ids=override_ids,

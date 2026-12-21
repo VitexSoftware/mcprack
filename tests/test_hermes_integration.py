@@ -103,15 +103,15 @@ def test_hermes_config_is_secret_free_and_uses_the_bearer_url(app, client, hana)
     _login(client)
     body = client.get("/api/v1/me/config/hermes").get_json()["data"]
     assert body["filename"] == "hermes_mcp_servers.json"
-    entry = body["config"]["mcp_servers"]["mcprack"]
-    assert entry["url"] == "https://mcprack.example.com/proxy/mcp/aggregate"
+    entry = body["config"]["mcp_servers"]["zabbix"]
+    assert entry["url"] == f"https://mcprack.example.com/proxy/mcp/{hana['server']}"
     assert entry["headers"] == {"Authorization": "Bearer ${MCPRACK_TOKEN}"}
 
 
 def test_hermes_config_with_oauth_has_no_header(app, client, hana):
     app.config["OAUTH_ENABLED"] = True
     _login(client)
-    entry = client.get("/api/v1/me/config/hermes").get_json()["data"]["config"]["mcp_servers"]["mcprack"]
+    entry = client.get("/api/v1/me/config/hermes").get_json()["data"]["config"]["mcp_servers"]["zabbix"]
     assert "headers" not in entry
 
 
@@ -134,7 +134,7 @@ def test_view_hermes_shows_commands_and_llm_block(app, client, hana):
     app.config.update(LLM)
     _login(client)
     html = client.get("/view/hermes").get_data(as_text=True)
-    assert "hermes mcp add mcprack --url" in html
+    assert "hermes mcp add zabbix --url" in html
     assert "api_key: none" in html  # no gateway: the shared RECOMMENDED_LLM_API_KEY default
     assert "provider: mcprack" in html
     assert "X-MCPRack-Client: hermes-agent" in html
@@ -143,12 +143,12 @@ def test_view_hermes_shows_commands_and_llm_block(app, client, hana):
 def test_view_hermes_without_llm_has_no_llm_block(app, client, hana):
     _login(client)
     html = client.get("/view/hermes").get_data(as_text=True)
-    assert "hermes mcp add mcprack --url" in html
+    assert "hermes mcp add zabbix --url" in html
     assert "hermes-llm-yaml" not in html
 
 
 def test_catalog_offers_hermes(app, client, hana):
     _login(client)
-    html = client.get("/").get_data(as_text=True)
+    html = client.get("/client-config").get_data(as_text=True)
     assert "Hermes Agent" in html
     assert "/download/hermes" in html

@@ -2,11 +2,6 @@
 {% block title %}{{ _('Overview') }} — mcprack{% endblock %}
 {% block content %}
 
-<section class="section page-head">
-  <h1>{{ _('MCP overview') }}</h1>
-  <p class="text-muted mb-0">{{ _('Your connected MCP services and aggregate endpoint.') }}</p>
-</section>
-
 {% if group_cards %}
 <section class="section">
   <h2>{{ _('Group MCP URLs') }}</h2>
@@ -51,48 +46,6 @@
   </div>
 </section>
 {% endif %}
-
-{% macro client_card(key, title, desc, per_server=False, recommended=False) %}
-    <div class="client-card{% if recommended %} client-card-recommended{% endif %}">
-      <div class="client-card-head">
-        <h4>{{ title }}</h4>
-        {% if recommended %}<span class="badge badge-success">{{ _('Recommended') }}</span>{% endif %}
-      </div>
-      <p class="text-sm text-muted">{{ desc }}</p>
-      {{ caller() if caller else '' }}
-      <div class="client-card-actions">
-        <a href="{{ url_for('catalog.download', client=key) }}" class="btn btn-secondary" download>⬇️ {{ _('Download') }}</a>
-        <a href="{{ url_for('catalog.view', client=key) }}" class="btn btn-secondary">{{ _('View & Copy') }}</a>
-      </div>
-      {% if per_server %}
-      <details class="client-more">
-        <summary>{{ _('Config with one URL per server') }}</summary>
-        <div class="client-card-actions mt-sm">
-          <a href="{{ url_for('catalog.download', client=key, mode='servers') }}" class="btn btn-secondary" download>⬇️ {{ _('Download') }}</a>
-          <a href="{{ url_for('catalog.view', client=key, mode='servers') }}" class="btn btn-secondary">{{ _('View & Copy') }}</a>
-        </div>
-      </details>
-      {% endif %}
-      {% with client=key %}{% include "_config_paths.html" %}{% endwith %}
-    </div>
-{% endmacro %}
-
-<section class="section">
-  <h2>{{ _('Download Your Config') }}</h2>
-  <p class="text-muted text-sm">{{ _('Download or copy the config for your AI client:') }}</p>
-  <div class="action-links">
-    {% call client_card('cline', 'Cline CLI', _('Autonomous coding agent for the terminal (package cline-client). mcprack-sync-cline sets it up in one step: your MCP servers and the recommended LLM.'), recommended=(recommended_agent == 'cline')) %}
-      {% if recommended_llm %}<p class="text-sm">{{ _('Recommended LLM:') }} <code>{{ recommended_llm.model }}</code></p>{% endif %}
-    {% endcall %}
-    {{ client_card('hermes', 'Hermes Agent', _('Self-improving agent from Nous Research. Uses mcprack both for MCP servers and, through the LLM gateway, for models with pricing and usage tracking.')) }}
-    {{ client_card('opencode', 'OpenCode', _('Open-source terminal coding agent (opencode.ai). Uses mcprack both for MCP servers and, through the LLM gateway, for models with pricing and usage tracking.')) }}
-    {{ client_card('claude', 'Claude Desktop', _('Works with Claude for Desktop application.'), per_server=True) }}
-    {{ client_card('claude-code', 'Claude Code', _('A .mcp.json without secrets, plus claude mcp add commands. Needs an API token in MCPRACK_TOKEN.'), per_server=True) }}
-    {{ client_card('vscode', 'GitHub Copilot / VS Code', _('Works with VS Code Copilot and other GitHub Copilot clients.'), per_server=True) }}
-    {{ client_card('cursor', 'Cursor', _('Works with the Cursor IDE MCP settings.'), per_server=True) }}
-    {{ client_card('vibe', 'Mistral Vibe', _('Use mcprack-sync-vibe to synchronize your MCP servers from mcprack directly into Mistral Vibe config. Supports API tokens and OAuth.')) }}
-  </div>
-</section>
 
 <script src="{{ url_for('static', filename='copy-connector.js') }}"></script>
 

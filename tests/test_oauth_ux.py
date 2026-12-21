@@ -1,8 +1,16 @@
 """Catalog / consent / admin OAuth UX surfaces."""
 
 from mcprack.extensions import db
-from mcprack.models import McpServer, User, UserServerSelection
+from mcprack.models import ChatPreset, ChatPresetServer, McpServer, User, UserServerSelection
 from tests.test_oauth_proxy import OAuthConfig, _login, _make_server, _make_user
+
+
+def _make_group(user, server):
+    """The overview shows the auth note next to the group URLs."""
+    group = ChatPreset(owner_id=user.id, name="ops", scope="private")
+    group.entries = [ChatPresetServer(server_id=server.id)]
+    db.session.add(group)
+    db.session.commit()
 
 
 def test_catalog_shows_path_token_note_by_default(client, app):
@@ -22,6 +30,7 @@ def test_catalog_shows_path_token_note_by_default(client, app):
         db.session.commit()
         db.session.add(UserServerSelection(user_id=user.id, server_id=server.id))
         db.session.commit()
+        _make_group(user, server)
 
     client.post("/login", data={"username": "alice", "password": "secret"})
     resp = client.get("/")
@@ -41,7 +50,7 @@ def test_catalog_shows_oauth_note_when_enabled(tmp_path, monkeypatch):
     with application.app_context():
         db.create_all()
         user = _make_user()
-        _make_server(user)
+        _make_group(user, _make_server(user))
         client = application.test_client()
         _login(client)
         resp = client.get("/")

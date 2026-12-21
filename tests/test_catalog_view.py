@@ -278,6 +278,41 @@ def test_server_subscription_refuses_new_subscription_without_permission(app, cl
     assert response.status_code == 403
 
 
+def test_servers_page_uses_instant_subscription_switch(app, client):
+    user_id = _login(client)
+    server_id = _add_enabled_server(app, name="instant-switch")
+    with app.app_context():
+        server_uuid = db.session.get(McpServer, server_id).uuid
+
+    page = client.get("/servers").data
+    assert b'class="segmented"' in page
+    assert b"server-checkbox" not in page
+    assert b"save-subscriptions" not in page
+
+    response = client.post(
+        f"/server/{server_uuid}/subscription",
+        data={"action": "subscribe"},
+        headers={"Accept": "application/json"},
+    )
+    assert response.status_code == 200
+    assert response.get_json()["subscribed"] is True
+    with app.app_context():
+        assert UserServerSelection.query.filter_by(
+            user_id=user_id, server_id=server_id
+        ).first() is not None
+
+    response = client.post(
+        f"/server/{server_uuid}/subscription",
+        data={"action": "unsubscribe"},
+        headers={"Accept": "application/json"},
+    )
+    assert response.get_json()["subscribed"] is False
+    with app.app_context():
+        assert UserServerSelection.query.filter_by(
+            user_id=user_id, server_id=server_id
+        ).first() is None
+
+
 def test_index_shows_group_urls_and_member_icons(app, client):
     """The home page lists group aggregate URLs (not the removed default
     aggregate) with round icons of the group's subscribed member servers."""
@@ -508,8 +543,8 @@ def _extract_textarea_text(html_body):
 
 
 def test_view_and_download_render_identical_payload(app, client):
-    # Pin the aggregate token so separate requests have identical config JSON.
-    with patch("mcprack.catalog._make_composition_token", return_value="fixed-token"):
+    # Pin the relay token so separate requests have identical config JSON.
+    with patch("mcprack.catalog._make_proxy_token", return_value="fixed-token"):
         user_id = _login(client)
         _add_selected_server(app, user_id)
 

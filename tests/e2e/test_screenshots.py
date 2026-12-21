@@ -20,6 +20,7 @@ PAGES = [
     ("login", "/login", None, "#username"),
     ("overview", "/", USER, "nav.sidebar"),
     ("servers", "/servers", USER, "nav.sidebar"),
+    ("client-config", "/client-config", USER, "nav.sidebar"),
     ("server-instances", f"/server/{FIRST_SERVER_UUID}", USER, "#instances"),
     ("groups", "/groups", USER, "nav.sidebar"),
     ("tokens", "/account/tokens", USER, "nav.sidebar"),

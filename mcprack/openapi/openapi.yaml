@@ -572,6 +572,85 @@ paths:
         "403":
           $ref: "#/components/responses/InsufficientScope"
 
+  /me/training:
+    get:
+      operationId: getMyTraining
+      tags: [llm]
+      summary: Training mode ("pay with data") status
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/TrainingStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+    put:
+      operationId: consentToTraining
+      tags: [llm]
+      summary: Consent to the current training terms
+      description: >
+        Browser session only; a token or an agent cannot consent for a person.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [consent, version]
+              properties:
+                consent: {type: boolean, enum: [true]}
+                version: {type: string, description: The current consent_version.}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/TrainingStatus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: withdrawTrainingConsent
+      tags: [llm]
+      summary: Withdraw training consent
+      parameters:
+        - name: delete_data
+          in: query
+          description: Set to 1 to also delete the collected samples.
+          schema: {type: string}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    allOf:
+                      - $ref: "#/components/schemas/TrainingStatus"
+                      - type: object
+                        properties:
+                          deleted_samples: {type: integer}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+
   /me/llm-key:
     post:
       operationId: createMyLlmKey
@@ -1416,6 +1495,56 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /admin/training/export:
+    get:
+      operationId: exportTrainingSamples
+      tags: [admin-users]
+      summary: Export all collected training samples (admin)
+      description: >
+        JSON lines. Needs a recent password re-entry in a browser session.
+      parameters:
+        - name: since
+          in: query
+          schema: {type: string, format: date}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/x-ndjson:
+              schema: {type: string}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/users/{userId}/training-samples:
+    delete:
+      operationId: deleteAdminUserTrainingSamples
+      tags: [admin-users]
+      summary: Delete a user's training samples (admin)
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      deleted_samples: {type: integer}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/users/{userId}/apply-template:
     post:
       operationId: applyAdminTemplateToUser
@@ -1893,6 +2022,16 @@ components:
             $ref: "#/components/schemas/ErrorEnvelope"
 
   schemas:
+    TrainingStatus:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        allowed: {type: boolean}
+        active: {type: boolean}
+        consent_version: {type: string}
+        consented_version: {type: string, nullable: true}
+        consented_at: {type: string, format: date-time, nullable: true}
+        samples: {type: integer}
     LlmPricing:
       type: object
       description: Price per million tokens (Cline's `pricing` unit).

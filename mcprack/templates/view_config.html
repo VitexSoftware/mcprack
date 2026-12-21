@@ -119,8 +119,8 @@ systemctl --user enable --now mcprack-sync-vibe.timer</textarea>
     <a href="{{ url_for('catalog.download', client=client, mode=(mode if mode == 'servers' else none)) }}" class="btn btn-secondary" download>
       ⬇️ {{ _('Download File') }}
     </a>
-    <a href="{{ url_for('catalog.index') }}" class="btn btn-secondary">
-      ← {{ _('Back to Catalog') }}
+    <a href="{{ url_for('catalog.client_config') }}" class="btn btn-secondary">
+      ← {{ _('Client configuration') }}
     </a>
   </div>
 

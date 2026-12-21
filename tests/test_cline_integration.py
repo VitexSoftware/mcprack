@@ -106,13 +106,14 @@ def test_llm_token_budget():
 # --- web + API ----------------------------------------------------------------------------
 
 
-def test_cline_config_carries_the_self_contained_aggregate_url(app, client, dana):
+def test_cline_config_carries_the_self_contained_relay_url(app, client, dana):
     _login(client)
     body = client.get("/api/v1/me/config/cline").get_json()["data"]
     assert body["filename"] == "cline_mcp_settings.json"
-    entry = body["config"]["mcpServers"]["mcprack"]
+    entry = body["config"]["mcpServers"]["zabbix"]
     assert entry["type"] == "streamableHttp"
-    assert entry["url"].startswith("https://mcprack.example.com/proxy/mcp/aggregate/")
+    assert entry["url"].startswith("https://mcprack.example.com/proxy/mcp/")
+    assert entry["url"].endswith(f"/{dana['server']}") and "/aggregate" not in entry["url"]
     assert "headers" not in entry
 
 
@@ -126,7 +127,7 @@ def test_view_cline_shows_mcp_add_and_auth_commands(app, client, dana):
     app.config.update(LLM)
     _login(client)
     html = client.get("/view/cline").get_data(as_text=True)
-    assert "cline mcp add mcprack" in html
+    assert "cline mcp add zabbix" in html
     assert "cline auth -p openai-compatible -b http://10.11.182.105:8080/v1" in html
 
 
@@ -141,7 +142,7 @@ def test_view_cline_shows_sync_example(app, client, dana):
 def test_catalog_recommends_cline_first(app, client, dana):
     app.config.update(LLM)
     _login(client)
-    html = client.get("/").get_data(as_text=True)
+    html = client.get("/client-config").get_data(as_text=True)
     assert "client-card-recommended" in html
     assert html.index("Cline CLI") < html.index("Claude Desktop")
     assert "Qwen3.5-9B-Q6_K.gguf" in html
@@ -150,7 +151,7 @@ def test_catalog_recommends_cline_first(app, client, dana):
 def test_catalog_without_recommendation_has_no_badge(app, client, dana):
     app.config["RECOMMENDED_AGENT"] = "claude-code"
     _login(client)
-    assert "client-card-recommended" not in client.get("/").get_data(as_text=True)
+    assert "client-card-recommended" not in client.get("/client-config").get_data(as_text=True)
 
 
 def test_me_agent_advertises_client_and_llm(app, client, dana):
@@ -198,13 +199,14 @@ def test_cline_config_has_one_entry_per_group_and_one_is_on(app, client, dana):
     _login(client)
 
     servers = client.get("/api/v1/me/config/cline").get_json()["data"]["config"]["mcpServers"]
-    assert servers["mcprack"]["disabled"] is False
+    assert servers["zabbix"]["disabled"] is False
     assert servers["mcprack-s-monitoring"]["disabled"] is True
     assert servers["mcprack-s-monitoring"]["url"].endswith(f"/p/{group_id}")
 
     for ref in (str(group_id), "síť & monitoring"):
         servers = client.get("/api/v1/me/config/cline", query_string={"preset": ref}).get_json()["data"]["config"]["mcpServers"]
-        assert servers["mcprack"]["disabled"] is True
+        # a chosen group is the whole configuration
+        assert list(servers) == ["mcprack-s-monitoring"]
         assert servers["mcprack-s-monitoring"]["disabled"] is False
 
     html = client.get(f"/view/cline?preset={group_id}").get_data(as_text=True)

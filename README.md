@@ -56,7 +56,8 @@ mcprack provides:
 2. **User** logs into mcprack (local account or Active Directory) and sees the
   aggregate MCP URL with the servers currently available through it.
 3. The user opens **MCP servers** to browse the registry and subscribe to
-  permitted servers. A user can request administrator approval for a server
+  permitted servers with the **Subscribe / Unsubscribe** switch in each row;
+  a change is saved immediately (no save button). A user can request administrator approval for a server
   that is not permitted. The name filter suggests technical and display names;
   the topics pillbox narrows the list to servers matching **all** selected
   topics. Filtering does not discard subscriptions hidden from the list.
@@ -623,6 +624,18 @@ header. Mint a dedicated, expiring, scope-limited
 personal API token in Account → API tokens. Do not put an unrestricted
 administrator token in a client configuration committed to source control.
 Prefer separate tokens with the minimum required scopes.
+
+## Service logo and package icon
+
+A server has two icons with different meanings. The **package icon** is the
+AppStream stock icon of its Debian package; it stands for "an MCP server for
+service X" and often carries the Model Context Protocol mark. The **service
+logo** is the logo of the target service itself, named by `serviceIcon` in the
+server's `server.json` (`_meta` → `…/publisher-provided` →
+`cz.vitexsoftware.mcp`) and installed into the hicolor theme. Listings show the
+service logo; the server page adds the package icon as a small badge. Without
+`serviceIcon` the package icon is used as before. `/icon/server/<id>` serves
+the service logo, `?kind=package` the package icon.
 
 ## Several instances of a server, your own icons
 

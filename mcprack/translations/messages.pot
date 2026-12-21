@@ -772,14 +772,6 @@ msgstr ""
 msgid "Next"
 msgstr ""
 
-#: mcprack/templates/catalog.html:6
-msgid "MCP overview"
-msgstr ""
-
-#: mcprack/templates/catalog.html:7
-msgid "Your connected MCP services and aggregate endpoint."
-msgstr ""
-
 #: mcprack/templates/catalog.html:12
 msgid "Aggregated MCP URL"
 msgstr ""
@@ -1217,10 +1209,6 @@ msgstr ""
 
 #: mcprack/templates/servers.html:45
 msgid "Details"
-msgstr ""
-
-#: mcprack/templates/servers.html:51
-msgid "Save subscriptions"
 msgstr ""
 
 #: mcprack/templates/servers.html:54
@@ -2322,4 +2310,45 @@ msgid "Chat name"
 msgstr ""
 
 msgid "Documentation"
+msgstr ""
+
+#: mcprack/templates/servers.html
+msgid "Subscription"
+msgstr ""
+
+#: mcprack/templates/servers.html
+msgid "Saved."
+msgstr ""
+
+#: mcprack/templates/servers.html
+msgid "Saving failed."
+msgstr ""
+
+#: mcprack/templates/servers.html
+msgid "Subscribed, but inactive — switch to Unsubscribe to remove."
+msgstr ""
+
+#: mcprack/templates/server_page.html
+#: mcprack/templates/admin/server_form.html
+msgid "MCP server package icon"
+msgstr ""
+
+#: mcprack/templates/_nav.html mcprack/templates/client_config.html
+msgid "Client configuration"
+msgstr ""
+
+#: mcprack/templates/_config_paths.html
+msgid "oh-my-pi (omp) — merge the \"mcpServers\" key into this file. With a token, put it in ~/.omp/agent/.env as MCPRACK_TOKEN (an API token with the scope proxy:access); with OAuth run /mcp reauth in omp."
+msgstr ""
+
+#: mcprack/templates/_config_paths.html
+msgid "Or install <code>mcprack-sync-omp</code> and run <code>mcprack-sync-omp sync</code> to keep this file up to date automatically."
+msgstr ""
+
+#: mcprack/templates/_config_paths.html
+msgid "Terminal coding agent. mcprack-sync-omp adds your MCP servers and keeps them up to date."
+msgstr ""
+
+#: mcprack/templates/_config_paths.html
+msgid "Profile"
 msgstr ""

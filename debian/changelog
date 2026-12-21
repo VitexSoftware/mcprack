@@ -1,5 +1,8 @@
 mcprack (1.13.0-1) UNRELEASED; urgency=medium
 
+  * Show the logo of the target service (serviceIcon in server.json) in
+    server listings instead of the package icon, which the server page keeps
+    as a badge; /icon/server/<id>?kind=package serves it.
   * Discover and let users select installed Agent Skills in the web chat;
     recommend the optional agent-skills package.
   * Users can create private instances of a server with their own

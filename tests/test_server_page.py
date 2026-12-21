@@ -254,7 +254,7 @@ def test_server_listing_exposes_name_suggestions_and_topics(client, app, manifes
     ]
     assert ["automation", "deployment"] in topic_rows
     assert [] in topic_rows
-    assert f'value="{sid}"' in body
+    assert f'name="server_sub_{sid}"' in body
     assert "/proxy/mcp/" not in body
 
 

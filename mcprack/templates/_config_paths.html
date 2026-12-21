@@ -1,4 +1,4 @@
-{# Expects `client` ('opencode', 'hermes', 'cline', 'claude', 'claude-code', 'copilot', 'cursor', or 'vscode') in context. #}
+{# Expects `client` ('opencode', 'omp', 'hermes', 'cline', 'claude', 'claude-code', 'copilot', 'cursor', or 'vscode') in context. #}
 {% if client == 'opencode' %}
 <details class="config-paths">
   <summary>{{ _('Where to put this file') }}</summary>
@@ -10,6 +10,21 @@
       <tr><td>{{ _('Project') }}</td><td><code>opencode.json</code></td></tr>
     </tbody>
   </table>
+</details>
+{% elif client == 'omp' %}
+<details class="config-paths">
+  <summary>{{ _('Where to put this file') }}</summary>
+
+  <p class="text-sm text-muted">{{ _('oh-my-pi (omp) — merge the "mcpServers" key into this file. With a token, put it in ~/.omp/agent/.env as MCPRACK_TOKEN (an API token with the scope proxy:access); with OAuth run /mcp reauth in omp.') }}</p>
+  <table>
+    <tbody>
+      <tr><td>{{ _('Linux / macOS') }}</td><td><code>~/.omp/agent/mcp.json</code></td></tr>
+      <tr><td>{{ _('Profile') }}</td><td><code>~/.omp/profiles/&lt;profile&gt;/agent/mcp.json</code></td></tr>
+      <tr><td>{{ _('Project') }}</td><td><code>.omp/mcp.json</code></td></tr>
+    </tbody>
+  </table>
+
+  <p class="text-sm text-muted">{{ _('Or install <code>mcprack-sync-omp</code> and run <code>mcprack-sync-omp sync</code> to keep this file up to date automatically.') }}</p>
 </details>
 {% elif client == 'hermes' %}
 <details class="config-paths">
