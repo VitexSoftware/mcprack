@@ -32,11 +32,13 @@ from . import admin
 from . import audit
 from . import catalog
 from . import chat_artifacts
+from . import chat_skills
 from . import env_detection
 from . import env_policy
 from . import mfa
 from . import server_changes
 from . import server_instances
+from . import skills_catalog
 from . import training
 from . import user_icons
 from . import passwords
@@ -1308,6 +1310,88 @@ def admin_user_override_delete(user_id, server_id):
     return "", 204
 
 
+# --- current user's Agent Skills ---------------------------------------------
+
+def _include_scripts() -> bool:
+    return request.args.get("scripts") == "1"
+
+
+@bp.route("/me/skills", methods=["GET"])
+@api_login_required
+@api_scope_required("config:read")
+def me_skills():
+    """The skills the user's clients should have: selected and enabled."""
+    result = []
+    for skill in skills_catalog.user_skills(current_user.id):
+        bundle = chat_skills.read_skill_bundle(skills_catalog.skills_dir(), skill["id"], _include_scripts())
+        if bundle is None:
+            current_app.logger.warning("Skill %s cannot be distributed (over the bundle limits?)", skill["id"])
+            continue
+        result.append({key: bundle[key] for key in ("id", "name", "description", "digest", "has_scripts")})
+    return api_ok(result)
+
+
+@bp.route("/me/skills/<skill_id>", methods=["GET"])
+@api_login_required
+@api_scope_required("config:read")
+def me_skill(skill_id):
+    """All files of one selected skill; scripts only with ?scripts=1."""
+    bundle = None
+    if skill_id in {skill["id"] for skill in skills_catalog.user_skills(current_user.id)}:
+        bundle = chat_skills.read_skill_bundle(skills_catalog.skills_dir(), skill_id, _include_scripts())
+    if bundle is None:
+        return api_error(404, "not_found", "No such skill in your selection")
+    audit.log_audit_event(
+        "skills_download",
+        "success",
+        user=current_user,
+        error_message=f"skill '{skill_id}'" + (" with scripts" if _include_scripts() else ""),
+    )
+    return api_ok(bundle)
+
+
+def _skill_entries():
+    selected = skills_catalog.selected_slugs(current_user.id)
+    return [{**skill, "selected": skill["id"] in selected} for skill in skills_catalog.available_skills()]
+
+
+@bp.route("/me/skill-selections", methods=["GET"])
+@api_login_required
+@api_scope_required("selections:manage")
+def me_skill_selections_list():
+    """Every skill the user may choose, with whether it is selected."""
+    return api_ok(_skill_entries())
+
+
+@bp.route("/me/skill-selections", methods=["PUT"])
+@api_login_required
+@api_scope_required("selections:manage")
+def me_skill_selections_set():
+    data = request.get_json(silent=True)
+    submitted = data.get("skill_ids") if isinstance(data, dict) else None
+    if not isinstance(submitted, list) or not all(isinstance(item, str) for item in submitted):
+        return api_error(400, "invalid_request", "skill_ids must be a list of skill IDs")
+    final = skills_catalog.set_user_skill_selection(current_user.id, submitted)
+    db.session.commit()
+    return api_ok({"skill_ids": sorted(final)})
+
+
+@bp.route("/me/skill-selections/<skill_id>", methods=["POST", "DELETE"])
+@api_login_required
+@api_scope_required("selections:manage")
+def me_skill_selection_change(skill_id):
+    if skill_id not in {skill["id"] for skill in skills_catalog.available_skills()}:
+        return api_error(403, "forbidden", "This skill is not installed or enabled")
+    selected = {e["id"] for e in _skill_entries() if e["selected"]}
+    if request.method == "POST":
+        selected.add(skill_id)
+    else:
+        selected.discard(skill_id)
+    skills_catalog.set_user_skill_selection(current_user.id, selected)
+    db.session.commit()
+    return api_ok({"skill_id": skill_id, "selected": request.method == "POST"})
+
+
 # --- current user's client config -------------------------------------------
 
 @bp.route("/me/config/<client>", methods=["GET"])
@@ -1347,6 +1431,7 @@ def me_agent():
         {
             "recommended_client": client,
             "config_path": f"/api/v1/me/config/{client}",
+            "skills_path": "/api/v1/me/skills",
             "llm": recommended_llm(cfg, user=current_user),
         }
     )

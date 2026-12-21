@@ -10,7 +10,7 @@ from flask_babel import refresh
 
 from mcprack import chat, probe
 from mcprack.extensions import db
-from mcprack.models import AuditLogEntry, ChatHistory, ChatToolApproval, McpServer, User, UserServerPermission, UserServerSelection
+from mcprack.models import AuditLogEntry, ChatHistory, ChatToolApproval, McpServer, User, UserServerPermission, UserServerSelection, Skill
 
 PW = "erin-long-password-1"
 LLM = {"RECOMMENDED_LLM_BASE_URL": "http://llm.test:8080/v1", "RECOMMENDED_LLM_MODEL": "qwen"}
@@ -109,6 +109,12 @@ def test_complete_sends_system_prompt_model_and_the_users_tools(client, erin):
     assert method == "tools/list" and url.startswith("https://mcprack.example.com/proxy/mcp/chat/")
 
 
+def _enable_skills(app, *slugs):
+    with app.app_context():
+        db.session.add_all([Skill(slug=slug, enabled=True) for slug in slugs])
+        db.session.commit()
+
+
 def test_complete_includes_only_requested_skill_in_system_prompt(app, client, erin, tmp_path):
     skill = tmp_path / "skills" / "api-design"
     skill.mkdir(parents=True)
@@ -124,6 +130,7 @@ def test_complete_includes_only_requested_skill_in_system_prompt(app, client, er
         "Unselected review instructions.\n",
         encoding="utf-8",
     )
+    _enable_skills(app, "api-design")
     app.config["SKILLS_DIR"] = str(tmp_path)
     _login(client)
 
@@ -160,6 +167,7 @@ def test_context_estimate_includes_selected_skill_instructions(app, client, erin
         + ("Use stable interfaces. " * 100),
         encoding="utf-8",
     )
+    _enable_skills(app, "api-design")
     app.config["SKILLS_DIR"] = str(tmp_path)
     _login(client)
 
@@ -178,6 +186,7 @@ def test_chat_page_lists_installed_skills_for_selection(app, client, erin, tmp_p
         "---\nname: api-design\ndescription: API design guidance\n---\n\nInstructions.",
         encoding="utf-8",
     )
+    _enable_skills(app, "api-design")
     app.config["SKILLS_DIR"] = str(tmp_path)
     _login(client)
 

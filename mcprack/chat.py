@@ -43,7 +43,7 @@ from markdown_it import MarkdownIt
 from sqlalchemy import or_
 
 from . import audit, catalog, chat_artifacts, chat_context, chat_skills, probe, secret_store, vaultwarden
-from . import user_icons
+from . import skills_catalog, user_icons
 from .config_formats import recommended_llm
 from .extensions import db, limiter
 from .models import ChatHistory, ChatPreset, ChatPresetServer, ChatPresetShare, ChatToolApproval, User
@@ -984,7 +984,7 @@ def index():
     return render_template(
         "chat.html",
         chat_models=_chat_models(),
-        chat_skills=chat_skills.list_skills(current_app.config.get("SKILLS_DIR", "/usr/share/agent-skills")),
+        chat_skills=skills_catalog.available_skills(),
         has_servers=bool(subscribed),
         strip_servers=strip,
         chat_presets=_presets_payload(current_user),
@@ -1099,6 +1099,12 @@ def _artifact_prompt(items):
 
 def _skills_prompt(body):
     """Load only the administrator-installed skills explicitly selected by the user."""
+    requested = body.get("skills", [])
+    if isinstance(requested, list):
+        enabled = skills_catalog.enabled_slugs()
+        for skill_id in requested:
+            if isinstance(skill_id, str) and skill_id not in enabled:
+                raise ChatError(f"skill '{skill_id}' is not available")
     try:
         selected = chat_skills.load_selected_skills(
             current_app.config.get("SKILLS_DIR", "/usr/share/agent-skills"),

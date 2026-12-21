@@ -14,6 +14,7 @@
     {{ nav_item('catalog.index', _('Overview'), 'M3 4h18v16H3zM7 8h10M7 12h6M7 16h10') }}
     {{ nav_item('catalog.servers', _('MCP servers'), 'M4 5h16M4 12h16M4 19h16M8 5v14', 'catalog.server') }}
     {{ nav_item('catalog.groups', _('Server groups'), 'M12 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5 14a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM19 14a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z') }}
+    {{ nav_item('catalog.skills', _('Skills'), 'M6 4h9l4 4v12H6zM9 12h7M9 16h5') }}
     {{ nav_item('catalog.client_config', _('Client configuration'), 'M12 4v11M8 11l4 4 4-4M5 20h14') }}
     {% if current_user.chat_allowed and chat_available() %}
     <div class="nav-chat-block" id="chat-nav-block">
@@ -34,6 +35,7 @@
     <div class="nav-group-title">{{ _('Registry') }}</div>
     {{ nav_item('admin.servers_list', _('All Servers'), 'M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01', 'admin.server') }}
     {{ nav_item('admin.install_wizard', _('Install New Server'), 'M12 4v12M7 11l5 5 5-5M5 20h14', 'admin.install') }}
+    {{ nav_item('admin.skills', _('Agent Skills'), 'M6 4h9l4 4v12H6zM9 12h7M9 16h5') }}
     {{ nav_item('admin.templates_list', _('Config Templates'), 'M7 3h8l4 4v14H7zM15 3v4h4', 'admin.template') }}
   </div>
   <div class="nav-group">

@@ -32,6 +32,8 @@ from . import appstream_icons
 from . import secret_store
 from . import server_info
 from . import server_instances
+from . import chat_skills
+from . import skills_catalog
 from . import training
 from . import tool_prefix as tool_prefix_rules
 from . import user_icons
@@ -1526,6 +1528,35 @@ def proxy_instances():
         subscription_rows=subscription_rows,
         db_info=_database_info(),
     )
+
+
+@bp.route("/skills", methods=["GET", "POST"])
+@admin_required
+def skills():
+    """Which installed Agent Skills users may choose."""
+    if request.method == "POST":
+        skills_catalog.set_enabled_skills(request.form.getlist("skill_id"))
+        db.session.commit()
+        audit.log_audit_event(
+            "admin_change",
+            "success",
+            user=current_user,
+            error_message="enabled skills: " + ", ".join(sorted(skills_catalog.enabled_slugs())),
+        )
+        flash(_("Skills saved."), "success")
+        return redirect(url_for("admin.skills"))
+
+    rows = []
+    enabled = skills_catalog.enabled_slugs()
+    for skill in skills_catalog.installed_skills():
+        bundle = chat_skills.read_skill_bundle(skills_catalog.skills_dir(), skill["id"])
+        rows.append({
+            **skill,
+            "enabled": skill["id"] in enabled,
+            "has_scripts": bool(bundle and bundle["has_scripts"]),
+            "distributable": bundle is not None,
+        })
+    return render_template("admin/skills.html", skills=rows, skills_dir=skills_catalog.skills_dir())
 
 
 @bp.route("/llm")

@@ -35,6 +35,7 @@ SENSITIVE_ENDPOINTS = frozenset(
         "admin.server_new",
         "admin.server_edit",
         "admin.llm_model_edit",
+        "admin.skills",
         "admin.server_delete",
         "admin.servers_autodetect",
         "admin.install_pip",

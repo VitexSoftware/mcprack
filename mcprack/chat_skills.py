@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
 import re
+import stat
 from pathlib import Path
 
 import yaml
@@ -10,6 +13,18 @@ import yaml
 _SKILL_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 MAX_SKILL_BYTES = 64 * 1024
 MAX_SELECTED_SKILLS = 5
+
+# Limits of a skill bundle handed to the sync clients. mcprack-client enforces
+# the same ones (mcprack_client/skills.py) and refuses anything beyond them.
+MAX_BUNDLE_FILE_BYTES = 256 * 1024
+MAX_BUNDLE_BYTES = 1024 * 1024
+MAX_BUNDLE_FILES = 64
+SCRIPT_SUFFIXES = (".sh", ".py", ".js", ".ts", ".rb", ".pl", ".ps1")
+_BUNDLE_PATH = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*){0,3}$")
+# SKILL.md can make an agent run programs by itself (Claude Code: hooks,
+# allowed-tools, !`command` and ```! blocks). Such a file is a script.
+_ACTIVE_KEYS = frozenset({"hooks", "allowed-tools"})
+_INJECTION = re.compile(r"(^|\s)(!`|```!)")
 
 
 class SkillSelectionError(ValueError):
@@ -106,3 +121,100 @@ def load_selected_skills(directory, skill_ids) -> list[dict]:
             raise SkillSelectionError(f"skill '{skill_id}' is not available")
         loaded.append({key: skill[key] for key in ("id", "name", "content")})
     return loaded
+
+
+def _is_active(text: str) -> bool:
+    """Whether SKILL.md (already validated by _read_skill) can run programs."""
+    if _INJECTION.search(text):
+        return True
+    frontmatter = text.replace("\r\n", "\n")[4:].partition("\n---")[0]
+    try:
+        metadata = yaml.safe_load(frontmatter)
+    except yaml.YAMLError:
+        return True
+    return not isinstance(metadata, dict) or bool(_ACTIVE_KEYS & set(metadata))
+
+
+def bundle_digest(files) -> str:
+    """Fingerprint of a bundle's content, computed identically by the client."""
+    lines = sorted(f"{f['path']}\0{f['sha256']}\0{f['kind']}\n" for f in files)
+    return hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
+
+
+def _bundle_file(skill_dir: Path, path: Path):
+    """One file of a skill as a bundle entry, or None when it is not to be sent."""
+    relative = path.relative_to(skill_dir).as_posix()
+    if not _BUNDLE_PATH.fullmatch(relative):
+        return None
+    try:
+        resolved = path.resolve(strict=True)
+        resolved.relative_to(skill_dir)
+        info = resolved.stat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BUNDLE_FILE_BYTES:
+            return None
+        data = resolved.read_bytes()
+        content = data.decode("utf-8")
+    except (OSError, UnicodeError, ValueError):
+        return None
+    if "\0" in content:
+        return None
+    executable = bool(info.st_mode & 0o111)
+    is_script = (
+        relative.startswith("scripts/")
+        or executable
+        or relative.lower().endswith(SCRIPT_SUFFIXES)
+        or (relative == "SKILL.md" and _is_active(content))
+    )
+    return {
+        "path": relative,
+        "content": content,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "kind": "script" if is_script else "text",
+        "executable": executable,
+    }
+
+
+def read_skill_bundle(directory, skill_id: str, include_scripts: bool = False):
+    """All distributable files of one skill, or None when it is not available.
+
+    Binary, hidden and oversized files and links leading out of the skill are
+    left out. Scripts are only included on request; `has_scripts` says whether
+    there are any. A skill exceeding the bundle limits is not available."""
+    root = _skills_root(directory)
+    skill = _read_skill(root, skill_id)
+    if not skill:
+        return None
+    try:
+        skill_dir = (root / skill_id).resolve(strict=True)
+    except OSError:
+        return None
+
+    files = []
+    total = count = 0
+    has_scripts = False
+    for current, dirs, names in os.walk(skill_dir):  # never follows directory links
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for name in sorted(names):
+            entry = _bundle_file(skill_dir, Path(current) / name)
+            if entry is None:
+                continue
+            if entry["kind"] == "script":
+                has_scripts = True
+                if not include_scripts:
+                    continue
+            count += 1
+            total += len(entry["content"].encode("utf-8"))
+            if count > MAX_BUNDLE_FILES or total > MAX_BUNDLE_BYTES:
+                return None
+            files.append(entry)
+
+    if not any(f["path"] == "SKILL.md" for f in files):
+        return None
+    return {
+        "id": skill["id"],
+        "name": skill["name"],
+        "description": skill["description"],
+        "has_scripts": has_scripts,
+        "digest": bundle_digest(files),
+        "files": files,
+    }

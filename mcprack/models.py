@@ -111,6 +111,7 @@ class User(UserMixin, db.Model):
     selections = db.relationship(
         "UserServerSelection", back_populates="user", cascade="all, delete-orphan"
     )
+    skill_selections = db.relationship("UserSkillSelection", cascade="all, delete-orphan")
     overrides = db.relationship(
         "UserServerOverride", back_populates="user", cascade="all, delete-orphan"
     )
@@ -613,6 +614,28 @@ class UserServerSelection(db.Model):
     server = db.relationship("McpServer", back_populates="selections")
 
 
+class Skill(db.Model):
+    """An Agent Skill known to this instance. Its content lives in SKILLS_DIR;
+    this row only records whether users may have it."""
+
+    __tablename__ = "skills"
+
+    id = db.Column(db.Integer, primary_key=True)
+    slug = db.Column(db.String(64), unique=True, nullable=False)
+    enabled = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
+
+
+class UserSkillSelection(db.Model):
+    __tablename__ = "user_skill_selections"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    skill_id = db.Column(db.Integer, db.ForeignKey("skills.id", ondelete="CASCADE"), primary_key=True)
+    selected_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
+
+    skill = db.relationship("Skill")
+
+
 class UserServerPreference(db.Model):
     """One user's own usage preferences for one server - not configuration
     of the server process (that is UserServerOverride) and independent of
@@ -769,6 +792,7 @@ class AuditLogEntry(db.Model):
         "mfa_change",
         "chat_preset_change",
         "chat_tool_approval",
+        "skills_download",
     )
     RESULTS = ("success", "error")
 

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Agent Skills') }} — mcprack{% endblock %}
+{% block content %}
+<section class="section">
+  <h1>{{ _('Agent Skills') }}</h1>
+  <p class="text-muted">{{ _('Skills installed under %(dir)s. Users can select only the enabled ones.', dir=skills_dir) }}</p>
+  {% if skills %}
+  <form method="post" action="{{ url_for('admin.skills') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="table-scroll">
+      <table class="datatable">
+        <thead><tr><th>{{ _('Enabled') }}</th><th>{{ _('Skill') }}</th><th>{{ _('Description') }}</th></tr></thead>
+        <tbody>
+          {% for skill in skills %}
+          <tr>
+            <td><input type="checkbox" name="skill_id" value="{{ skill.id }}" id="skill-{{ skill.id }}"{% if skill.enabled %} checked{% endif %}></td>
+            <td><label for="skill-{{ skill.id }}">{{ skill.name }}</label>
+              {% if skill.has_scripts %} <span class="badge badge-warning">{{ _('scripts') }}</span>{% endif %}
+              {% if not skill.distributable %} <span class="badge badge-warning">{{ _('too large to sync') }}</span>{% endif %}
+            </td>
+            <td>{{ skill.description }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <button type="submit" class="btn btn-primary">{{ _('Save') }}</button>
+  </form>
+  {% else %}
+  <p class="text-muted">{{ _('No skills are installed.') }}</p>
+  {% endif %}
+</section>
+{% endblock %}

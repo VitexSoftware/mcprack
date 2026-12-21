@@ -3957,3 +3957,40 @@ msgstr "Agent na programovanie v termináli. mcprack-sync-omp pridá vaše MCP s
 #: mcprack/templates/_config_paths.html
 msgid "Profile"
 msgstr "Profil"
+
+msgid "Agent Skills"
+msgstr "Agent Skills"
+
+msgid "Skills saved."
+msgstr "Skills uložené."
+
+msgid "Agent Skills you select here are written to your AI client by mcprack-sync, next to your MCP servers. Scripts that belong to a skill are only synced to machines where you allow them."
+msgstr "Agent Skills, ktoré si tu vyberiete, zapíše mcprack-sync do vášho AI klienta vedľa MCP serverov. Skripty patriace ku skillu sa synchronizujú len na stroje, kde ich povolíte."
+
+msgid "Skill"
+msgstr "Skill"
+
+msgid "Save selection"
+msgstr "Uložiť výber"
+
+msgid "Selection saved."
+msgstr "Výber uložený."
+
+msgid "No skills are available. An administrator enables them on the Agent Skills page."
+msgstr "Žiadne skills nie sú k dispozícii. Povoľuje ich správca na stránke Agent Skills."
+
+#, python-format
+msgid "Skills installed under %(dir)s. Users can select only the enabled ones."
+msgstr "Skills nainštalované v %(dir)s. Používatelia si môžu vybrať len povolené."
+
+msgid "Enabled"
+msgstr "Povolené"
+
+msgid "scripts"
+msgstr "skripty"
+
+msgid "too large to sync"
+msgstr "príliš veľký na synchronizáciu"
+
+msgid "No skills are installed."
+msgstr "Nie sú nainštalované žiadne skills."

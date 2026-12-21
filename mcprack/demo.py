@@ -25,6 +25,7 @@ BLOCKED_ENDPOINTS = frozenset(
         "admin.server_new",
         "admin.server_edit",
         "admin.llm_model_edit",
+        "admin.skills",
         "admin.servers_autodetect",
         "admin.server_delete",
         # private instances and icons: the demo login is shared and public
@@ -118,6 +119,9 @@ REVIEWED_SAFE = {
     # per-user catalog state - overrides are constrained by env_policy
     # (DEMO_MODE additionally limits them to keys the server declares)
     "catalog.selection": "chooses among already registered servers",
+    "catalog.skills": "chooses among skills an administrator already enabled",
+    "api.me_skill_selections_set": "chooses among skills an administrator already enabled",
+    "api.me_skill_selection_change": "chooses among skills an administrator already enabled",
     "catalog.override": "per-user env values, validated by env_policy",
     "catalog.request_server_access": "records an access request for administrator review",
     "catalog.server_subscription": "adds or removes the caller's own selection of a permitted server",

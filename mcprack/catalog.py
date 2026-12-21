@@ -37,6 +37,7 @@ from . import env_detection
 from . import env_policy
 from . import health
 from . import server_instances
+from . import skills_catalog
 from . import secret_store
 from . import telemetry
 from . import user_icons
@@ -1536,6 +1537,22 @@ def set_user_selection(user_id, submitted_ids):
         db.session.add(UserServerSelection(user_id=user_id, server_id=server_id))
 
     return submitted_ids
+
+
+@bp.route("/skills", methods=["GET", "POST"])
+@login_required
+def skills():
+    """The user's choice of Agent Skills, synced to their clients."""
+    if request.method == "POST":
+        skills_catalog.set_user_skill_selection(current_user.id, request.form.getlist("skill_id"))
+        db.session.commit()
+        flash(_("Selection saved."), "success")
+        return redirect(url_for("catalog.skills"))
+    selected = skills_catalog.selected_slugs(current_user.id)
+    return render_template(
+        "skills.html",
+        skills=[{**s, "selected": s["id"] in selected} for s in skills_catalog.available_skills()],
+    )
 
 
 @bp.route("/selection", methods=["POST"])
