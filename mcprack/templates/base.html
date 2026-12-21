@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{ current_locale() }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -45,9 +45,9 @@
       {% if current_user.is_authenticated %}
         <div class="header-user">
           <div class="language-switcher">
-            <a href="{{ url_for('auth.set_locale', locale='en') }}" title="English" class="lang-link {{ 'active' if session.get('locale', 'en') == 'en' }}">EN</a>
-            <a href="{{ url_for('auth.set_locale', locale='cs') }}" title="Čeština" class="lang-link {{ 'active' if session.get('locale') == 'cs' }}">CS</a>
-            <a href="{{ url_for('auth.set_locale', locale='sk') }}" title="Slovenčina" class="lang-link {{ 'active' if session.get('locale') == 'sk' }}">SK</a>
+            <a href="{{ url_for('auth.set_locale', locale='en') }}" title="English" class="lang-link {{ 'active' if current_locale() == 'en' }}">EN</a>
+            <a href="{{ url_for('auth.set_locale', locale='cs') }}" title="Čeština" class="lang-link {{ 'active' if current_locale() == 'cs' }}">CS</a>
+            <a href="{{ url_for('auth.set_locale', locale='sk') }}" title="Slovenčina" class="lang-link {{ 'active' if current_locale() == 'sk' }}">SK</a>
           </div>
           <button type="button" class="theme-toggle" aria-label="Toggle light/dark theme" title="Toggle light/dark theme">
             <span class="icon-light" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></span>
@@ -77,9 +77,9 @@
       {% else %}
         <div class="flex-gap flex-center">
           <div class="language-switcher">
-            <a href="{{ url_for('auth.set_locale', locale='en') }}" title="English" class="lang-link {{ 'active' if session.get('locale', 'en') == 'en' }}">EN</a>
-            <a href="{{ url_for('auth.set_locale', locale='cs') }}" title="Čeština" class="lang-link {{ 'active' if session.get('locale') == 'cs' }}">CS</a>
-            <a href="{{ url_for('auth.set_locale', locale='sk') }}" title="Slovenčina" class="lang-link {{ 'active' if session.get('locale') == 'sk' }}">SK</a>
+            <a href="{{ url_for('auth.set_locale', locale='en') }}" title="English" class="lang-link {{ 'active' if current_locale() == 'en' }}">EN</a>
+            <a href="{{ url_for('auth.set_locale', locale='cs') }}" title="Čeština" class="lang-link {{ 'active' if current_locale() == 'cs' }}">CS</a>
+            <a href="{{ url_for('auth.set_locale', locale='sk') }}" title="Slovenčina" class="lang-link {{ 'active' if current_locale() == 'sk' }}">SK</a>
           </div>
           <button type="button" class="theme-toggle" aria-label="Toggle light/dark theme" title="Toggle light/dark theme">
             <span class="icon-light" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></span>

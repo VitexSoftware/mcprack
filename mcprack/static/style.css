@@ -1305,7 +1305,9 @@ tr.row-warn {
 }
 
 .aggregate-url {
-  font-size: calc(var(--fs-xs) * 2);
+  font-size: var(--fs-sm, 0.875rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ========================================
@@ -3796,3 +3798,26 @@ input[type="submit"]:active:not(:disabled) {
 .chat-artifacts-head { justify-content: flex-start; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
 .chat-artifacts-head .btn { margin: 0; }
 #chat-artifacts-delete-all { margin-left: auto; }
+
+
+/* Overview page: group URL cards and client config cards */
+.page-head { padding-block: var(--space-sm); }
+.group-url-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr)); gap: var(--space-md); }
+.group-url-card { display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-border); border-radius: var(--border-radius-md); min-width: 0; }
+.group-url-title { font-size: var(--fs-md, 1rem); }
+.group-url-card .connector-field { flex-wrap: nowrap; }
+.group-url-card .copy-btn { flex-shrink: 0; }
+.group-url-card .group-members { min-height: 0; margin-top: auto; }
+.group-url-card .group-member { width: 32px; height: 32px; }
+.group-url-card .group-member img { width: 22px; height: 22px; }
+.auth-note { margin-bottom: var(--space-md); font-size: var(--fs-sm, 0.875rem); }
+.auth-note summary { cursor: pointer; color: var(--color-text-secondary); }
+.auth-note .note-box { margin-top: var(--space-xs); }
+.action-links { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); }
+.client-card { display: flex; flex-direction: column; gap: var(--space-xs); }
+.client-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); }
+.client-card-head h4 { margin: 0; }
+.client-card p { margin-bottom: 0; }
+.client-card-actions { margin-top: auto; display: flex; flex-wrap: wrap; }
+.client-card-actions .btn { flex: 1 1 auto; }
+.client-more summary, .client-card .config-paths summary { cursor: pointer; font-size: var(--fs-sm, 0.875rem); color: var(--color-text-secondary); }

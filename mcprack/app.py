@@ -447,6 +447,9 @@ def create_app(config_object=Config):
     app.jinja_env.globals["app_version"] = get_version()
     app.jinja_env.globals["server_icon_url"] = user_icons.url
     app.jinja_env.globals["docs_urls"] = DOCS_URLS
+    # Same resolution as Babel uses, so the language switcher shows the language
+    # actually rendered (not only an explicit session choice).
+    app.jinja_env.globals["current_locale"] = lambda: str(get_locale())
 
     register_cli(app)
     register_static_routes(app)

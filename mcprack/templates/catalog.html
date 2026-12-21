@@ -2,7 +2,7 @@
 {% block title %}{{ _('Overview') }} — mcprack{% endblock %}
 {% block content %}
 
-<section class="section">
+<section class="section page-head">
   <h1>{{ _('MCP overview') }}</h1>
   <p class="text-muted mb-0">{{ _('Your connected MCP services and aggregate endpoint.') }}</p>
 </section>
@@ -10,17 +10,20 @@
 {% if group_cards %}
 <section class="section">
   <h2>{{ _('Group MCP URLs') }}</h2>
-  {% include "_proxy_auth_note.html" %}
-  <p class="text-muted">{{ _('Each server group has its own aggregate URL containing only its members. Create or edit groups to control which tools a client sees (useful for small context windows).') }}</p>
+  <p class="text-muted text-sm">{{ _('Each server group has its own aggregate URL containing only its members. Create or edit groups to control which tools a client sees (useful for small context windows).') }}</p>
+  <details class="auth-note">
+    <summary>{{ _('How do these URLs authenticate?') }}</summary>
+    {% include "_proxy_auth_note.html" %}
+  </details>
   <div class="group-url-cards">
     {% for group in group_cards %}
     <article class="group-url-card">
       <div class="group-card-head">
-        <h3 class="m-0"><a href="{{ url_for('catalog.groups', group=group.id) }}">{{ group.name }}</a></h3>
+        <h3 class="m-0 group-url-title"><a href="{{ url_for('catalog.groups', group=group.id) }}">{{ group.name }}</a></h3>
         <small class="text-muted">{{ _('%(count)s servers', count=group.members|length) }}</small>
       </div>
       <div class="connector-field">
-        <code class="connector-value connector-url aggregate-url">{{ group.url }}</code>
+        <code class="connector-value connector-url aggregate-url" title="{{ group.url }}">{{ group.url }}</code>
         <button type="button" class="btn btn-secondary copy-btn" data-copy-value="{{ group.url }}">{{ _('Copy URL') }}</button>
       </div>
       <div class="group-members group-view mt-sm">
@@ -49,164 +52,45 @@
 </section>
 {% endif %}
 
+{% macro client_card(key, title, desc, per_server=False, recommended=False) %}
+    <div class="client-card{% if recommended %} client-card-recommended{% endif %}">
+      <div class="client-card-head">
+        <h4>{{ title }}</h4>
+        {% if recommended %}<span class="badge badge-success">{{ _('Recommended') }}</span>{% endif %}
+      </div>
+      <p class="text-sm text-muted">{{ desc }}</p>
+      {{ caller() if caller else '' }}
+      <div class="client-card-actions">
+        <a href="{{ url_for('catalog.download', client=key) }}" class="btn btn-secondary" download>⬇️ {{ _('Download') }}</a>
+        <a href="{{ url_for('catalog.view', client=key) }}" class="btn btn-secondary">{{ _('View & Copy') }}</a>
+      </div>
+      {% if per_server %}
+      <details class="client-more">
+        <summary>{{ _('Config with one URL per server') }}</summary>
+        <div class="client-card-actions mt-sm">
+          <a href="{{ url_for('catalog.download', client=key, mode='servers') }}" class="btn btn-secondary" download>⬇️ {{ _('Download') }}</a>
+          <a href="{{ url_for('catalog.view', client=key, mode='servers') }}" class="btn btn-secondary">{{ _('View & Copy') }}</a>
+        </div>
+      </details>
+      {% endif %}
+      {% with client=key %}{% include "_config_paths.html" %}{% endwith %}
+    </div>
+{% endmacro %}
+
 <section class="section">
   <h2>{{ _('Download Your Config') }}</h2>
-  <p class="text-muted">{{ _('Download or copy the config for your AI client:') }}</p>
+  <p class="text-muted text-sm">{{ _('Download or copy the config for your AI client:') }}</p>
   <div class="action-links">
-    <div class="client-card{% if recommended_agent == 'cline' %} client-card-recommended{% endif %}">
-      <h4>Cline CLI{% if recommended_agent == 'cline' %} <span class="badge badge-success">{{ _('Recommended') }}</span>{% endif %}</h4>
-      <p class="text-sm text-muted">{{ _('Autonomous coding agent for the terminal (package cline-client). mcprack-sync-cline sets it up in one step: your MCP servers and the recommended LLM.') }}</p>
-      {% if recommended_llm %}
-      <p class="text-sm">{{ _('Recommended LLM:') }} <code>{{ recommended_llm.model }}</code> @ <code>{{ recommended_llm.base_url }}</code></p>
-      {% endif %}
-      <div class="client-card-actions">
-        <a href="{{ url_for('catalog.download', client='cline') }}" class="btn btn-secondary" download>
-          ⬇️ {{ _('Download Config') }}
-        </a>
-        <a href="{{ url_for('catalog.view', client='cline') }}" class="btn btn-secondary">
-          {{ _('View & Copy') }}
-        </a>
-      </div>
-      {% set client = 'cline' %}
-      {% include "_config_paths.html" %}
-    </div>
-
-    <div class="client-card">
-      <h4>Hermes Agent</h4>
-      <p class="text-sm text-muted">{{ _('Self-improving agent from Nous Research. Uses mcprack both for MCP servers and, through the LLM gateway, for models with pricing and usage tracking.') }}</p>
-      <div class="client-card-actions">
-        <a href="{{ url_for('catalog.download', client='hermes') }}" class="btn btn-secondary" download>
-          ⬇️ {{ _('Download Config') }}
-        </a>
-        <a href="{{ url_for('catalog.view', client='hermes') }}" class="btn btn-secondary">
-          {{ _('View & Copy') }}
-        </a>
-      </div>
-      {% set client = 'hermes' %}
-      {% include "_config_paths.html" %}
-    </div>
-
-    <div class="client-card">
-      <h4>OpenCode</h4>
-      <p class="text-sm text-muted">{{ _('Open-source terminal coding agent (opencode.ai). Uses mcprack both for MCP servers and, through the LLM gateway, for models with pricing and usage tracking.') }}</p>
-      <div class="client-card-actions">
-        <a href="{{ url_for('catalog.download', client='opencode') }}" class="btn btn-secondary" download>
-          ⬇️ {{ _('Download Config') }}
-        </a>
-        <a href="{{ url_for('catalog.view', client='opencode') }}" class="btn btn-secondary">
-          {{ _('View & Copy') }}
-        </a>
-      </div>
-      {% set client = 'opencode' %}
-      {% include "_config_paths.html" %}
-    </div>
-
-    <div class="client-card">
-      <h4>Claude Desktop</h4>
-      <p class="text-sm text-muted">{{ _('Works with Claude for Desktop application.') }}</p>
-      <div class="client-card-actions">
-        <a href="{{ url_for('catalog.download', client='claude') }}" class="btn btn-secondary" download>
-          ⬇️ {{ _('Download Config') }}
-        </a>
-        <a href="{{ url_for('catalog.view', client='claude') }}" class="btn btn-secondary">
-          {{ _('View & Copy') }}
-        </a>
-      </div>
-      <div class="client-card-actions mt-sm">
-        <a href="{{ url_for('catalog.download', client='claude', mode='servers') }}" class="btn btn-secondary" download>
-          ⬇️ {{ _('Config with one URL per server') }}
-        </a>
-        <a href="{{ url_for('catalog.view', client='claude', mode='servers') }}" class="btn btn-secondary">
-          {{ _('View & Copy') }}
-        </a>
-      </div>
-      {% set client = 'claude' %}
-      {% include "_config_paths.html" %}
-    </div>
-
-    <div class="client-card">
-      <h4>Claude Code</h4>
-      <p class="text-sm text-muted">{{ _('A .mcp.json without secrets, plus claude mcp add commands. Needs an API token in MCPRACK_TOKEN.') }}</p>
-      <div class="client-card-actions">
-        <a href="{{ url_for('catalog.download', client='claude-code') }}" class="btn btn-secondary" download>
-          ⬇️ {{ _('Download Config') }}
-        </a>
-        <a href="{{ url_for('catalog.view', client='claude-code') }}" class="btn btn-secondary">
-          {{ _('View & Copy') }}
-        </a>
-      </div>
-      <div class="client-card-actions mt-sm">
-        <a href="{{ url_for('catalog.download', client='claude-code', mode='servers') }}" class="btn btn-secondary" download>
-          ⬇️ {{ _('Config with one URL per server') }}
-        </a>
-        <a href="{{ url_for('catalog.view', client='claude-code', mode='servers') }}" class="btn btn-secondary">
-          {{ _('View & Copy') }}
-        </a>
-      </div>
-      {% set client = 'claude-code' %}
-      {% include "_config_paths.html" %}
-    </div>
-
-    <div class="client-card">
-      <h4>GitHub Copilot / VS Code</h4>
-      <p class="text-sm text-muted">{{ _('Works with VS Code Copilot and other GitHub Copilot clients.') }}</p>
-      <div class="client-card-actions">
-        <a href="{{ url_for('catalog.download', client='vscode') }}" class="btn btn-secondary" download>
-          ⬇️ {{ _('Download Config') }}
-        </a>
-        <a href="{{ url_for('catalog.view', client='vscode') }}" class="btn btn-secondary">
-          {{ _('View & Copy') }}
-        </a>
-      </div>
-      <div class="client-card-actions mt-sm">
-        <a href="{{ url_for('catalog.download', client='vscode', mode='servers') }}" class="btn btn-secondary" download>
-          ⬇️ {{ _('Config with one URL per server') }}
-        </a>
-        <a href="{{ url_for('catalog.view', client='vscode', mode='servers') }}" class="btn btn-secondary">
-          {{ _('View & Copy') }}
-        </a>
-      </div>
-      {% set client = 'vscode' %}
-      {% include "_config_paths.html" %}
-    </div>
-
-    <div class="client-card">
-      <h4>Cursor</h4>
-      <p class="text-sm text-muted">{{ _('Works with the Cursor IDE MCP settings.') }}</p>
-      <div class="client-card-actions">
-        <a href="{{ url_for('catalog.download', client='cursor') }}" class="btn btn-secondary" download>
-          ⬇️ {{ _('Download Config') }}
-        </a>
-        <a href="{{ url_for('catalog.view', client='cursor') }}" class="btn btn-secondary">
-          {{ _('View & Copy') }}
-        </a>
-      </div>
-      <div class="client-card-actions mt-sm">
-        <a href="{{ url_for('catalog.download', client='cursor', mode='servers') }}" class="btn btn-secondary" download>
-          ⬇️ {{ _('Config with one URL per server') }}
-        </a>
-        <a href="{{ url_for('catalog.view', client='cursor', mode='servers') }}" class="btn btn-secondary">
-          {{ _('View & Copy') }}
-        </a>
-      </div>
-      {% set client = 'cursor' %}
-      {% include "_config_paths.html" %}
-    </div>
-
-    <div class="client-card">
-      <h4>Mistral Vibe</h4>
-      <p class="text-sm text-muted">{{ _('Use mcprack-sync-vibe to synchronize your MCP servers from mcprack directly into Mistral Vibe config. Supports API tokens and OAuth.') }}</p>
-      <div class="client-card-actions">
-        <a href="{{ url_for('catalog.download', client='vibe') }}" class="btn btn-secondary" download>
-          ⬇️ {{ _('Download Config') }}
-        </a>
-        <a href="{{ url_for('catalog.view', client='vibe') }}" class="btn btn-secondary">
-          {{ _('View & Copy') }}
-        </a>
-      </div>
-      {% set client = 'vibe' %}
-      {% include "_config_paths.html" %}
-    </div>
+    {% call client_card('cline', 'Cline CLI', _('Autonomous coding agent for the terminal (package cline-client). mcprack-sync-cline sets it up in one step: your MCP servers and the recommended LLM.'), recommended=(recommended_agent == 'cline')) %}
+      {% if recommended_llm %}<p class="text-sm">{{ _('Recommended LLM:') }} <code>{{ recommended_llm.model }}</code></p>{% endif %}
+    {% endcall %}
+    {{ client_card('hermes', 'Hermes Agent', _('Self-improving agent from Nous Research. Uses mcprack both for MCP servers and, through the LLM gateway, for models with pricing and usage tracking.')) }}
+    {{ client_card('opencode', 'OpenCode', _('Open-source terminal coding agent (opencode.ai). Uses mcprack both for MCP servers and, through the LLM gateway, for models with pricing and usage tracking.')) }}
+    {{ client_card('claude', 'Claude Desktop', _('Works with Claude for Desktop application.'), per_server=True) }}
+    {{ client_card('claude-code', 'Claude Code', _('A .mcp.json without secrets, plus claude mcp add commands. Needs an API token in MCPRACK_TOKEN.'), per_server=True) }}
+    {{ client_card('vscode', 'GitHub Copilot / VS Code', _('Works with VS Code Copilot and other GitHub Copilot clients.'), per_server=True) }}
+    {{ client_card('cursor', 'Cursor', _('Works with the Cursor IDE MCP settings.'), per_server=True) }}
+    {{ client_card('vibe', 'Mistral Vibe', _('Use mcprack-sync-vibe to synchronize your MCP servers from mcprack directly into Mistral Vibe config. Supports API tokens and OAuth.')) }}
   </div>
 </section>
 

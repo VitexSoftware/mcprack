@@ -328,10 +328,6 @@ msgstr "Pre pokračovanie potvrďte prosím svoje heslo. Vaše zmeny neboli ulo�
 msgid "Where to put this file"
 msgstr "Kam tento súbor uložiť"
 
-#: mcprack/templates/_config_paths.html:6
-msgid "Hermes Agent — merge the \"mcp_servers\" key into this file; secrets such as MCPRACK_TOKEN and MCPRACK_LLM_KEY go to ~/.hermes/.env:"
-msgstr ""
-
 #: mcprack/templates/_config_paths.html:9
 #: mcprack/templates/_config_paths.html:20
 #: mcprack/templates/_config_paths.html:43
@@ -1112,10 +1108,6 @@ msgstr "Stiahnuť konfiguráciu"
 msgid "View & Copy"
 msgstr "Zobraziť a kopírovať"
 
-#: mcprack/templates/catalog.html:68
-msgid "Self-improving agent from Nous Research. Uses mcprack both for MCP servers and, through the LLM gateway, for models with pricing and usage tracking."
-msgstr ""
-
 #: mcprack/templates/catalog.html:83
 msgid "Works with Claude for Desktop application."
 msgstr "Funguje s aplikáciou Claude pre počítač."
@@ -1339,11 +1331,6 @@ msgstr "Súbory chatu"
 #, fuzzy
 msgid "Remove"
 msgstr "Odobrať tému"
-
-#: mcprack/templates/chat.html:122
-#, fuzzy
-msgid "Download"
-msgstr "Stiahnuť súbor"
 
 #: mcprack/templates/admin/template_form.html:42
 #: mcprack/templates/admin/user_form.html:171
@@ -3728,3 +3715,102 @@ msgstr "Zobrazí sa pod položkou Chat v menu pracovného priestoru."
 
 msgid "Chat name"
 msgstr "Názov chatu"
+
+#: mcprack/templates/catalog.html
+msgid "Create a group"
+msgstr "Vytvoriť skupinu"
+
+#: mcprack/templates/catalog.html
+msgid "Download"
+msgstr "Stiahnuť"
+
+#: mcprack/templates/catalog.html
+msgid ""
+"Each server group has its own aggregate URL containing only its members. "
+"Create or edit groups to control which tools a client sees (useful for "
+"small context windows)."
+msgstr ""
+"Každá skupina serverov má vlastnú agregovanú URL iba so svojimi členmi. "
+"Úpravou skupín určíte, ktoré nástroje klient uvidí (hodí sa pre malé "
+"kontextové okno)."
+
+#: mcprack/templates/catalog.html
+msgid "Global (Linux / macOS)"
+msgstr "Globálne (Linux / macOS)"
+
+#: mcprack/templates/catalog.html
+msgid "Group MCP URLs"
+msgstr "URL skupín MCP"
+
+#: mcprack/templates/catalog.html
+msgid ""
+"Hermes Agent — merge the \"mcp_servers\" key into this file; secrets such"
+" as MCPRACK_TOKEN and MCPRACK_LLM_KEY go to ~/.hermes/.env:"
+msgstr ""
+"Hermes Agent — kľúč \"mcp_servers\" zlúčte do tohto súboru; tajomstvá ako"
+" MCPRACK_TOKEN a MCPRACK_LLM_KEY patria do ~/.hermes/.env:"
+
+#: mcprack/templates/catalog.html
+msgid "How do these URLs authenticate?"
+msgstr "Ako sa tieto URL overujú?"
+
+#: mcprack/templates/catalog.html
+msgid ""
+"MCP OAuth is enabled: group aggregate URLs have no secret in the path. "
+"Your client will open a browser login the first time it connects."
+msgstr ""
+"MCP OAuth je zapnutý: agregované URL skupín nemajú v ceste žiadne "
+"tajomstvo. Klient pri prvom pripojení otvorí prihlásenie v prehliadači."
+
+#: mcprack/templates/catalog.html
+msgid "Manage groups"
+msgstr "Spravovať skupiny"
+
+#: mcprack/templates/catalog.html
+msgid "No group MCP URLs yet"
+msgstr "Zatiaľ žiadne URL skupín MCP"
+
+#: mcprack/templates/catalog.html
+msgid ""
+"Open-source terminal coding agent (opencode.ai). Uses mcprack both for "
+"MCP servers and, through the LLM gateway, for models with pricing and "
+"usage tracking."
+msgstr ""
+"Open-source programovací agent pre terminál (opencode.ai). Z mcprack "
+"berie MCP servery aj modely cez LLM bránu, vrátane cien a sledovania "
+"spotreby."
+
+#: mcprack/templates/catalog.html
+msgid ""
+"OpenCode — merge the \"mcp\" key into this file; the secrets "
+"MCPRACK_TOKEN and MCPRACK_LLM_KEY are read from your environment:"
+msgstr ""
+"OpenCode — kľúč \"mcp\" zlúčte do tohto súboru; tajomstvá MCPRACK_TOKEN a"
+" MCPRACK_LLM_KEY sa čítajú z prostredia:"
+
+#: mcprack/templates/catalog.html
+msgid ""
+"Self-improving agent from Nous Research. Uses mcprack both for MCP "
+"servers and, through the LLM gateway, for models with pricing and usage "
+"tracking."
+msgstr ""
+"Sebazdokonaľujúci agent od Nous Research. Z mcprack berie MCP servery aj "
+"modely cez LLM bránu, vrátane cien a sledovania spotreby."
+
+#: mcprack/templates/catalog.html
+msgid ""
+"The default aggregate URL was removed. To connect a client to several MCP"
+" servers through one URL, create a server group and put your subscribed "
+"servers in it."
+msgstr ""
+"Predvolená agregovaná URL bola odstránená. Ak chcete klienta pripojiť k "
+"viacerým MCP serverom cez jednu URL, vytvorte skupinu a vložte do nej "
+"odoberané servery."
+
+#: mcprack/templates/catalog.html
+msgid ""
+"Use mcprack-sync-vibe to synchronize your MCP servers from mcprack "
+"directly into Mistral Vibe config. Supports API tokens and OAuth."
+msgstr ""
+"Nástroj mcprack-sync-vibe synchronizuje vaše MCP servery z mcprack priamo"
+" do konfigurácie Mistral Vibe. Podporuje API tokeny aj OAuth."
