@@ -4,6 +4,17 @@
 <h1>{{ _('Source LLM diagnostics') }}</h1>
 <p>{{ _('The upstream LLMs behind the LLM gateway (llama-server, OpenRouter) and whether mcprack can reach them. They are configured with LLM_UPSTREAM_* and LLM_OPENROUTER_* in /etc/mcprack/env; further llama.cpp servers on the LLM backends page.') }}</p>
 
+{% if threads and not threads.enough %}
+<div class="flash flash-warning flash-block" role="alert">
+  <strong>{{ _('GUNICORN_THREADS is too small for the services mcprack provides.') }}</strong>
+  <p>{{ _('%(total)s threads are available (%(workers)s workers × %(threads)s), at least %(required)s are needed. Calls will queue and time out.', total=threads.total, workers=threads.workers, threads=threads.threads, required=threads.required) }}</p>
+  <p>{{ _('Needed: %(llm)s for the LLM backends, %(aggregate)s for one aggregate request over %(servers)s MCP servers, %(reserve)s for the web interface.', llm=threads.llm_slots, aggregate=threads.aggregate, servers=threads.servers, reserve=threads.reserve) }}</p>
+  <p>{{ _('Run "systemctl edit mcprack", add the lines below and restart mcprack:') }}</p>
+  <pre><code>[Service]
+Environment=GUNICORN_THREADS={{ threads.suggested_threads }}</code></pre>
+</div>
+{% endif %}
+
 <section class="section">
   <h2>{{ _('Configured sources') }}</h2>
   {% if upstreams %}

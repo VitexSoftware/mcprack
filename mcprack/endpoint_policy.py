@@ -75,7 +75,17 @@ def destination_errors(url: str | None) -> list[str]:
     if current_app.config.get("BACKEND_ALLOW_LINK_LOCAL", False):
         return errors
 
-    name = hostname.rstrip(".").lower()
+    # Check the host the client will connect to, not its spelling: urllib
+    # decodes %xx in a host, and the resolver reads fullwidth digits and
+    # ideographic dots as ASCII.
+    if "%" in hostname:
+        errors.append("Percent-encoding is not allowed in the host.")
+        return errors
+    try:
+        name = hostname.encode("idna").decode("ascii").rstrip(".").lower()
+    except UnicodeError:
+        errors.append("The host name is not valid.")
+        return errors
     if name in _METADATA_NAMES:
         errors.append("That host name is a cloud metadata service - it is never a legitimate MCP backend.")
     try:

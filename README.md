@@ -1330,6 +1330,11 @@ sync` (vitex#218).
 
   then `systemctl daemon-reload && systemctl restart mcprack`.
 - Check: `ps -o args -C gunicorn` shows `--worker-class gthread --threads N`.
+- **Admin → System → Source LLM Diagnostics** warns when the running gunicorn
+  has fewer threads than: the `max_parallel` of all enabled LLM backends
+  + 1 + 3 × the most servers any user has selected + 4 for the web UI, and
+  says which `GUNICORN_THREADS` to set. It is a minimum for one aggregate user
+  at a time.
 - Size: total threads (workers × `GUNICORN_THREADS`) ≥ concurrent aggregate
   users × (1 + 3 × their servers), plus the web UI.
 

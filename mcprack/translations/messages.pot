@@ -2628,3 +2628,17 @@ msgstr ""
 
 msgid "unchanged"
 msgstr ""
+
+msgid "GUNICORN_THREADS is too small for the services mcprack provides."
+msgstr ""
+
+#, python-format
+msgid "%(total)s threads are available (%(workers)s workers × %(threads)s), at least %(required)s are needed. Calls will queue and time out."
+msgstr ""
+
+#, python-format
+msgid "Needed: %(llm)s for the LLM backends, %(aggregate)s for one aggregate request over %(servers)s MCP servers, %(reserve)s for the web interface."
+msgstr ""
+
+msgid "Run \"systemctl edit mcprack\", add the lines below and restart mcprack:"
+msgstr ""

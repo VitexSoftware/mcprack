@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from mcprack import llm_backends, llm_gateway
+from mcprack.endpoint_policy import destination_errors
 from mcprack.extensions import db
 from mcprack.models import ApiToken, LlmBackend, LlmInflight, LlmModel, LlmUsage, User
 
@@ -451,3 +452,13 @@ def test_key_with_a_line_break_is_refused_without_echoing_it(app):
         llm_backends.save_backend(None, {"name": "gpu", "base_url": "http://10.0.0.2:8080/v1",
                                          "api_key": "first\nsecond"})
     assert "first" not in str(error.value)
+
+
+@pytest.mark.parametrize("host", [
+    "169.254.169.25%34",
+    "%31%36%39.254.169.254",
+    "\uff11\uff16\uff19.254.169.254",
+    "169\u3002254\u3002169\u3002254",
+])
+def test_disguised_metadata_address_is_refused(app, host):
+    assert destination_errors(f"http://{host}/v1")

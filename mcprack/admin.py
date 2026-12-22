@@ -1602,7 +1602,7 @@ def llm_diagnostics():
     """Status and on-demand connectivity test of the LLM gateway's upstream
     ("source") LLMs - the page behind System → Source LLM Diagnostics. The POST
     only asks each upstream for its model list; nothing is changed."""
-    from . import llm_backends, llm_gateway
+    from . import capacity, llm_backends, llm_gateway
     from .models import LlmModel
 
     checks = llm_gateway.diagnose() if request.method == "POST" else None
@@ -1612,10 +1612,12 @@ def llm_diagnostics():
         counts["total"] += 1
         counts["available"] += 1 if model.available else 0
         counts["enabled"] += 1 if model.enabled and model.available else 0
+    backends = llm_backends.targets()
     return render_template(
         "admin/llm_diagnostics.html",
         upstreams=llm_gateway.upstreams(),
-        backends=llm_backends.targets(),
+        backends=backends,
+        threads=capacity.thread_report(sum(b.max_parallel for b in backends)),
         checks=checks,
         inventory=inventory,
     )

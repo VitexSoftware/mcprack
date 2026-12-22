@@ -4106,3 +4106,17 @@ msgstr "selhalo"
 
 msgid "unchanged"
 msgstr "beze změny"
+
+msgid "GUNICORN_THREADS is too small for the services mcprack provides."
+msgstr "GUNICORN_THREADS je pro služby poskytované mcprackem příliš malé."
+
+#, python-format
+msgid "%(total)s threads are available (%(workers)s workers × %(threads)s), at least %(required)s are needed. Calls will queue and time out."
+msgstr "K dispozici je %(total)s vláken (%(workers)s workerů × %(threads)s), potřeba je alespoň %(required)s. Volání budou čekat ve frontě a vyprší jim čas."
+
+#, python-format
+msgid "Needed: %(llm)s for the LLM backends, %(aggregate)s for one aggregate request over %(servers)s MCP servers, %(reserve)s for the web interface."
+msgstr "Potřeba: %(llm)s pro LLM backendy, %(aggregate)s pro jeden agregovaný požadavek přes MCP servery (%(servers)s), %(reserve)s pro webové rozhraní."
+
+msgid "Run \"systemctl edit mcprack\", add the lines below and restart mcprack:"
+msgstr "Spusťte „systemctl edit mcprack“, přidejte řádky níže a restartujte mcprack:"
