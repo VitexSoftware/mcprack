@@ -1550,7 +1550,7 @@ def test_llama_cpp_overflow_errors_are_recognised(monkeypatch, detail, counts):
     def fake_urlopen(req, timeout):
         raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(detail.encode()))
 
-    monkeypatch.setattr(chat.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(chat.endpoint_policy, "open_without_redirects", fake_urlopen)
     with pytest.raises(chat.ContextOverflow) as info:
         chat._llm_request({"base_url": "http://llm.test/v1", "api_key": "none"}, {}, 1)
     assert (info.value.used, info.value.limit) == counts

@@ -18,6 +18,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
+import urllib.request
 from urllib.parse import urlsplit
 
 from flask import current_app
@@ -96,6 +97,20 @@ def destination_errors(url: str | None) -> list[str]:
     if address.is_multicast:
         errors.append("Multicast addresses are not destinations.")
     return errors
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D102
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def open_without_redirects(req, timeout):
+    """urlopen() that raises HTTPError on a 3xx: a redirect would lead past the
+    destination check and take the Authorization header with it."""
+    return _OPENER.open(req, timeout=timeout)
 
 
 def url_errors(url: str | None) -> list[str]:

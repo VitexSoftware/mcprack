@@ -394,3 +394,60 @@ def test_usage_by_backend_is_for_administrators(app, client, key, admin, servers
     assert [row["key"] for row in rows] == ["one"]
     mine = client.get("/api/v1/me/llm/usage?group_by=backend", headers=key).get_json()["data"]
     assert mine["group_by"] == "model"
+
+
+@pytest.mark.parametrize("path", ["diagnose", "sync"])
+def test_refused_destination_is_never_contacted(app, monkeypatch, path):
+    """A row written past the validation must not be reached by any path."""
+    def fail(*args, **kwargs):
+        raise AssertionError("request sent")
+
+    monkeypatch.setattr(llm_gateway, "_upstream_get", fail)
+    up = {"base_url": "http://169.254.169.254/v1", "api_key": "", "timeout": 5}
+    if path == "diagnose":
+        check = llm_gateway._check_upstream("evil", up)
+        assert not check["ok"] and "Link-local" in check["error"]
+    else:
+        with pytest.raises(RuntimeError, match="Link-local"):
+            llm_gateway._listed_models("evil", up)
+
+
+def test_redirects_are_not_followed(app, servers):
+    target = servers(["m"])
+
+    class Redirect(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", target.url + "/models")
+            self.end_headers()
+
+    front = ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+    threading.Thread(target=front.serve_forever, args=(0.05,), daemon=True).start()
+    try:
+        up = {"base_url": f"http://127.0.0.1:{front.server_address[1]}/v1", "api_key": "secret", "timeout": 5}
+        check = llm_gateway._check_upstream("front", up)
+    finally:
+        front.shutdown()
+        front.server_close()
+    assert check["error"].startswith("HTTP 302") and target.keys == []
+
+
+def test_stored_key_does_not_follow_a_new_address(app):
+    row = llm_backends.save_backend(None, {"name": "gpu", "base_url": "http://10.0.0.2:8080/v1",
+                                           "api_key": "secret"})
+    with pytest.raises(ValueError, match="enter the API key again"):
+        llm_backends.save_backend(row, {"base_url": "http://10.0.0.3:8080/v1"})
+    llm_backends.save_backend(row, {"base_url": "http://10.0.0.2:8080/api/v1"})  # same server
+    llm_backends.save_backend(row, {"base_url": "http://10.0.0.3:8080/v1", "api_key": "other"})
+    llm_backends.save_backend(row, {"base_url": "http://10.0.0.4:8080/v1", "api_key": ""})
+    assert row.api_key_encrypted is None
+
+
+def test_key_with_a_line_break_is_refused_without_echoing_it(app):
+    with pytest.raises(ValueError) as error:
+        llm_backends.save_backend(None, {"name": "gpu", "base_url": "http://10.0.0.2:8080/v1",
+                                         "api_key": "first\nsecond"})
+    assert "first" not in str(error.value)

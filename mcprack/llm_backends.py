@@ -418,6 +418,11 @@ def _bool(value):
     return bool(value)
 
 
+def _origin(url):
+    parts = urlsplit(url or "")
+    return parts.scheme, parts.hostname, parts.port or (443 if parts.scheme == "https" else 80)
+
+
 def save_backend(row, data, cfg=None):
     """Create (row None) or change a backend from `data` (name, base_url,
     api_key, timeout, max_parallel, priority, enabled; a missing key keeps the
@@ -448,11 +453,18 @@ def save_backend(row, data, cfg=None):
                 errors.append("base_url is too long")
             if errors:
                 raise ValueError(errors[0])
+            if (not new and row.api_key_encrypted and data.get("api_key") is None
+                    and _origin(base_url) != _origin(row.base_url)):
+                # Otherwise the stored key would be sent to the new server.
+                raise ValueError("the server address changes: enter the API key again, or remove it")
             changes["base_url"] = base_url
     if data.get("api_key") is not None:
         if not new and row.from_env:
             raise ValueError("the key of this backend comes from LLM_UPSTREAM_API_KEY")
         key = str(data["api_key"]).strip()
+        # A line break would end up in an HTTP header error, key included.
+        if key and not re.fullmatch(r"[\x21-\x7e]+", key):
+            raise ValueError("api_key must be one line of printable ASCII characters without spaces")
         try:
             changes["api_key_encrypted"] = secret_store._encrypt({"api_key": key}) if key else None
         except secret_store.SecretStoreError as exc:

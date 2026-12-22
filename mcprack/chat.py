@@ -43,7 +43,7 @@ from flask_login import current_user, login_required
 from markdown_it import MarkdownIt
 from sqlalchemy import or_
 
-from . import audit, catalog, chat_artifacts, chat_context, chat_skills, probe, secret_store, vaultwarden
+from . import audit, catalog, chat_artifacts, chat_context, chat_skills, endpoint_policy, probe, secret_store, vaultwarden
 from . import skills_catalog, user_icons
 from .config_formats import recommended_llm
 from .extensions import db, limiter
@@ -841,7 +841,7 @@ def _llm_request(llm, payload, timeout):
             headers["Authorization"] = f"Bearer {up['api_key']}"
         url = up["base_url"].rstrip("/") + "/chat/completions"
         req = urllib.request.Request(url, data=data, headers=headers, method="POST")
-        return urllib.request.urlopen(req, timeout=up["timeout"])
+        return endpoint_policy.open_without_redirects(req, up["timeout"])
 
     model = llm.get("ledger_model")
     started = time.monotonic()

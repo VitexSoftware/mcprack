@@ -373,6 +373,9 @@ computed, is not repeated.
   `GUNICORN_THREADS`.
 - The usage ledger records the backend (`llm usage --group-by backend`,
   administrators only). Keys are stored encrypted and never shown again.
+- Redirects from an LLM server are not followed: give its final base URL.
+- Moving a backend with a stored key to another scheme, host or port requires
+  entering the key again (or removing it).
 
 When the gateway cannot reach its upstream, **Admin → System → Source LLM
 Diagnostics** (`/admin/llm/diagnostics`) lists every configured source

@@ -261,7 +261,7 @@ def test_web_chat_call_is_recorded_with_gateway_model(app, gateway, monkeypatch)
         assert req.headers["Authorization"] == "Bearer upstream-secret"
         return FakeResponse(json.dumps(_answer()).encode())
 
-    monkeypatch.setattr(chat.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(chat.endpoint_policy, "open_without_redirects", fake_urlopen)
     user = db.session.get(User, gateway["user_id"])
     with app.test_request_context():
         engine = llm_gateway.chat_engine(app.config, user)

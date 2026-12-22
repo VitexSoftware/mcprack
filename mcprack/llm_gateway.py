@@ -31,6 +31,7 @@ from flask import Blueprint, Response, current_app, g, has_app_context, jsonify,
 from flask_login import current_user
 
 from . import llm_backends, training
+from .endpoint_policy import destination_errors, open_without_redirects
 from .extensions import db
 from .models import ApiToken, LlmBackend, LlmModel, LlmUsage, UserLlmModel
 
@@ -161,6 +162,10 @@ def _check_upstream(name, up, timeout=10.0):
         "error": None,
     }
     started = time.monotonic()
+    refused = destination_errors(up["base_url"])
+    if refused:
+        check["error"] = refused[0]
+        return check
     try:
         payload = _upstream_get({**up, "timeout": min(float(up["timeout"]), max(1.0, float(timeout)))}, "models")
     except urllib.error.HTTPError as exc:
@@ -331,7 +336,7 @@ def _upstream_get(up, path):
     if up["api_key"]:
         headers["Authorization"] = f"Bearer {up['api_key']}"
     req = urllib.request.Request(f"{up['base_url']}/{path}", headers=headers, method="GET")
-    with urllib.request.urlopen(req, timeout=min(up["timeout"], 30)) as response:
+    with open_without_redirects(req, min(up["timeout"], 30)) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
@@ -370,6 +375,9 @@ def _openrouter_meta(entry, margin):
 
 def _listed_models(label, up):
     """{id: /models entry} of one upstream, in its order. Raises RuntimeError."""
+    refused = destination_errors(up["base_url"])
+    if refused:
+        raise RuntimeError(f"cannot read {up['base_url']}/models: {refused[0]}")
     try:
         payload = _upstream_get(up, "models")
     except (OSError, ValueError, http.client.HTTPException) as exc:
@@ -728,7 +736,7 @@ def _upstream_request(up, path, payload, stream):
     req = urllib.request.Request(
         f"{up['base_url']}/{path}", data=json.dumps(payload).encode(), headers=headers, method="POST"
     )
-    return urllib.request.urlopen(req, timeout=up["timeout"])
+    return open_without_redirects(req, up["timeout"])
 
 
 @bp.route("/models", methods=["GET"])
