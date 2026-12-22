@@ -39,6 +39,8 @@ Depends:
  logrotate,
  libjs-jquery,
  libjs-jquery-datatables,
+# postinst creates the mcprack system user; forky no longer pulls it in.
+ adduser,
  debconf | debconf-2.0,
  dbconfig-common,
  dbconfig-sqlite3 | dbconfig-pgsql | dbconfig-mysql,
