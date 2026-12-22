@@ -7,11 +7,13 @@ never over a real instance: the PNG files are committed and published.
 """
 
 import os
+import time
 from pathlib import Path
 
 import pytest
+from selenium.webdriver.common.by import By
 
-from e2e_seed import ADMIN, FIRST_SERVER_UUID, USER
+from e2e_seed import ADMIN, FIRST_SERVER_UUID, LLM_BACKENDS, USER
 
 OUT = Path(os.environ.get("SCREENSHOTS_DIR", "tests/e2e/screenshots"))
 
@@ -44,3 +46,28 @@ def test_screenshot(browser, lang, name, path, who, ready):
     browser.wait_css(ready)
     assert "Internal Server Error" not in browser.text
     browser.screenshot(OUT / lang / f"{name}.png")
+
+
+@pytest.mark.parametrize("lang", ["en", "cs", "sk"])
+def test_screenshot_llm_diagnostics(browser, lang, monkeypatch):
+    """The diagnostics page after a successful connectivity test. The seeded
+    backends do not exist, so only their `GET /models` answer is made up."""
+    from mcprack import llm_gateway
+
+    def models(up, path):
+        time.sleep(0.04)  # a believable latency
+        listed = LLM_BACKENDS[1 if "gpu2" in up["base_url"] else 0][3]
+        return {"data": [{"id": m, "status": {"value": "loaded" if m == "qwen3.8-27b" else "unloaded"}}
+                         for m in listed]}
+
+    monkeypatch.setattr(llm_gateway, "_upstream_get", models)
+    browser.login(ADMIN)
+    browser.locale(lang)
+    browser.open("/admin/llm/diagnostics")
+    browser.driver.find_element(By.CSS_SELECTOR, "main form[action$='diagnostics'] button, "
+                                "form[action$='diagnostics'] button").click()
+    browser.wait_css(".table-scroll.mt-md .badge-success")
+    assert not browser.driver.find_elements(By.CSS_SELECTOR, ".table-scroll.mt-md .badge-warning")
+    OUT.joinpath(lang).mkdir(parents=True, exist_ok=True)
+    # full page: the result table is below the fold
+    browser.driver.get_full_page_screenshot_as_file(str(OUT / lang / "admin-llm-diagnostics.png"))
