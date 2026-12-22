@@ -22,7 +22,9 @@ Depends:
  python3-flask-sqlalchemy,
  python3-flask-login,
  python3-flask-migrate,
- python3-flask-wtf,
+# VitexSoftware build of Flask-WTF; Debian ships the same library as
+# python3-flaskext.wtf, the only one there is for forky.
+ python3-flask-wtf | python3-flaskext.wtf,
  python3-flask-limiter,
  python3-flask-babel,
  python3-markdown-it,
