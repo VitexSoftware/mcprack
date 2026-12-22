@@ -1,31 +1,27 @@
 {% extends "base.html" %}
-{% block title %}Install MCP servers — mcprack{% endblock %}
+{% block title %}{{ _('Install MCP servers') }} — mcprack{% endblock %}
 {% block content %}
 
 <section class="section">
-  <h1>📦 Install new MCP servers</h1>
-  <p class="text-muted">Install a new MCP server straight from PyPI, npm, or a Docker image —
-  no shell access to the host needed. Python installs get their own isolated venv, npm installs
-  their own local (non-global) install directory, and Docker servers run ephemerally
-  (<code>docker run --rm -i</code>) per session — nothing runs permanently in the background.</p>
+  <h1>📦 {{ _('Install new MCP servers') }}</h1>
+  <p class="text-muted">{{ _('Install a new MCP server straight from PyPI, npm, or a Docker image — no shell access to the host needed. Python installs get their own isolated venv, npm installs their own local (non-global) install directory, and Docker servers run ephemerally (%(command)s) per session — nothing runs permanently in the background.', command='<code>docker run --rm -i</code>'|safe) }}</p>
 
   {% if demo_mode %}
   <div class="flash-error mb-lg">
-    Read-only on this public demo instance — installing new servers is disabled.
+    {{ _('Read-only on this public demo instance — installing new servers is disabled.') }}
   </div>
   {% endif %}
 
   <div class="card-tertiary mb-lg">
     <p class="m-0">
-      <strong>Environment:</strong>
-      python3/pip {{ "✓ available" if capabilities.pip else "✗ not found" }} &middot;
-      npm {{ "✓ available" if capabilities.npm else "✗ not found" }} &middot;
-      docker {{ "✓ available" if capabilities.docker else "✗ not usable by the mcprack service account" }}
+      <strong>{{ _('Environment') }}:</strong>
+      python3/pip {{ ("✓ " ~ _('available')) if capabilities.pip else ("✗ " ~ _('not found')) }} &middot;
+      npm {{ ("✓ " ~ _('available')) if capabilities.npm else ("✗ " ~ _('not found')) }} &middot;
+      docker {{ ("✓ " ~ _('available')) if capabilities.docker else ("✗ " ~ _('not usable by the mcprack service account')) }}
     </p>
     {% if not capabilities.docker %}
     <p class="mt-sm">
-      Docker requires the <code>mcprack</code> service account to be in the host's <code>docker</code>
-      group — equivalent to root access, so this is a deliberate manual step, never done automatically:
+      {{ _('Docker requires the %(account)s service account to be in the host’s %(group)s group — equivalent to root access, so this is a deliberate manual step, never done automatically:', account='<code>mcprack</code>'|safe, group='<code>docker</code>'|safe) }}
       <code>sudo usermod -aG docker mcprack &amp;&amp; systemctl restart mcprack</code>.
     </p>
     {% endif %}
@@ -34,31 +30,30 @@
   <div class="grid-cards">
 
     <fieldset {{ "disabled" if demo_mode else "" }} class="fieldset-card">
-      <legend>🐍 Install from PyPI (pip)</legend>
+      <legend>🐍 {{ _('Install from PyPI (pip)') }}</legend>
       <form method="post" action="{{ url_for('admin.install_pip') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-group">
-          <label>Name (unique slug)</label>
+          <label>{{ _('Name (unique slug)') }}</label>
           <input type="text" name="name" required>
         </div>
         <div class="form-group">
-          <label>Label</label>
+          <label>{{ _('Label') }}</label>
           <input type="text" name="label">
         </div>
         <div class="form-group">
-          <label>Category</label>
+          <label>{{ _('Category') }}</label>
           <input type="text" name="category" placeholder="pip-installed">
         </div>
         <div class="form-group">
-          <label>Package spec</label>
+          <label>{{ _('Package spec') }}</label>
           <input type="text" name="package_spec" placeholder="foo-mcp-server==1.2.0" required>
         </div>
         <div class="form-group">
-          <label>Expected binary name</label>
+          <label>{{ _('Expected binary name') }}</label>
           <input type="text" name="expected_binary" placeholder="foo-mcp" required>
           <p class="text-muted text-xs">
-            The exact console-script name pip installs into the venv's <code>bin/</code> — often
-            differs from the package name. Checked exactly; nothing is guessed.
+            {{ _('The exact console-script name pip installs into the venv’s %(dir)s — often differs from the package name. Checked exactly; nothing is guessed.', dir='<code>bin/</code>'|safe) }}
           </p>
         </div>
         <fieldset>
@@ -66,36 +61,35 @@
           <div id="env-rows-pip" data-env-rows-container data-sensitive-label="{{ _('sensitive') }}" data-required-label="{{ _('required') }}" data-duplicate-label="{{ _('Duplicate key — each environment variable name must be unique.') }}" data-empty-key-label="{{ _('Key is required when a value is set.') }}"></div>
           <button type="button" class="btn btn-secondary btn-sm add-env-row-btn" data-target="env-rows-pip">➕ {{ _('Add row') }}</button>
         </fieldset>
-        <button type="submit" class="btn btn-primary mt-md" {{ "disabled" if not capabilities.pip else "" }}>🐍 Install</button>
+        <button type="submit" class="btn btn-primary mt-md" {{ "disabled" if not capabilities.pip else "" }}>🐍 {{ _('Install') }}</button>
       </form>
     </fieldset>
 
     <fieldset {{ "disabled" if demo_mode else "" }} class="fieldset-card">
-      <legend>📦 Install from npm</legend>
+      <legend>📦 {{ _('Install from npm') }}</legend>
       <form method="post" action="{{ url_for('admin.install_npm') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-group">
-          <label>Name (unique slug)</label>
+          <label>{{ _('Name (unique slug)') }}</label>
           <input type="text" name="name" required>
         </div>
         <div class="form-group">
-          <label>Label</label>
+          <label>{{ _('Label') }}</label>
           <input type="text" name="label">
         </div>
         <div class="form-group">
-          <label>Category</label>
+          <label>{{ _('Category') }}</label>
           <input type="text" name="category" placeholder="npm-installed">
         </div>
         <div class="form-group">
-          <label>Package spec</label>
+          <label>{{ _('Package spec') }}</label>
           <input type="text" name="package_spec" placeholder="@org/foo-mcp@1.2.0" required>
         </div>
         <div class="form-group">
-          <label>Expected binary name</label>
+          <label>{{ _('Expected binary name') }}</label>
           <input type="text" name="expected_binary" placeholder="foo-mcp" required>
           <p class="text-muted text-xs">
-            The exact name npm links into <code>node_modules/.bin/</code> — checked exactly,
-            nothing is guessed.
+            {{ _('The exact name npm links into %(dir)s — checked exactly, nothing is guessed.', dir='<code>node_modules/.bin/</code>'|safe) }}
           </p>
         </div>
         <fieldset>
@@ -103,33 +97,31 @@
           <div id="env-rows-npm" data-env-rows-container data-sensitive-label="{{ _('sensitive') }}" data-required-label="{{ _('required') }}" data-duplicate-label="{{ _('Duplicate key — each environment variable name must be unique.') }}" data-empty-key-label="{{ _('Key is required when a value is set.') }}"></div>
           <button type="button" class="btn btn-secondary btn-sm add-env-row-btn" data-target="env-rows-npm">➕ {{ _('Add row') }}</button>
         </fieldset>
-        <button type="submit" class="btn btn-primary mt-md" {{ "disabled" if not capabilities.npm else "" }}>📦 Install</button>
+        <button type="submit" class="btn btn-primary mt-md" {{ "disabled" if not capabilities.npm else "" }}>📦 {{ _('Install') }}</button>
       </form>
     </fieldset>
 
     <fieldset {{ "disabled" if demo_mode else "" }} class="fieldset-card">
-      <legend>🐳 Install from Docker image</legend>
+      <legend>🐳 {{ _('Install from Docker image') }}</legend>
       <form method="post" action="{{ url_for('admin.install_docker') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-group">
-          <label>Name (unique slug)</label>
+          <label>{{ _('Name (unique slug)') }}</label>
           <input type="text" name="name" required>
         </div>
         <div class="form-group">
-          <label>Label</label>
+          <label>{{ _('Label') }}</label>
           <input type="text" name="label">
         </div>
         <div class="form-group">
-          <label>Category</label>
+          <label>{{ _('Category') }}</label>
           <input type="text" name="category" placeholder="docker-installed">
         </div>
         <div class="form-group">
-          <label>Docker image</label>
+          <label>{{ _('Docker image') }}</label>
           <input type="text" name="image_ref" placeholder="ghcr.io/org/foo-mcp:latest" required>
           <p class="text-muted text-xs">
-            Run ephemerally per session as <code>docker run --rm -i &lt;image&gt;</code> — no
-            persistent container. Configured env vars below are forwarded into the container
-            automatically via <code>-e NAME</code>, recomputed every time it starts.
+            {{ _('Run ephemerally per session as %(command)s — no persistent container. Configured env vars below are forwarded into the container automatically via %(flag)s, recomputed every time it starts.', command='<code>docker run --rm -i &lt;image&gt;</code>'|safe, flag='<code>-e NAME</code>'|safe) }}
           </p>
         </div>
         <fieldset>
@@ -137,23 +129,23 @@
           <div id="env-rows-docker" data-env-rows-container data-sensitive-label="{{ _('sensitive') }}" data-required-label="{{ _('required') }}" data-duplicate-label="{{ _('Duplicate key — each environment variable name must be unique.') }}" data-empty-key-label="{{ _('Key is required when a value is set.') }}"></div>
           <button type="button" class="btn btn-secondary btn-sm add-env-row-btn" data-target="env-rows-docker">➕ {{ _('Add row') }}</button>
         </fieldset>
-        <button type="submit" class="btn btn-primary mt-md" {{ "disabled" if not capabilities.docker else "" }}>🐳 Pull &amp; register</button>
+        <button type="submit" class="btn btn-primary mt-md" {{ "disabled" if not capabilities.docker else "" }}>🐳 {{ _('Pull & register') }}</button>
       </form>
     </fieldset>
 
   </div>
 
-  <h2>Installer-managed servers</h2>
+  <h2>{{ _('Installer-managed servers') }}</h2>
   <div class="table-scroll">
     <table class="datatable" data-dt-paging="false">
       <thead>
         <tr>
-          <th>Name</th>
-          <th>Method</th>
-          <th>Package / image</th>
-          <th>Status</th>
-          <th>Version</th>
-          <th data-orderable="false" data-searchable="false">Actions</th>
+          <th>{{ _('Name') }}</th>
+          <th>{{ _('Method') }}</th>
+          <th>{{ _('Package / image') }}</th>
+          <th>{{ _('Status') }}</th>
+          <th>{{ _('Version') }}</th>
+          <th data-orderable="false" data-searchable="false">{{ _('Actions') }}</th>
         </tr>
       </thead>
       <tbody>
@@ -164,27 +156,27 @@
           <td><code>{{ server.package_spec }}</code></td>
           <td class="install-status-cell">
             {% if server.install_status == "success" %}
-              <span class="badge badge-success">✓ installed</span>
+              <span class="badge badge-success">✓ {{ _('installed') }}</span>
             {% elif server.install_status == "failed" %}
-              <span class="badge badge-error" title="{{ server.install_error }}">✗ failed</span>
+              <span class="badge badge-error" title="{{ server.install_error }}">✗ {{ _('failed') }}</span>
             {% else %}
-              <span class="badge badge-warning">⏳ {{ server.install_status or "queued" }}</span>
+              <span class="badge badge-warning">⏳ {{ server.install_status or _('queued') }}</span>
             {% endif %}
           </td>
           <td>{{ server.installed_version or '—' }}</td>
           <td class="nowrap">
-            <a href="{{ url_for('admin.server_edit', server_id=server.id) }}" class="btn btn-sm btn-secondary">Edit</a>
+            <a href="{{ url_for('admin.server_edit', server_id=server.id) }}" class="btn btn-sm btn-secondary">{{ _('Edit') }}</a>
             <form class="inline" method="post" action="{{ url_for('admin.install_uninstall', server_id=server.id) }}"
-                  data-confirm='Uninstall "{{ server.name }}"? This removes its venv/npm directory from disk.'>
+                  data-confirm="{{ _('Uninstall “%(name)s”? This removes its venv/npm directory from disk.', name=server.name) }}">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button type="submit" class="btn btn-sm btn-danger" {{ "disabled" if demo_mode else "" }}>Uninstall</button>
+              <button type="submit" class="btn btn-sm btn-danger" {{ "disabled" if demo_mode else "" }}>{{ _('Uninstall') }}</button>
             </form>
           </td>
         </tr>
         {% else %}
         <tr>
           <td colspan="6" class="text-center p-lg">
-            <p class="text-muted">No servers installed via mcprack yet.</p>
+            <p class="text-muted">{{ _('No servers installed via mcprack yet.') }}</p>
           </td>
         </tr>
         {% endfor %}

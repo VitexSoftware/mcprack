@@ -91,7 +91,7 @@
               </button>
             </form>
             {% endif %}
-            <button class="btn btn-sm btn-secondary" data-capabilities-btn data-server-id="{{ server.id }}" data-server-name="{{ server.name }}" title="Query the server for its available tools and resources">
+            <button class="btn btn-sm btn-secondary" data-capabilities-btn data-server-id="{{ server.id }}" data-server-name="{{ server.name }}" title="{{ _('Query the server for its available tools and resources') }}">
               {{ _('Tools') }}
             </button>
             <form class="inline" method="post" action="{{ url_for('admin.server_delete', server_id=server.id) }}"
@@ -114,10 +114,10 @@
 </section>
 
 <dialog id="capabilities-modal" class="dialog-card">
-  <h2 id="modal-title">Tools &amp; Resources</h2>
+  <h2 id="modal-title">{{ _('Tools & Resources') }}</h2>
   <div id="modal-content" class="modal-scroll"></div>
   <div class="mt-lg flex-end">
-    <button type="button" data-capabilities-close class="btn btn-secondary">Close</button>
+    <button type="button" data-capabilities-close class="btn btn-secondary">{{ _('Close') }}</button>
   </div>
 </dialog>
 

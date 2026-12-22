@@ -31,7 +31,7 @@
     <p><strong>{{ _('It is shown only now. Copy it before you leave this page.') }}</strong></p>
     <textarea rows="2" readonly>{{ new_key }}</textarea>
     {% for step in setup %}
-    <h3 class="mt-lg">{{ step.title }}</h3>
+    <h3 class="mt-lg">{{ _('Key') if step.title == 'Key' else step.title }}</h3>
     <textarea rows="{{ step.content.count('\n') + 2 }}" readonly>{{ step.content }}</textarea>
     {% endfor %}
     <p class="text-sm text-muted">{{ _('Configuration files refer to the key through the MCPRACK_LLM_KEY variable, so the key itself stays out of them.') }}</p>

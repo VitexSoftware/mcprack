@@ -279,10 +279,10 @@
 
 {% if current_user.is_admin %}
 <dialog id="capabilities-modal" class="dialog-card">
-  <h2 id="modal-title">Tools &amp; Resources</h2>
+  <h2 id="modal-title">{{ _('Tools & Resources') }}</h2>
   <div id="modal-content" class="modal-scroll"></div>
   <div class="mt-lg flex-end">
-    <button type="button" data-capabilities-close class="btn btn-secondary">Close</button>
+    <button type="button" data-capabilities-close class="btn btn-secondary">{{ _('Close') }}</button>
   </div>
 </dialog>
 <script src="{{ url_for('static', filename='servers-capabilities-modal.js') }}"></script>

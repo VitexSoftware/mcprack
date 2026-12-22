@@ -23,6 +23,7 @@ PAGES = [
     ("overview", "/", USER, "nav.sidebar"),
     ("servers", "/servers", USER, "nav.sidebar"),
     ("client-config", "/client-config", USER, "nav.sidebar"),
+    ("client-config-manual", "/client-config?app=cline&way=manual", USER, "#config-json"),
     ("server-instances", f"/server/{FIRST_SERVER_UUID}", USER, "#instances"),
     ("groups", "/groups", USER, "nav.sidebar"),
     ("tokens", "/account/tokens", USER, "nav.sidebar"),
@@ -34,6 +35,12 @@ PAGES = [
     ("admin-llm-model-edit", "/admin/llm/3/edit", ADMIN, "nav.sidebar"),  # qwen3-14b
     ("admin-llm-backends", "/admin/llm/backends", ADMIN, "nav.sidebar"),
 ]
+
+
+@pytest.fixture(autouse=True)
+def public_address(live_app, monkeypatch):
+    """The manuals show an https address, not the test server's 127.0.0.1."""
+    monkeypatch.setitem(live_app.config, "PUBLIC_BASE_URL", "https://mcp.example.test")
 
 
 @pytest.mark.parametrize("lang", ["en", "cs", "sk"])
@@ -71,3 +78,19 @@ def test_screenshot_llm_diagnostics(browser, lang, monkeypatch):
     OUT.joinpath(lang).mkdir(parents=True, exist_ok=True)
     # full page: the result table is below the fold
     browser.driver.get_full_page_screenshot_as_file(str(OUT / lang / "admin-llm-diagnostics.png"))
+
+
+@pytest.mark.parametrize("lang", ["en", "cs", "sk"])
+def test_screenshot_account_llm(browser, lang):
+    """The personal LLM gateway page filled in: the models, a key just created
+    with its client setup, and the list of keys."""
+    browser.login(USER)
+    browser.locale(lang)
+    for client, host in (("opencode", "workstation"), ("hermes", "laptop")):
+        browser.open("/account/llm")
+        browser.driver.find_element(By.CSS_SELECTOR, f"#client option[value='{client}']").click()
+        browser.driver.find_element(By.ID, "host").send_keys(host)
+        browser.driver.find_element(By.CSS_SELECTOR, "form[action$='/account/llm/key'] button").click()
+        browser.wait_css("textarea[readonly]")
+    OUT.joinpath(lang).mkdir(parents=True, exist_ok=True)
+    browser.driver.get_full_page_screenshot_as_file(str(OUT / lang / "account-llm.png"))
