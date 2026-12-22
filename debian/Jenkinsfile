@@ -5,7 +5,7 @@
 String[] distributions = [
 			// 'debian:bookworm',
 			'debian:trixie',
-			// 'debian:forky', // Disabled: Forky is still unstable/research-only.
+			'debian:forky',
 			// 'ubuntu:jammy',
 			// 'ubuntu:noble',
 			// 'ubuntu:resolute',

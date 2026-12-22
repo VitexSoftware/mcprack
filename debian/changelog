@@ -20,6 +20,16 @@ mcprack (1.13.0-1) UNRELEASED; urgency=medium
     key of the user the server instance runs for (minted on first spawn,
     reused while valid), so an MCP server such as cc-token-saver uses the
     gateway and its tokens are counted per user in llm_usage.
+  * The LLM gateway serves models from several llama.cpp servers (LLM backends:
+    admin UI, API, CLI; database migration add_llm_backends). The same model id
+    on more machines is one model with load spreading, prompt-cache affinity
+    and failover. LLM_UPSTREAM_* keeps working as the backend "local".
+  * Source LLM Diagnostics warns when gunicorn has too few threads
+    (GUNICORN_THREADS).
+  * Security: LLM backend requests do not follow redirects, the destination is
+    checked and a stored API key is not sent to a changed origin;
+    percent-encoded or IDNA-disguised hosts can no longer get past the cloud
+    metadata address block.
 
  -- Vítězslav Dvořák <info@vitexsoftware.cz>  Fri, 18 Dec 2026 23:27:25 +0100
 
