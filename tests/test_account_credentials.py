@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from mcprack.account import TOKEN_PRESETS
 from mcprack.config_formats import LLM_CLIENTS, cline_commands, llm_client_setup, recommended_llm
 from mcprack.extensions import db
 from mcprack.models import ApiToken, LlmModel, User
@@ -123,3 +124,25 @@ def test_cline_commands_for_gateway_never_print_none(app, web):
     lines = cline_commands([], llm=llm)
     assert not any(line.rstrip().endswith("-k none") for line in lines)
     assert any('-k "$MCPRACK_LLM_KEY"' in line for line in lines)
+
+
+def test_tui_preset_reads_own_data_but_no_admin_api(app, web):
+    alice = User.query.filter_by(username="alice").first()
+    alice.is_admin = True
+    db.session.commit()
+    for _id, _label, scopes in TOKEN_PRESETS:
+        assert not any(s.startswith("admin:") for s in scopes) and not {"tokens:manage", "*"} & set(scopes)
+    resp = web.post("/account/tokens", data={"name": "tui@laptop", "preset": "tui"})
+    assert resp.status_code == 200
+    token = _tokens("tui@laptop")[0]
+    assert token.scope_list == [
+        "profile:read", "servers:read", "selections:manage", "overrides:manage", "config:read", "llm:access",
+    ]
+    raw = next(w for w in resp.get_data(as_text=True).replace("<", " ").replace(">", " ").split()
+               if w.startswith("mcpk_") and len(w) > 30)
+    with app.app_context():
+        fresh = app.test_client()
+        headers = {"Authorization": f"Bearer {raw}"}
+        assert fresh.get("/api/v1/me", headers=headers).status_code == 200
+        assert fresh.get("/api/v1/me/catalog", headers=headers).status_code == 200
+        assert fresh.get("/api/v1/admin/servers", headers=headers).status_code == 403

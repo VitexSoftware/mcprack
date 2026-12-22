@@ -2,7 +2,7 @@
 
 * `/account/llm` - a personal key for the LLM gateway (`/llm/v1`) and a ready
   setup for the agent that will use it (Cline, OpenCode, Hermes Agent, ...).
-* `/account/tokens` - personal API tokens for `mcprack-sync-*` and the MCP relay.
+* `/account/tokens` - personal API tokens for `mcprack-sync-*`, mcprack-tui and the MCP relay.
 
 Both mint only tokens that cannot reach the admin API (see WEB_SCOPES), so no
 fresh-login check is needed here; the REST endpoint that can mint any scope
@@ -26,13 +26,21 @@ from .models import API_TOKEN_SCOPES, ApiToken
 bp = Blueprint("account", __name__)
 
 # What a user may give a token from the web: nothing that reaches /api/v1/admin.
-WEB_SCOPES = ("profile:read", "servers:read", "selections:manage", "config:read", "proxy:access", "llm:access")
+WEB_SCOPES = (
+    "profile:read", "servers:read", "selections:manage", "overrides:manage", "config:read", "proxy:access",
+    "llm:access",
+)
 # Purposes offered as presets (id, label, scopes).
 TOKEN_PRESETS = (
     ("sync", _l("Client sync tool (mcprack-sync-*)"), ("config:read", "llm:access")),
     ("sync-oauth", _l("Client sync tool on an OAuth instance"), ("config:read", "llm:access", "proxy:access")),
     ("proxy", _l("MCP relay only"), ("proxy:access",)),
     ("llm", _l("LLM gateway only"), ("llm:access",)),
+    (
+        "tui",
+        _l("Terminal application (mcprack-tui)"),
+        ("profile:read", "servers:read", "selections:manage", "overrides:manage", "config:read", "llm:access"),
+    ),
 )
 assert set(WEB_SCOPES) <= set(API_TOKEN_SCOPES)
 

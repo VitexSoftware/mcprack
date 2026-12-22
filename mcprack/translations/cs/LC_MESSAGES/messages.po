@@ -34,6 +34,10 @@ msgstr "Pouze MCP relay"
 msgid "LLM gateway only"
 msgstr "Pouze LLM gateway"
 
+#: mcprack/account.py
+msgid "Terminal application (mcprack-tui)"
+msgstr "Terminálová aplikace (mcprack-tui)"
+
 #: mcprack/account.py:135
 msgid "Read the terms and tick the box to agree."
 msgstr "Přečtěte si podmínky a zaškrtněte políčko pro vyjádření souhlasu."
