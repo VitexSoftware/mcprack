@@ -888,7 +888,7 @@ paths:
         - {name: month, in: query, schema: {type: string, example: "2026-12"}}
         - {name: from, in: query, schema: {type: string, format: date}}
         - {name: to, in: query, description: exclusive, schema: {type: string, format: date}}
-        - {name: group_by, in: query, schema: {type: string, enum: [user, model, client, day, month]}}
+        - {name: group_by, in: query, schema: {type: string, enum: [user, model, client, day, month, backend]}}
         - {name: user_id, in: query, schema: {type: integer}}
         - {name: usd_czk, in: query, schema: {type: number}}
       responses:
@@ -906,6 +906,99 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /admin/llm/backends:
+    get:
+      operationId: listAdminLlmBackends
+      tags: [llm]
+      summary: The local llama.cpp backends of the LLM gateway (admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: "#/components/schemas/LlmBackend"}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+    post:
+      operationId: createAdminLlmBackend
+      tags: [llm]
+      summary: Add a backend (admin); run `llm sync` to read its models
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: "#/components/schemas/LlmBackendInput"}
+                - {type: object, required: [name, base_url]}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {$ref: "#/components/schemas/LlmBackend"}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+
+  /admin/llm/backends/{name}:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+    put:
+      operationId: updateAdminLlmBackend
+      tags: [llm]
+      summary: Change a backend (admin); missing fields keep their value
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LlmBackendInput"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {$ref: "#/components/schemas/LlmBackend"}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteAdminLlmBackend
+      tags: [llm]
+      summary: Remove a backend (admin)
+      responses:
+        "200":
+          description: OK
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /admin/llm/models:
     get:
@@ -2232,6 +2325,31 @@ components:
         completion_tokens: {type: integer}
         cost_usd: {type: number}
         cost_czk: {type: number}
+    LlmBackendInput:
+      type: object
+      properties:
+        name: {type: string, description: "only when creating"}
+        base_url: {type: string, example: "http://10.0.0.2:8080/v1"}
+        api_key: {type: string, writeOnly: true, description: "\"\" removes the stored key"}
+        timeout: {type: number, nullable: true, description: "seconds; null = LLM_UPSTREAM_TIMEOUT"}
+        max_parallel: {type: integer, minimum: 1, description: "calls it works on at once (llama-server --parallel)"}
+        priority: {type: integer, description: "lower is preferred when load is equal"}
+        enabled: {type: boolean}
+    LlmBackend:
+      type: object
+      properties:
+        name: {type: string}
+        base_url: {type: string}
+        api_key_configured: {type: boolean}
+        timeout: {type: number, nullable: true}
+        max_parallel: {type: integer}
+        priority: {type: integer}
+        enabled: {type: boolean}
+        from_env: {type: boolean, description: "configured by LLM_UPSTREAM_*"}
+        models: {type: array, items: {type: string}}
+        inflight: {type: integer}
+        last_sync_at: {type: string, nullable: true, format: date-time}
+        last_error: {type: string, nullable: true}
     LlmUsageSummary:
       type: object
       properties:

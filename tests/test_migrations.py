@@ -34,6 +34,7 @@ HARDENING_MIGRATIONS = [
     ("add_chat_resume_scope", "add_llm_openrouter", "users", "chat_active_id"),
     ("add_chat_resume_scope", "add_llm_openrouter", "chat_history", "preset_id"),
     ("add_chat_resume_scope", "add_llm_openrouter", "chat_history", "servers_json"),
+    ("add_llm_backends", "add_skills", "llm_usage", "backend"),
 ]
 
 

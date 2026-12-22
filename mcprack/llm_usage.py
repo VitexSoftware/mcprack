@@ -10,7 +10,9 @@ from sqlalchemy import case, func
 from .extensions import db
 from .models import LlmUsage, User
 
-GROUPS = ("user", "model", "client", "day", "month")
+GROUPS = ("user", "model", "client", "day", "month", "backend")
+# say something about the installation, not about the caller: administrators only
+ADMIN_GROUPS = ("user", "backend")
 
 
 def month_range(month=None):
@@ -46,6 +48,9 @@ def _group_column(group_by):
         return func.substr(func.cast(LlmUsage.created_at, db.String), 1, 10)
     if group_by == "month":
         return func.substr(func.cast(LlmUsage.created_at, db.String), 1, 7)
+    if group_by == "backend":
+        # "" = not through a local backend (OpenRouter) or from before the column
+        return func.coalesce(LlmUsage.backend, "")
     raise ValueError(f"unknown group_by '{group_by}'")
 
 

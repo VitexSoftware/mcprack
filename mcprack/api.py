@@ -1518,7 +1518,7 @@ def me_llm_usage():
     if error:
         return error
     start, end, group_by = args
-    if group_by == "user":
+    if group_by in llm_usage.ADMIN_GROUPS:
         group_by = "model"
     rows = llm_usage.summary(start, end, group_by=group_by, user_id=current_user.id)
     return api_ok(_usage_body(rows, start, end, group_by, internal=False))
@@ -1709,6 +1709,93 @@ def admin_llm_model_delete(alias):
     db.session.commit()
     audit.log_audit_event("admin_change", "success", user=current_user, error_message=f"LLM model '{alias}' removed")
     return api_ok({"deleted": alias})
+
+
+# --- admin: the LLM gateway's local backends ---------------------------------
+
+_LLM_BACKEND_FIELDS = ("name", "base_url", "api_key", "timeout", "max_parallel", "priority", "enabled")
+
+
+def _save_llm_backend(row):
+    """Create or update from the JSON body; (row, None) or (None, error)."""
+    from . import llm_backends
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return None, api_error(400, "invalid_request", "send a JSON object")
+    unknown = sorted(set(data) - set(_LLM_BACKEND_FIELDS) - (set() if row is None else {"name"}))
+    if unknown:
+        return None, api_error(400, "invalid_request", f"unknown field(s): {', '.join(unknown)}")
+    if row is not None and data.get("name", row.name) != row.name:
+        return None, api_error(400, "invalid_request", "a backend cannot be renamed")
+    try:
+        return llm_backends.save_backend(row, data), None
+    except ValueError as exc:
+        db.session.rollback()
+        return None, api_error(400, "invalid_request", str(exc))
+
+
+def _llm_backend_by_name(name):
+    from . import llm_backends
+    from .models import LlmBackend
+
+    llm_backends.list_views()  # creates the row of LLM_UPSTREAM_* when missing
+    return LlmBackend.query.filter_by(name=name).first()
+
+
+@bp.route("/admin/llm/backends", methods=["GET"])
+@api_admin_required
+def admin_llm_backends():
+    from . import llm_backends
+
+    return api_ok(llm_backends.list_views())
+
+
+@bp.route("/admin/llm/backends", methods=["POST"])
+@api_admin_required
+def admin_llm_backend_create():
+    from . import llm_backends
+
+    row, error = _save_llm_backend(None)
+    if error:
+        return error
+    audit.log_audit_event("admin_change", "success", user=current_user,
+                          error_message=f"LLM backend '{row.name}' created ({row.base_url})")
+    return api_ok(llm_backends.backend_view(row), status=201)
+
+
+@bp.route("/admin/llm/backends/<name>", methods=["PUT", "PATCH"])
+@api_admin_required
+def admin_llm_backend_update(name):
+    from . import llm_backends
+
+    row = _llm_backend_by_name(name)
+    if row is None:
+        return api_error(404, "not_found", "Backend not found")
+    row, error = _save_llm_backend(row)
+    if error:
+        return error
+    view = llm_backends.backend_view(row)
+    audit.log_audit_event("admin_change", "success", user=current_user,
+                          error_message=f"LLM backend '{name}' updated ({view['base_url']})")
+    return api_ok(view)
+
+
+@bp.route("/admin/llm/backends/<name>", methods=["DELETE"])
+@api_admin_required
+def admin_llm_backend_delete(name):
+    from . import llm_backends
+
+    row = _llm_backend_by_name(name)
+    if row is None:
+        return api_error(404, "not_found", "Backend not found")
+    try:
+        llm_backends.delete_backend(row)
+    except ValueError as exc:
+        return api_error(400, "invalid_request", str(exc))
+    audit.log_audit_event("admin_change", "success", user=current_user,
+                          error_message=f"LLM backend '{name}' removed")
+    return api_ok({"deleted": name})
 
 
 # --- admin: a user's client config -------------------------------------------

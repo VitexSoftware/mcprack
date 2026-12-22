@@ -2516,3 +2516,115 @@ msgstr ""
 #: mcprack/templates/chat.html
 msgid "mcprack chat"
 msgstr ""
+
+#, python-format
+msgid "%(count)s backends"
+msgstr ""
+
+#, python-format
+msgid "%(name)s answered in %(ms)s ms. Models: %(models)s"
+msgstr ""
+
+msgid "API key"
+msgstr ""
+
+msgid "Add backend"
+msgstr ""
+
+#, python-format
+msgid "Backend %(name)s removed."
+msgstr ""
+
+#, python-format
+msgid "Backend %(name)s saved. Load its models to start using it."
+msgstr ""
+
+msgid "Backends"
+msgstr ""
+
+msgid "Base URL"
+msgstr ""
+
+msgid "Calls at once"
+msgstr ""
+
+msgid "Empty: LLM_UPSTREAM_TIMEOUT."
+msgstr ""
+
+msgid "LLM Backends"
+msgstr ""
+
+msgid "LLM backend"
+msgstr ""
+
+msgid "LLM backends"
+msgstr ""
+
+msgid "Last sync"
+msgstr ""
+
+msgid "Load models"
+msgstr ""
+
+#, python-format
+msgid "Loaded: %(models)s"
+msgstr ""
+
+msgid "Lower is preferred when load is equal."
+msgstr ""
+
+msgid "Models"
+msgstr ""
+
+msgid "No backend yet. Add one, or set LLM_UPSTREAM_BASE_URL."
+msgstr ""
+
+msgid "No models yet."
+msgstr ""
+
+msgid "Priority"
+msgstr ""
+
+msgid "Remove the stored key"
+msgstr ""
+
+msgid "Running / slots"
+msgstr ""
+
+#, python-format
+msgid "Running calls: %(count)s"
+msgstr ""
+
+msgid "Test connection"
+msgstr ""
+
+msgid "The --parallel value of llama-server."
+msgstr ""
+
+msgid "The address and key of this backend come from LLM_UPSTREAM_BASE_URL and LLM_UPSTREAM_API_KEY."
+msgstr ""
+
+msgid "The llama.cpp servers behind the local models. A model offered by several of them is listed once and its calls are spread between them."
+msgstr ""
+
+msgid "The upstream LLMs behind the LLM gateway (llama-server, OpenRouter) and whether mcprack can reach them. They are configured with LLM_UPSTREAM_* and LLM_OPENROUTER_* in /etc/mcprack/env; further llama.cpp servers on the LLM backends page."
+msgstr ""
+
+msgid "Timeout (seconds)"
+msgstr ""
+
+#, python-format
+msgid "context %(n)s"
+msgstr ""
+
+msgid "disabled"
+msgstr ""
+
+msgid "enabled"
+msgstr ""
+
+msgid "failed"
+msgstr ""
+
+msgid "unchanged"
+msgstr ""

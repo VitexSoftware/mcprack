@@ -26,6 +26,7 @@ servers, so mcprack's scope and tool approval do not apply there.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import logging
 import re
@@ -823,18 +824,44 @@ def _completed_tool_signatures(messages):
 
 def _llm_request(llm, payload, timeout):
     """POST /chat/completions on the LLM. Returns the decoded JSON."""
-    url = llm["base_url"].rstrip("/") + "/chat/completions"
-    headers = {"Content-Type": "application/json", "Accept": "application/json", **(llm.get("headers") or {})}
+    from flask import has_request_context
+
+    from . import llm_backends
+    from .models import LlmModel
+
     if llm.get("upstream_provider") == "openrouter":
         payload = {**payload, "usage": {"include": True}}  # OpenRouter reports its cost in usage.cost
-    if llm.get("api_key") and llm["api_key"] != "none":
-        headers["Authorization"] = f"Bearer {llm['api_key']}"
-    req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
+    data = json.dumps(payload).encode()
+    target = {"base_url": llm["base_url"], "api_key": llm.get("api_key"), "headers": llm.get("headers"),
+              "timeout": timeout}
+
+    def send(up):
+        headers = {"Content-Type": "application/json", "Accept": "application/json", **(up.get("headers") or {})}
+        if up.get("api_key") and up["api_key"] != "none":
+            headers["Authorization"] = f"Bearer {up['api_key']}"
+        url = up["base_url"].rstrip("/") + "/chat/completions"
+        req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+        return urllib.request.urlopen(req, timeout=up["timeout"])
+
+    model = llm.get("ledger_model")
     started = time.monotonic()
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as response:
-            raw = response.read(MAX_LLM_RESPONSE_BYTES + 1)
+        if isinstance(model, LlmModel):  # through the gateway: it picks the machine
+            signed_in = has_request_context() and current_user and current_user.is_authenticated
+            response, slot = llm_backends.open_upstream(
+                model, target, send, user_id=current_user.id if signed_in else None, client="web-chat",
+                timeout=timeout,
+            )
+        else:
+            response, slot = send(target), llm_backends.Slot()
+        llm = {**llm, "backend": slot.backend}
+        try:
+            with response:
+                raw = response.read(MAX_LLM_RESPONSE_BYTES + 1)
+        finally:
+            slot.release()
     except urllib.error.HTTPError as exc:
+        llm = {**llm, "backend": getattr(exc, "llm_backend", llm.get("backend"))}
         _record_llm_usage(llm, None, "error", started)
         detail = exc.read(500).decode("utf-8", "replace")
         logger.warning("chat: LLM answered HTTP %s: %s", exc.code, detail)
@@ -842,7 +869,7 @@ def _llm_request(llm, payload, timeout):
             counts = _OVERFLOW_COUNTS.search(detail)
             raise ContextOverflow(*(int(n) for n in counts.groups()) if counts else ()) from exc
         raise ChatError(f"the LLM answered HTTP {exc.code}") from exc
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         logger.warning("chat: LLM unreachable: %s", exc)
         raise ChatError("the LLM is not reachable or did not answer in time") from exc
     if len(raw) > MAX_LLM_RESPONSE_BYTES:
@@ -890,6 +917,7 @@ def _record_llm_usage(llm, answer, status, started, sent=None):
         status=status,
         duration_ms=(time.monotonic() - started) * 1000,
         billing_mode="training" if in_training else "paid",
+        backend=llm.get("backend"),
     )
     if in_training and sent is not None:
         training.record_sample(user_id=user_id, usage_id=row.id if row else None, source="web-chat",

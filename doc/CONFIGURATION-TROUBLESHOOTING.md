@@ -410,6 +410,23 @@ OpenAI-compatible root (usually ending in `/v1`) and that the LLM server has
 models loaded. Then run `mcprack llm sync` and enable/price the models on
 **Admin → LLM models**.
 
+### Several backends: calls fail or go to one machine only
+
+`mcprack llm backend list` (or **Admin → LLM Backends**) shows what each machine
+offers, how many calls it is working on and the last sync error.
+
+- A new or changed backend offers nothing until `mcprack llm sync` reads its
+  models; newly found models arrive disabled.
+- Traffic staying on one machine is expected while it has a free slot and the
+  same user keeps talking to it (prompt cache). Set `max_parallel` to the
+  machine's `--parallel`.
+- `llm gateway: backend '<name>' failed (...), trying the next one` in the log:
+  that machine refused the connection or answered 502/503/504.
+- `503 no enabled LLM backend offers the model`: every machine with it is
+  disabled.
+- A stored backend key that "cannot be decrypted" means `SECRET_KEY` changed
+  without `SECRET_KEY_FALLBACKS`; enter the key again.
+
 ---
 
 ## Getting Help

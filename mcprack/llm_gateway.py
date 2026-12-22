@@ -17,6 +17,7 @@ Prices are USD per million tokens, the unit Cline shows.
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import re
@@ -26,12 +27,12 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from flask import Blueprint, Response, current_app, g, jsonify, request, stream_with_context
+from flask import Blueprint, Response, current_app, g, has_app_context, jsonify, request, stream_with_context
 from flask_login import current_user
 
-from . import training
+from . import llm_backends, training
 from .extensions import db
-from .models import ApiToken, LlmModel, LlmUsage, UserLlmModel
+from .models import ApiToken, LlmBackend, LlmModel, LlmUsage, UserLlmModel
 
 logger = logging.getLogger(__name__)
 
@@ -70,8 +71,9 @@ def _read_key(key, key_file, label):
 
 def upstreams(cfg=None):
     """{provider: {name, base_url, api_key, timeout, headers}} of every
-    configured upstream: "local" (LLM_UPSTREAM_BASE_URL) and "openrouter"
-    (LLM_OPENROUTER_API_KEY[_FILE])."""
+    configured upstream: "local" (LLM_UPSTREAM_BASE_URL and/or the backends in
+    the database) and "openrouter" (LLM_OPENROUTER_API_KEY[_FILE]). Which
+    local machine serves a call is decided by llm_backends.open_upstream."""
     cfg = cfg if cfg is not None else current_app.config
     result = {}
     base_url = (cfg.get("LLM_UPSTREAM_BASE_URL") or "").strip().rstrip("/")
@@ -84,6 +86,10 @@ def upstreams(cfg=None):
             "timeout": float(cfg.get("LLM_UPSTREAM_TIMEOUT") or 600),
             "headers": {},
         }
+    elif has_app_context():
+        targets = llm_backends.targets(cfg)
+        if targets:
+            result["local"] = targets[0].up()
     key = _read_key(cfg.get("LLM_OPENROUTER_API_KEY"), cfg.get("LLM_OPENROUTER_API_KEY_FILE"),
                     "LLM_OPENROUTER_API_KEY_FILE")
     if key:
@@ -105,8 +111,8 @@ def upstreams(cfg=None):
 
 
 def upstream(cfg=None):
-    """The local LLM server's {base_url, api_key, timeout, ...}, or None when
-    LLM_UPSTREAM_BASE_URL is empty."""
+    """A local LLM server's {base_url, api_key, timeout, ...}, or None when
+    none is configured."""
     return upstreams(cfg).get("local")
 
 
@@ -121,47 +127,60 @@ def enabled(cfg=None):
 
 
 def diagnose(cfg=None, timeout=10.0):
-    """Read-only connectivity check of every configured upstream, for the
-    admin Source LLM diagnostic page: `GET <base_url>/models` with a short
-    timeout, reporting reachability, latency and the listed models.
+    """Read-only connectivity check of every local backend and of OpenRouter,
+    for the admin Source LLM diagnostic page: `GET <base_url>/models` with a
+    short timeout, reporting reachability, latency and the listed models.
 
     Never raises and never returns the API key - only whether one is set."""
     cfg = cfg if cfg is not None else current_app.config
-    limit = max(1.0, float(timeout))
     checks = []
-    for name, up in upstreams(cfg).items():
-        check = {
-            "name": name,
-            "base_url": up["base_url"],
-            "api_key_configured": bool(up["api_key"]),
-            "timeout": up["timeout"],
-            "headers": sorted(up.get("headers") or {}),
-            "ok": False,
-            "latency_ms": None,
-            "models": [],
-            "error": None,
-        }
-        started = time.monotonic()
-        try:
-            payload = _upstream_get({**up, "timeout": min(float(up["timeout"]), limit)}, "models")
-        except urllib.error.HTTPError as exc:
-            check["error"] = f"HTTP {exc.code} {exc.reason or exc.msg}"
-        except (OSError, ValueError) as exc:
-            check["error"] = str(exc) or exc.__class__.__name__
-        else:
-            entries = payload.get("data") if isinstance(payload, dict) else None
-            if not isinstance(entries, list):
-                check["error"] = "the /models answer has no 'data' list"
-            else:
-                check["models"] = [
-                    entry["id"]
-                    for entry in entries
-                    if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"].strip()
-                ]
-                check["ok"] = True
-        check["latency_ms"] = round((time.monotonic() - started) * 1000)
+    targets = llm_backends.targets(cfg) if has_app_context() else []
+    counts = llm_backends.inflight_counts() if targets else {}
+    for target in targets:
+        check = _check_upstream(target.name, target.up(), timeout)
+        check["inflight"] = counts.get(target.id, 0)
         checks.append(check)
+    other = upstreams(cfg).get("openrouter")
+    if other:
+        checks.append(_check_upstream("openrouter", other, timeout))
     return checks
+
+
+def _check_upstream(name, up, timeout=10.0):
+    """One upstream's diagnose() entry."""
+    check = {
+        "name": name,
+        "base_url": up["base_url"],
+        "api_key_configured": bool(up["api_key"]),
+        "timeout": up["timeout"],
+        "headers": sorted(up.get("headers") or {}),
+        "ok": False,
+        "latency_ms": None,
+        "models": [],
+        "loaded": [],
+        "error": None,
+    }
+    started = time.monotonic()
+    try:
+        payload = _upstream_get({**up, "timeout": min(float(up["timeout"]), max(1.0, float(timeout)))}, "models")
+    except urllib.error.HTTPError as exc:
+        check["error"] = f"HTTP {exc.code} {exc.reason or exc.msg}"
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        check["error"] = str(exc) or exc.__class__.__name__
+    else:
+        entries = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(entries, list):
+            check["error"] = "the /models answer has no 'data' list"
+        else:
+            check["models"] = [
+                entry["id"]
+                for entry in entries
+                if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"].strip()
+            ]
+            check["loaded"] = sorted(llm_backends.loaded_ids(entries))
+            check["ok"] = True
+    check["latency_ms"] = round((time.monotonic() - started) * 1000)
+    return check
 
 
 def llm_key_name(client, host=None):
@@ -349,35 +368,76 @@ def _openrouter_meta(entry, margin):
     return meta
 
 
-def _sync_provider(provider, up, cfg, now):
-    """Reconcile the models of one provider with its `GET /models` (see
-    sync_upstream_models). Does not commit."""
+def _listed_models(label, up):
+    """{id: /models entry} of one upstream, in its order. Raises RuntimeError."""
     try:
         payload = _upstream_get(up, "models")
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         raise RuntimeError(f"cannot read {up['base_url']}/models: {exc}") from exc
     entries = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(entries, list):
-        raise RuntimeError(f"the {provider} upstream /models answer has no 'data' list")
-    ids, listed = [], {}
+        raise RuntimeError(f"the {label} upstream /models answer has no 'data' list")
+    listed = {}
     for entry in entries:
         value = entry.get("id") if isinstance(entry, dict) else None
-        if isinstance(value, str) and value.strip() and value.strip() not in ids:
-            ids.append(value.strip())
-            listed[value.strip()] = entry
-    if not ids:
+        if isinstance(value, str) and value.strip():
+            listed.setdefault(value.strip(), entry)
+    if not listed:
         # An empty list is far more likely a restarting router than "all models
         # removed"; do not hide everything because of it.
-        raise RuntimeError(f"the {provider} upstream lists no models; keeping the current state")
+        raise RuntimeError(f"the {label} upstream lists no models; keeping the current state")
+    return listed
+
+
+def _list_local(cfg, only, now):
+    """Ask every enabled local backend (or `only` the named one) for its models,
+    store what each offers and return ({id: entry} offered by any of them, errors
+    by backend, whether nothing can be called gone). A backend that fails keeps
+    the inventory it had. Raises RuntimeError when none answered."""
+    llm_backends.ensure_env_row(cfg)
+    listed, errors, answered = {}, {}, 0
+    targets = llm_backends.targets(cfg)
+    if only is not None and only not in {t.name for t in targets}:
+        raise RuntimeError(f"no enabled LLM backend '{only}'")
+    for target in targets:
+        if only is not None and target.name != only:
+            continue
+        row = db.session.get(LlmBackend, target.id)
+        try:
+            part = _listed_models(target.name, target.up())
+        except RuntimeError as exc:
+            errors[target.name] = str(exc)
+            row.last_error = str(exc)[:500]
+            continue
+        answered += 1
+        for model_id, entry in part.items():
+            listed.setdefault(model_id, entry)
+        llm_backends.store_inventory(row, part.values(), now)
+        row.last_sync_at, row.last_error = now, None
+    if not answered:
+        db.session.commit()  # keep last_error; no model was touched
+        raise RuntimeError("; ".join(errors.values()) or "no enabled LLM backend")
+    db.session.flush()
+    unknown = False
+    for target in llm_backends.targets(cfg):
+        for model_id in target.models:
+            listed.setdefault(model_id, {"id": model_id})
+        unknown = unknown or (target.from_env and not target.models)
+    return listed, errors, unknown
+
+
+def _reconcile(provider, listed, cfg, now, keep_missing=False):
+    """Reconcile the models of one provider with what it lists (see
+    sync_upstream_models). Does not commit."""
     margin = float(cfg.get("LLM_OPENROUTER_MARGIN") or 0) if provider == "openrouter" else 0.0
 
     by_upstream = {}
     for row in LlmModel.query.filter_by(provider=provider).all():
         by_upstream.setdefault(row.upstream_model, []).append(row)
     taken = {row.alias for row in LlmModel.query.all()}
-    result = {"created": [], "missing": [], "restored": [], "repriced": [], "total": len(ids)}
-    for model_id in ids:
-        meta = _openrouter_meta(listed[model_id], margin) if provider == "openrouter" else {}
+    result = {"created": [], "missing": [], "restored": [], "repriced": [], "total": len(listed)}
+    for model_id, entry in listed.items():
+        meta = _openrouter_meta(entry, margin) if provider == "openrouter" else {}
         rows = by_upstream.get(model_id)
         if rows:
             for row in rows:
@@ -404,9 +464,8 @@ def _sync_provider(provider, up, cfg, now):
         db.session.add(LlmModel(alias=alias, upstream_model=model_id, provider=provider, enabled=False,
                                 available=True, upstream_seen_at=now, **columns))
         result["created"].append(alias)
-    seen = set(ids)
     for upstream_id, rows in by_upstream.items():
-        if upstream_id in seen:
+        if upstream_id in listed or keep_missing:
             continue
         for row in rows:
             if row.available:
@@ -415,9 +474,10 @@ def _sync_provider(provider, up, cfg, now):
     return result
 
 
-def sync_upstream_models(cfg=None, provider=None):
+def sync_upstream_models(cfg=None, provider=None, backend=None):
     """Reconcile the models table with what the upstream(s) list on `GET /models`
-    (`provider` = one of PROVIDERS, default every configured one).
+    (`provider` = one of PROVIDERS, default every configured one; `backend` =
+    ask only this local backend).
 
     * ids an upstream offers that we do not know are created **disabled**
       (alias = upstream id) so nothing is exposed before an admin prices them;
@@ -426,16 +486,19 @@ def sync_upstream_models(cfg=None, provider=None):
     * known models keep everything an admin set; they only get
       `upstream_seen_at` refreshed and `available` set again - except
       `price_auto` models, whose prices follow the provider's list;
-    * models an upstream no longer lists get `available = False` (hidden, not
-      deleted: the usage ledger refers to them) - per provider, so an OpenRouter
-      outage never hides the local models.
+    * models no upstream of their provider lists any more get `available =
+      False` (hidden, not deleted: the usage ledger refers to them) - per
+      provider, so an OpenRouter outage never hides the local models, and a
+      local backend that does not answer keeps what it offered last time.
 
     Returns {"created", "missing", "restored", "repriced", "total"} (lists of
     aliases, summed over providers) plus "providers" ({name: the same}) and
-    "errors" ({name: message}) of providers that failed. Raises RuntimeError
-    when the gateway is off or every asked provider failed; the database is
-    left untouched for a failed provider."""
+    "errors" ({backend or provider: message}) of what failed. Raises
+    RuntimeError when the gateway is off or everything asked failed; no model
+    is changed for a failed upstream."""
     cfg = cfg if cfg is not None else current_app.config
+    if backend is not None:
+        provider = "local"
     configured = upstreams(cfg)
     if not configured:
         raise RuntimeError("the LLM gateway has no upstream configured")
@@ -449,11 +512,17 @@ def sync_upstream_models(cfg=None, provider=None):
     for name, up in configured.items():
         if provider is not None and name != provider:
             continue
+        keep_missing = False
         try:
-            part = _sync_provider(name, up, cfg, now)
+            if name == "local":
+                listed, errors, keep_missing = _list_local(cfg, backend, now)
+                result["errors"].update(errors)
+            else:
+                listed = _listed_models(name, up)
         except RuntimeError as exc:
             result["errors"][name] = str(exc)
             continue
+        part = _reconcile(name, listed, cfg, now, keep_missing)
         result["providers"][name] = part
         for key in ("created", "missing", "restored", "repriced"):
             result[key].extend(part[key])
@@ -561,7 +630,7 @@ def compute_cost(prices, usage):
 
 
 def record_usage(*, model, usage, user_id=None, api_token_id=None, client=None,
-                 status="ok", endpoint="chat/completions", duration_ms=None, billing_mode="paid"):
+                 status="ok", endpoint="chat/completions", duration_ms=None, billing_mode="paid", backend=None):
     """Write one ledger row. With billing_mode "training" (the user pays with
     their data, training.py) the price goes to list_cost_usd and nothing is
     billed. `model` is an LlmModel or an alias string (the web
@@ -609,6 +678,7 @@ def record_usage(*, model, usage, user_id=None, api_token_id=None, client=None,
             prompt_ms=usage.get("prompt_ms"),
             predicted_ms=usage.get("predicted_ms"),
             upstream_cost_usd=usage.get("upstream_cost_usd"),
+            backend=backend,
             provider=(model.provider or "local") if isinstance(model, LlmModel) else None,
             duration_ms=duration_ms,
             cost_usd=cost,
@@ -737,19 +807,35 @@ def _passthrough(path):
     }
     started = time.monotonic()
     try:
-        response = _upstream_request(up, path, payload, stream)
+        response, slot = llm_backends.open_upstream(
+            model, up, lambda chosen: _upstream_request(chosen, path, payload, stream),
+            user_id=ledger["user_id"], client=ledger["client"],
+        )
     except urllib.error.HTTPError as exc:
         body = exc.read(64 * 1024)
-        record_usage(**ledger, usage=None, status="error", duration_ms=(time.monotonic() - started) * 1000)
+        record_usage(**ledger, usage=None, status="error", duration_ms=(time.monotonic() - started) * 1000,
+                     backend=getattr(exc, "llm_backend", None))
         return Response(body, status=exc.code, content_type=exc.headers.get("Content-Type", "application/json"))
-    except (OSError, ValueError) as exc:
+    except llm_backends.NoBackend as exc:
+        logger.warning("llm gateway: %s", exc)
+        return _error(503, str(exc), "server_error")
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         logger.warning("llm gateway: upstream unreachable: %s", exc)
-        record_usage(**ledger, usage=None, status="error", duration_ms=(time.monotonic() - started) * 1000)
+        record_usage(**ledger, usage=None, status="error", duration_ms=(time.monotonic() - started) * 1000,
+                     backend=getattr(exc, "llm_backend", None))
         return _error(502, "the LLM server is not reachable or did not answer in time", "server_error")
+    ledger["backend"] = slot.backend
 
     if not stream:
-        with response:
-            raw = response.read()
+        try:
+            with response:
+                raw = response.read()
+        except (OSError, http.client.HTTPException) as exc:
+            logger.warning("llm gateway: answer broken: %s", exc)
+            record_usage(**ledger, usage=None, status="error", duration_ms=(time.monotonic() - started) * 1000)
+            return _error(502, "the LLM server is not reachable or did not answer in time", "server_error")
+        finally:
+            slot.release()
         try:
             answer = json.loads(raw)
         except ValueError:
@@ -763,15 +849,17 @@ def _passthrough(path):
             raw = json.dumps(answer).encode()
         return Response(raw, status=response.status, content_type="application/json")
 
-    return Response(
-        stream_with_context(_relay_stream(response, model, ledger, started, sent)),
+    relay = Response(
+        stream_with_context(_relay_stream(response, model, ledger, started, sent, slot)),
         status=response.status,
         content_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+    relay.call_on_close(slot.release)  # a stream closed before its first line
+    return relay
 
 
-def _relay_stream(response, model, ledger, started, sent=None):
+def _relay_stream(response, model, ledger, started, sent=None, slot=None):
     """Pass the SSE stream through line by line, remembering the usage the
     last chunk carries. A client that goes away mid-answer still gets billed
     for what the server reported so far (status `aborted`). `sent` is the
@@ -782,6 +870,8 @@ def _relay_stream(response, model, ledger, started, sent=None):
     try:
         with response:
             for line in response:
+                if slot is not None:
+                    slot.touch()
                 if line.startswith(b"data: {"):
                     try:
                         chunk = json.loads(line[6:])
@@ -799,10 +889,12 @@ def _relay_stream(response, model, ledger, started, sent=None):
                     status = "ok"
                 yield line
         status = "ok" if usage is not None else status
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         logger.warning("llm gateway: stream broken: %s", exc)
         status = "error"
     finally:
+        if slot is not None:
+            slot.release()
         row = record_usage(**ledger, usage=usage, status=status, duration_ms=(time.monotonic() - started) * 1000)
         if collected is not None:
             sample_status = "truncated" if collected.truncated else "ok" if status == "ok" else "aborted"

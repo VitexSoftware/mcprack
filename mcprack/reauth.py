@@ -35,6 +35,13 @@ SENSITIVE_ENDPOINTS = frozenset(
         "admin.server_new",
         "admin.server_edit",
         "admin.llm_model_edit",
+        # a backend receives the prompts: who may be one needs a fresh sign-in
+        "admin.llm_backend_add",
+        "admin.llm_backend_edit",
+        "admin.llm_backend_delete",
+        "api.admin_llm_backend_create",
+        "api.admin_llm_backend_update",
+        "api.admin_llm_backend_delete",
         "admin.skills",
         "admin.server_delete",
         "admin.servers_autodetect",
@@ -77,6 +84,7 @@ SENSITIVE_ENDPOINTS = frozenset(
 REVIEWED_NOT_SENSITIVE = {
     "management_mcp.endpoint": "bearer-only; mutating calls dispatch through classified REST endpoints",
     "admin.otel_wizard_test": "sends a test telemetry signal",
+    "admin.llm_backend_test": "read-only connectivity probe of a configured backend",
     "admin.llm_diagnostics": "read-only connectivity probe of the configured LLM upstreams",
     "admin.proxy_instance_stop": "stops a running proxy; harmless",
     "admin.llm_models_sync": "adds upstream models disabled and hides vanished ones; exposes nothing",

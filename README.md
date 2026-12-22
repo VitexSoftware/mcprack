@@ -340,6 +340,40 @@ fresh password like other sensitive admin changes), or on the command line with
 Production uses `mcprack llm sync` instead; see the *LLM gateway* how-to in
 the manuals.
 
+### Several LLM servers
+
+The `local` models can run on several llama.cpp machines, each with its own set
+of models. `LLM_UPSTREAM_*` stays the backend named `local`; add more on
+**Admin → LLM Backends**, over `GET`/`POST /api/v1/admin/llm/backends` and
+`PUT`/`DELETE …/backends/<name>`, or on the command line:
+
+```bash
+mcprack llm backend add gpu2 --url http://10.0.0.2:8080/v1 --max-parallel 4 --api-key-file -
+mcprack llm sync                  # or: llm sync --backend gpu2
+mcprack llm backend list          # models, running calls, last error
+mcprack llm backend test gpu2
+mcprack llm backend set gpu2 --disable
+```
+
+A model offered by several backends is **one** entry with one price. For each
+call mcprack picks, in this order: a backend with a free slot (`max_parallel`,
+use the `--parallel` of llama-server), the one that answered the same user and
+client in the last 10 minutes (prompt cache), one with the model already
+loaded, then the least busy one and the lower `priority`. When a backend cannot
+be reached or answers 502/503/504, the call goes to the next one and the failed
+one is avoided for 30 s. A request that was refused, or timed out while being
+computed, is not repeated.
+
+- Under one model id every machine must run the same model and quantization;
+  mcprack cannot check that. A backend with a smaller context is used only when
+  no other can take the call (**LLM Models** shows a warning).
+- One call runs on one machine: more machines mean more calls at once, not a
+  faster answer or a larger model.
+- Each call in progress holds a gunicorn thread; with more machines raise
+  `GUNICORN_THREADS`.
+- The usage ledger records the backend (`llm usage --group-by backend`,
+  administrators only). Keys are stored encrypted and never shown again.
+
 When the gateway cannot reach its upstream, **Admin → System → Source LLM
 Diagnostics** (`/admin/llm/diagnostics`) lists every configured source
 (`local`, `openrouter`) with its base URL and whether a key is set, plus the

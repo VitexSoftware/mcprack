@@ -1070,6 +1070,54 @@ class UserLlmModel(db.Model):
     model_id = db.Column(db.Integer, db.ForeignKey("llm_models.id", ondelete="CASCADE"), primary_key=True)
 
 
+class LlmBackend(db.Model):
+    """One llama.cpp (OpenAI-compatible) machine behind the "local" provider of
+    the LLM gateway (llm_backends.py). The row with `from_env` stands for
+    LLM_UPSTREAM_*: its address and key are read from the configuration."""
+
+    __tablename__ = "llm_backends"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(60), nullable=False, unique=True)
+    base_url = db.Column(db.String(500), nullable=False, default="", server_default="")
+    api_key_encrypted = db.Column(db.Text, nullable=True)
+    # seconds; NULL = LLM_UPSTREAM_TIMEOUT
+    timeout = db.Column(db.Float, nullable=True)
+    # calls the machine works on at once (llama-server --parallel)
+    max_parallel = db.Column(db.Integer, nullable=False, default=2, server_default="2")
+    priority = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    enabled = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    from_env = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    last_sync_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    last_error = db.Column(db.String(500), nullable=True)
+
+    models = db.relationship("LlmBackendModel", cascade="all, delete-orphan", lazy="selectin")
+
+
+class LlmBackendModel(db.Model):
+    """A model id one backend listed on `GET /models` at the last `llm sync`."""
+
+    __tablename__ = "llm_backend_models"
+
+    backend_id = db.Column(db.Integer, db.ForeignKey("llm_backends.id", ondelete="CASCADE"), primary_key=True)
+    upstream_model = db.Column(db.String(255), primary_key=True)
+    context_length = db.Column(db.Integer, nullable=True)
+    seen_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+
+class LlmInflight(db.Model):
+    """A call a backend is working on. In the database because every gunicorn
+    worker process has to see the load; a row left by a crashed process expires."""
+
+    __tablename__ = "llm_inflight"
+
+    id = db.Column(db.Integer, primary_key=True)
+    backend_id = db.Column(db.Integer, db.ForeignKey("llm_backends.id", ondelete="CASCADE"), nullable=False,
+                           index=True)
+    started_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+
+
 class LlmUsage(db.Model):
     """One LLM call through the gateway (or the web chat): the billing ledger.
     Prices are copied at the time of the call so later price changes do not
@@ -1099,6 +1147,8 @@ class LlmUsage(db.Model):
     # usage.cost, USD) - to check our margin against.
     provider = db.Column(db.String(30), nullable=True)
     upstream_cost_usd = db.Column(db.Float, nullable=True)
+    # name of the LlmBackend that served a "local" call
+    backend = db.Column(db.String(60), nullable=True)
     # "training": paid with the user's data (training.py) - cost_usd is 0 and
     # list_cost_usd keeps what the call would have cost.
     billing_mode = db.Column(db.String(20), nullable=False, default="paid", server_default="paid")

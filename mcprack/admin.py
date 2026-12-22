@@ -1562,13 +1562,14 @@ def skills():
 @bp.route("/llm")
 @admin_required
 def llm_models():
-    from . import llm_gateway
-    from .models import LlmModel
+    from . import llm_backends, llm_gateway
 
     return render_template(
         "admin/llm_models.html",
         models=llm_gateway.all_models(include_disabled=True),
         upstreams=llm_gateway.upstreams(),
+        offering=llm_backends.backends_offering(),
+        backends=llm_backends.targets(),
     )
 
 
@@ -1578,8 +1579,9 @@ def llm_models_sync():
     from . import llm_gateway
 
     provider = (request.form.get("provider") or "").strip() or None
+    backend = (request.form.get("backend") or "").strip() or None
     try:
-        result = llm_gateway.sync_upstream_models(provider=provider)
+        result = llm_gateway.sync_upstream_models(provider=provider, backend=backend)
     except RuntimeError as exc:
         flash(str(exc), "error")
     else:
@@ -1591,7 +1593,7 @@ def llm_models_sync():
         )
         for name, message in result["errors"].items():
             flash(f"{name}: {message}", "error")
-    return redirect(url_for("admin.llm_models"))
+    return redirect(url_for("admin.llm_backends" if backend else "admin.llm_models"))
 
 
 @bp.route("/llm/diagnostics", methods=["GET", "POST"])
@@ -1600,7 +1602,7 @@ def llm_diagnostics():
     """Status and on-demand connectivity test of the LLM gateway's upstream
     ("source") LLMs - the page behind System → Source LLM Diagnostics. The POST
     only asks each upstream for its model list; nothing is changed."""
-    from . import llm_gateway
+    from . import llm_backends, llm_gateway
     from .models import LlmModel
 
     checks = llm_gateway.diagnose() if request.method == "POST" else None
@@ -1613,9 +1615,109 @@ def llm_diagnostics():
     return render_template(
         "admin/llm_diagnostics.html",
         upstreams=llm_gateway.upstreams(),
+        backends=llm_backends.targets(),
         checks=checks,
         inventory=inventory,
     )
+
+
+def _llm_backend_form(row):
+    """Save the backend form; True on success, else flashes why not."""
+    from . import llm_backends
+
+    data = {key: request.form[key].strip() for key in ("name", "base_url", "max_parallel", "priority", "timeout")
+            if key in request.form}
+    for key in ("max_parallel", "priority"):
+        if data.get(key) == "":
+            del data[key]
+    data["enabled"] = "enabled" in request.form
+    key = (request.form.get("api_key") or "").strip()
+    if key:
+        data["api_key"] = key
+    elif "remove_api_key" in request.form:
+        data["api_key"] = ""
+    new = row is None
+    try:
+        row = llm_backends.save_backend(row, data)
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return False
+    view = llm_backends.backend_view(row)
+    audit.log_audit_event("admin_change", "success", user=current_user,
+                          error_message=f"LLM backend '{row.name}' {'created' if new else 'updated'} "
+                                        f"({view['base_url']})")
+    flash(_("Backend %(name)s saved. Load its models to start using it.", name=row.name), "success")
+    return True
+
+
+@bp.route("/llm/backends")
+@admin_required
+def llm_backends():
+    """The llama.cpp machines behind the local models of the LLM gateway."""
+    from . import llm_backends as backends
+
+    return render_template("admin/llm_backends.html", backends=backends.list_views())
+
+
+@bp.route("/llm/backends/new", methods=["GET", "POST"])
+@admin_required
+def llm_backend_add():
+    if request.method == "POST":
+        if _llm_backend_form(None):
+            return redirect(url_for("admin.llm_backends"))
+        return render_template("admin/llm_backend_edit.html", backend=None, form=request.form), 400
+    return render_template("admin/llm_backend_edit.html", backend=None, form={})
+
+
+@bp.route("/llm/backends/<int:backend_id>/edit", methods=["GET", "POST"])
+@admin_required
+def llm_backend_edit(backend_id):
+    from . import llm_backends as backends
+    from .models import LlmBackend
+
+    row = db.get_or_404(LlmBackend, backend_id)
+    status = 200
+    if request.method == "POST":
+        if _llm_backend_form(row):
+            return redirect(url_for("admin.llm_backends"))
+        status = 400
+    return render_template("admin/llm_backend_edit.html", backend=backends.backend_view(row),
+                           form=request.form), status
+
+
+@bp.route("/llm/backends/<int:backend_id>/delete", methods=["POST"])
+@admin_required
+def llm_backend_delete(backend_id):
+    from . import llm_backends as backends
+    from .models import LlmBackend
+
+    row = db.get_or_404(LlmBackend, backend_id)
+    name = row.name
+    try:
+        backends.delete_backend(row)
+    except ValueError as exc:
+        flash(str(exc), "error")
+    else:
+        audit.log_audit_event("admin_change", "success", user=current_user,
+                              error_message=f"LLM backend '{name}' removed")
+        flash(_("Backend %(name)s removed.", name=name), "success")
+    return redirect(url_for("admin.llm_backends"))
+
+
+@bp.route("/llm/backends/<int:backend_id>/test", methods=["POST"])
+@admin_required
+def llm_backend_test(backend_id):
+    from . import llm_backends as backends
+    from .models import LlmBackend
+
+    check = backends.check_backend(db.get_or_404(LlmBackend, backend_id))
+    if check["ok"]:
+        flash(_("%(name)s answered in %(ms)s ms. Models: %(models)s", name=check["name"], ms=check["latency_ms"],
+                models=", ".join(check["models"]) or "—"), "success")
+    else:
+        flash(f"{check['name']}: {check['error']}", "error")
+    return redirect(url_for("admin.llm_backends"))
 
 
 def _form_number(name, cast, errors, label, minimum=0):

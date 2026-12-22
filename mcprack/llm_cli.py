@@ -10,10 +10,10 @@ import click
 from flask import current_app
 from flask.cli import AppGroup
 
-from . import llm_gateway, llm_pricing, llm_usage
+from . import audit, llm_backends, llm_gateway, llm_pricing, llm_usage
 from .config_formats import parse_efforts
 from .extensions import db
-from .models import LlmModel, User, UserLlmModel
+from .models import LlmBackend, LlmModel, User, UserLlmModel
 
 llm_cli = AppGroup("llm", help="LLM gateway: models, prices and usage.")
 model_cli = AppGroup("model", help="Manage the models the LLM gateway offers.")
@@ -159,12 +159,13 @@ def model_grant(username, aliases):
 @llm_cli.command("sync")
 @click.option("--quiet", is_flag=True, help="Print only when something changed (for timers).")
 @click.option("--provider", type=click.Choice(llm_gateway.PROVIDERS), help="Sync only this upstream.")
-def sync(quiet, provider):
+@click.option("--backend", "backend_name", help="Ask only this local backend.")
+def sync(quiet, provider, backend_name):
     """Reconcile the models with the upstream `GET /models`: new models are
     added disabled, vanished ones are hidden (available=false), nothing else of
     an existing model is touched."""
     try:
-        result = llm_gateway.sync_upstream_models(current_app.config, provider=provider)
+        result = llm_gateway.sync_upstream_models(current_app.config, provider=provider, backend=backend_name)
     except RuntimeError as exc:
         raise click.ClickException(str(exc))
     for name, message in result["errors"].items():
@@ -179,6 +180,105 @@ def sync(quiet, provider):
             click.echo(f"{label}: {', '.join(result[key])}")
     if result["created"]:
         click.echo("Enable and price them: mcprack llm model set <alias> --enable --price-input ... --price-output ...")
+
+
+backend_cli = AppGroup("backend", help="The llama.cpp machines behind the local models.")
+llm_cli.add_command(backend_cli, name="backend")
+
+
+def _backend_options(command):
+    for option in reversed((
+        click.option("--url", "base_url", help="OpenAI-compatible base URL, e.g. http://10.0.0.2:8080/v1."),
+        click.option("--api-key-file", type=click.File("r"), help="File holding the API key ('-' = stdin)."),
+        click.option("--max-parallel", type=int, help="Calls it works on at once (llama-server --parallel)."),
+        click.option("--priority", type=int, help="Lower is preferred when load is equal."),
+        click.option("--timeout", type=float, help="Seconds (default LLM_UPSTREAM_TIMEOUT)."),
+        click.option("--enable/--disable", "enabled", default=None),
+    )):
+        command = option(command)
+    return command
+
+
+def _find_backend(name):
+    llm_backends.list_views()  # creates the row of LLM_UPSTREAM_* when missing
+    row = LlmBackend.query.filter_by(name=name).first()
+    if row is None:
+        raise click.ClickException(f"backend '{name}' not found")
+    return row
+
+
+def _save_backend(row, values, api_key_file, **extra):
+    data = {key: value for key, value in values.items() if value is not None}
+    data.update(extra)
+    if api_key_file is not None:
+        data["api_key"] = api_key_file.read().strip()
+    try:
+        row = llm_backends.save_backend(row, data)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    audit.log_audit_event("admin_change", "success", user=None,
+                          error_message=f"LLM backend '{row.name}' saved (CLI)")
+    return row
+
+
+@backend_cli.command("list")
+@click.option("--json", "as_json", is_flag=True)
+def backend_list(as_json):
+    """Configured backends, what they offer and their load."""
+    views = llm_backends.list_views()
+    if as_json:
+        click.echo(json.dumps(views, indent=2))
+        return
+    if not views:
+        click.echo("No backend: set LLM_UPSTREAM_BASE_URL or add one with 'llm backend add'.")
+    for view in views:
+        state = "enabled" if view["enabled"] else "disabled"
+        click.echo(f"{view['name']}: {view['base_url']} [{state}] running {view['inflight']}/{view['max_parallel']}, "
+                   f"priority {view['priority']}")
+        click.echo(f"  models: {', '.join(view['models']) or '(run llm sync)'}")
+        if view["last_error"]:
+            click.echo(f"  last error: {view['last_error']}")
+
+
+@backend_cli.command("add")
+@click.argument("name")
+@_backend_options
+def backend_add(name, api_key_file, **values):
+    """Add a backend. Then run 'llm sync' to read its models."""
+    _save_backend(None, values, api_key_file, name=name)
+    click.echo(f"Backend '{name}' added; run 'llm sync' to read its models.")
+
+
+@backend_cli.command("set")
+@click.argument("name")
+@_backend_options
+def backend_set(name, api_key_file, **values):
+    """Change a backend; an empty key file removes the key."""
+    _save_backend(_find_backend(name), values, api_key_file)
+    click.echo(f"Backend '{name}' saved.")
+
+
+@backend_cli.command("remove")
+@click.argument("name")
+def backend_remove(name):
+    """Remove a backend."""
+    try:
+        llm_backends.delete_backend(_find_backend(name))
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    audit.log_audit_event("admin_change", "success", user=None, error_message=f"LLM backend '{name}' removed (CLI)")
+    click.echo(f"Backend '{name}' removed.")
+
+
+@backend_cli.command("test")
+@click.argument("name")
+def backend_test(name):
+    """Ask a backend for its models (changes nothing)."""
+    check = llm_backends.check_backend(_find_backend(name))
+    if not check["ok"]:
+        raise click.ClickException(f"{name}: {check['error']}")
+    click.echo(f"{name}: OK in {check['latency_ms']} ms; models: {', '.join(check['models']) or '-'}; "
+               f"loaded: {', '.join(check['loaded']) or '-'}")
 
 
 @llm_cli.command("seed")

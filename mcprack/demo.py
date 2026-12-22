@@ -81,6 +81,13 @@ BLOCKED_ENDPOINTS = frozenset(
         # the LLM price list is shared by everybody on the demo, and a minted
         # gateway key outlives the visit
         "api.admin_llm_model_create",
+        # where the gateway sends prompts
+        "admin.llm_backend_add",
+        "admin.llm_backend_edit",
+        "admin.llm_backend_delete",
+        "api.admin_llm_backend_create",
+        "api.admin_llm_backend_update",
+        "api.admin_llm_backend_delete",
         "api.admin_llm_model_update",
         "api.admin_llm_model_delete",
         "api.me_llm_key",
@@ -161,6 +168,7 @@ REVIEWED_SAFE = {
     "admin.proxy_instance_stop": "stops a running proxy",
     "admin.llm_models_sync": "adds the upstream's models disabled and hides vanished ones; exposes nothing",
     "admin.otel_wizard_test": "sends a test telemetry signal",
+    "admin.llm_backend_test": "read-only connectivity probe of a configured backend",
     "admin.llm_diagnostics": "read-only connectivity probe of the configured LLM upstreams",
     "admin.template_new": "ACL/selection preset",
     "admin.template_edit": "ACL/selection preset",

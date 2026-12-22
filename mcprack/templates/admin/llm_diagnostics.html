@@ -2,13 +2,16 @@
 {% block title %}{{ _('Source LLM diagnostics') }} — mcprack{% endblock %}
 {% block content %}
 <h1>{{ _('Source LLM diagnostics') }}</h1>
-<p>{{ _('The upstream LLMs behind the LLM gateway (llama-server, OpenRouter) and whether mcprack can reach them. They are configured with LLM_UPSTREAM_* and LLM_OPENROUTER_* in /etc/mcprack/env.') }}</p>
+<p>{{ _('The upstream LLMs behind the LLM gateway (llama-server, OpenRouter) and whether mcprack can reach them. They are configured with LLM_UPSTREAM_* and LLM_OPENROUTER_* in /etc/mcprack/env; further llama.cpp servers on the LLM backends page.') }}</p>
 
 <section class="section">
   <h2>{{ _('Configured sources') }}</h2>
   {% if upstreams %}
   <ol class="wizard">
-    {% for name, up in upstreams.items() %}
+    {% set sources = [] %}
+    {% for b in backends %}{% set _added = sources.append((b.name, b.up())) %}{% endfor %}
+    {% for name, up in upstreams.items() if name != 'local' %}{% set _added = sources.append((name, up)) %}{% endfor %}
+    {% for name, up in sources %}
     <li class="wizard-step wizard-ok">
       <span class="wizard-icon">&#10003;</span>
       <div class="wizard-body">
@@ -92,6 +95,8 @@
           <td>
             {% if check.error %}{{ check.error }}
             {% else %}{{ check.models[:5]|join(', ') }}{% if check.models|length > 5 %} …{% endif %}{% endif %}
+            {% if check.loaded %}<br>{{ _('Loaded: %(models)s', models=check.loaded|join(', ')) }}{% endif %}
+            {% if check.inflight is defined %}<br>{{ _('Running calls: %(count)s', count=check.inflight) }}{% endif %}
           </td>
         </tr>
         {% else %}

@@ -3994,3 +3994,115 @@ msgstr "príliš veľký na synchronizáciu"
 
 msgid "No skills are installed."
 msgstr "Nie sú nainštalované žiadne skills."
+
+#, python-format
+msgid "%(count)s backends"
+msgstr "Backendov: %(count)s"
+
+#, python-format
+msgid "%(name)s answered in %(ms)s ms. Models: %(models)s"
+msgstr "%(name)s odpovedal za %(ms)s ms. Modely: %(models)s"
+
+msgid "API key"
+msgstr "API kľúč"
+
+msgid "Add backend"
+msgstr "Pridať backend"
+
+#, python-format
+msgid "Backend %(name)s removed."
+msgstr "Backend %(name)s bol odobratý."
+
+#, python-format
+msgid "Backend %(name)s saved. Load its models to start using it."
+msgstr "Backend %(name)s uložený. Aby sa začal používať, načítajte jeho modely."
+
+msgid "Backends"
+msgstr "Backendy"
+
+msgid "Base URL"
+msgstr "Základná URL"
+
+msgid "Calls at once"
+msgstr "Súbežných volaní"
+
+msgid "Empty: LLM_UPSTREAM_TIMEOUT."
+msgstr "Prázdne: LLM_UPSTREAM_TIMEOUT."
+
+msgid "LLM Backends"
+msgstr "LLM backendy"
+
+msgid "LLM backend"
+msgstr "LLM backend"
+
+msgid "LLM backends"
+msgstr "LLM backendy"
+
+msgid "Last sync"
+msgstr "Posledná synchronizácia"
+
+msgid "Load models"
+msgstr "Načítať modely"
+
+#, python-format
+msgid "Loaded: %(models)s"
+msgstr "Načítané: %(models)s"
+
+msgid "Lower is preferred when load is equal."
+msgstr "Pri rovnakom vyťažení má prednosť nižšie číslo."
+
+msgid "Models"
+msgstr "Modely"
+
+msgid "No backend yet. Add one, or set LLM_UPSTREAM_BASE_URL."
+msgstr "Zatiaľ žiadny backend. Pridajte ho, alebo nastavte LLM_UPSTREAM_BASE_URL."
+
+msgid "No models yet."
+msgstr "Zatiaľ žiadne modely."
+
+msgid "Priority"
+msgstr "Priorita"
+
+msgid "Remove the stored key"
+msgstr "Odstrániť uložený kľúč"
+
+msgid "Running / slots"
+msgstr "Beží / slotov"
+
+#, python-format
+msgid "Running calls: %(count)s"
+msgstr "Bežiace volania: %(count)s"
+
+msgid "Test connection"
+msgstr "Otestovať spojenie"
+
+msgid "The --parallel value of llama-server."
+msgstr "Hodnota --parallel pri llama-server."
+
+msgid "The address and key of this backend come from LLM_UPSTREAM_BASE_URL and LLM_UPSTREAM_API_KEY."
+msgstr "Adresa a kľúč tohto backendu pochádzajú z LLM_UPSTREAM_BASE_URL a LLM_UPSTREAM_API_KEY."
+
+msgid "The llama.cpp servers behind the local models. A model offered by several of them is listed once and its calls are spread between them."
+msgstr "Servery llama.cpp, na ktorých bežia lokálne modely. Model ponúkaný viacerými z nich je v zozname iba raz a jeho volania sa medzi ne rozdeľujú."
+
+msgid "The upstream LLMs behind the LLM gateway (llama-server, OpenRouter) and whether mcprack can reach them. They are configured with LLM_UPSTREAM_* and LLM_OPENROUTER_* in /etc/mcprack/env; further llama.cpp servers on the LLM backends page."
+msgstr "Zdrojové LLM za LLM gateway (llama-server, OpenRouter) a či sa k nim mcprack dostane. Nastavujú sa pomocou LLM_UPSTREAM_* a LLM_OPENROUTER_* v /etc/mcprack/env; ďalšie servery llama.cpp na stránke LLM backendy."
+
+msgid "Timeout (seconds)"
+msgstr "Časový limit (sekundy)"
+
+#, python-format
+msgid "context %(n)s"
+msgstr "kontext %(n)s"
+
+msgid "disabled"
+msgstr "vypnuté"
+
+msgid "enabled"
+msgstr "zapnuté"
+
+msgid "failed"
+msgstr "zlyhalo"
+
+msgid "unchanged"
+msgstr "bez zmeny"

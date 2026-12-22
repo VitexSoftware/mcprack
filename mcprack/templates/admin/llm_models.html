@@ -12,7 +12,11 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="provider" value="{{ name }}">
     <button type="submit" class="btn btn-primary">{{ _('Load models from upstream') }}: {{ name }}</button>
+    {% if name == 'local' and backends|length > 1 %}
+    <a href="{{ url_for('admin.llm_backends') }}">{{ _('%(count)s backends', count=backends|length) }}</a>
+    {% else %}
     <span class="text-muted"><code>{{ up.base_url }}</code></span>
+    {% endif %}
   </form>
   {% endfor %}
   {% else %}
@@ -26,6 +30,7 @@
           <th>{{ _('Alias') }}</th>
           <th>{{ _('Provider') }}</th>
           <th>{{ _('Upstream id') }}</th>
+          <th>{{ _('Backends') }}</th>
           <th>{{ _('Status') }}</th>
           <th>{{ _('Context') }}</th>
           <th>{{ _('Price in / out per 1M') }}</th>
@@ -40,6 +45,10 @@
           <td>{{ m.provider or 'local' }}{% if m.provider and m.provider not in upstreams %} <span class="badge badge-warning">{{ _('not configured') }}</span>{% endif %}</td>
           <td><code>{{ m.upstream_model }}</code></td>
           <td>
+            {% set served = offering.get(m.upstream_model, []) if (m.provider or 'local') == 'local' else [] %}
+            {% for name, context in served %}<code>{{ name }}</code>{% if context and m.context_window and context < m.context_window %} <span class="badge badge-warning">{{ _('context %(n)s', n=context) }}</span>{% endif %}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}
+          </td>
+          <td>
             {% if not m.available %}<span class="badge badge-warning">{{ _('gone upstream') }}</span>
             {% elif m.enabled %}<span class="badge badge-success">{{ _('enabled') }}</span>
             {% else %}<span class="badge">{{ _('disabled') }}</span>{% endif %}
@@ -50,7 +59,7 @@
           <td><a class="btn btn-secondary btn-sm" href="{{ url_for('admin.llm_model_edit', model_id=m.id) }}">{{ _('Edit') }}</a></td>
         </tr>
         {% else %}
-        <tr><td colspan="8" class="text-center p-lg">{{ _('No models yet.') }}</td></tr>
+        <tr><td colspan="9" class="text-center p-lg">{{ _('No models yet.') }}</td></tr>
         {% endfor %}
       </tbody>
     </table>

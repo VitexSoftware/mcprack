@@ -260,6 +260,16 @@ manual price turns it off). OpenRouter requests carry `usage.include`, so the
 ledger keeps `usage.cost` as `upstream_cost_usd` next to our `cost_usd`; the
 web chat uses OpenRouter's `reasoning` parameter instead of `chat_template_kwargs`.
 
+`local` can be several machines (`llm_backends.py`): rows in `llm_backends` with
+their `llm_backend_models` inventory; the `from_env` row is `LLM_UPSTREAM_*`
+(address and key from env, serves every local model until its first sync).
+`provider` stays `local` for all of them - billing and training mode depend on
+it. Every gateway and web chat call goes through `open_upstream()`, which orders
+the candidates (free slot, prompt-cache affinity, loaded model, load,
+priority), fails over only when the machine could not take the call (never after
+a read timeout) and counts calls in `llm_inflight` - in the database because
+each gunicorn worker is a process. Release the `Slot` on every path.
+
 ## Training mode ("pay with data")
 
 `training.py` gates collection/billing: active only when `User.training_mode_allowed`
