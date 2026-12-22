@@ -19,12 +19,13 @@ from __future__ import annotations
 
 import os
 import threading
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 from werkzeug.serving import make_server
 
-from e2e_seed import ADMIN, FIRST_SERVER_UUID, LLM_MODELS, LLM_UPSTREAM_BASE_URL, SERVERS, USER  # noqa: E402,F401
+from e2e_seed import ADMIN, FIRST_SERVER_UUID, LLM_BACKENDS, LLM_MODELS, LLM_UPSTREAM_BASE_URL, SERVERS, USER  # noqa: E402,F401
 
 
 def pytest_collection_modifyitems(config, items):
@@ -41,7 +42,7 @@ def live_app(tmp_path_factory):
     from mcprack.app import create_app
     from mcprack.config import Config
     from mcprack.extensions import db
-    from mcprack.models import LlmModel, McpServer, User, UserServerSelection
+    from mcprack.models import LlmBackend, LlmBackendModel, LlmModel, McpServer, User, UserServerSelection
 
     root = tmp_path_factory.mktemp("e2e")
 
@@ -86,7 +87,13 @@ def live_app(tmp_path_factory):
         for alias, context, (p_in, p_out, p_cache), enabled, default in LLM_MODELS:
             db.session.add(LlmModel(alias=alias, upstream_model=alias, context_window=context, price_input=p_in,
                                     price_output=p_out, price_cache_read=p_cache, enabled=enabled,
-                                    is_default=default, sort=len(LLM_MODELS)))
+                                    is_default=default, sort=len(LLM_MODELS),
+                                    upstream_seen_at=datetime(2026, 12, 9, 20, 10)))
+        for name, base_url, parallel, models in LLM_BACKENDS:
+            backend = LlmBackend(name=name, base_url=base_url, max_parallel=parallel, from_env=not base_url,
+                                 last_sync_at=datetime(2026, 12, 9, 20, 10))
+            backend.models = [LlmBackendModel(upstream_model=m) for m in models]
+            db.session.add(backend)
         db.session.commit()
         for srv in servers[:2]:
             db.session.add(UserServerSelection(user_id=user.id, server_id=srv.id))

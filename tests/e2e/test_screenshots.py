@@ -29,7 +29,8 @@ PAGES = [
     ("admin-users", "/admin/users", ADMIN, "nav.sidebar"),
     ("admin-install", "/admin/install", ADMIN, "nav.sidebar"),
     ("admin-llm", "/admin/llm", ADMIN, "nav.sidebar"),
-    ("admin-llm-model-edit", "/admin/llm/3/edit", ADMIN, "nav.sidebar"),  # qwen3-14b: disabled, not priced yet
+    ("admin-llm-model-edit", "/admin/llm/3/edit", ADMIN, "nav.sidebar"),  # qwen3-14b
+    ("admin-llm-backends", "/admin/llm/backends", ADMIN, "nav.sidebar"),
 ]
 
 
