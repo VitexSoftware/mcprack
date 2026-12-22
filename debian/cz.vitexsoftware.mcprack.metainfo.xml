@@ -49,7 +49,6 @@
   <launchable type="url">http://localhost:5000</launchable>
   <icon type="stock">mcprack-app-icon</icon>
   <categories>
-    <category>WebApplication</category>
     <category>Network</category>
     <category>System</category>
   </categories>
