@@ -35,6 +35,7 @@ SENSITIVE_ENDPOINTS = frozenset(
         "admin.server_new",
         "admin.server_edit",
         "admin.llm_model_edit",
+        "admin.llm_model_state",
         # a backend receives the prompts: who may be one needs a fresh sign-in
         "admin.llm_backend_add",
         "admin.llm_backend_edit",

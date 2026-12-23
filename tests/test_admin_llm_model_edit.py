@@ -121,3 +121,12 @@ def test_list_switch_refuses_a_model_gone_upstream(admin, app):
     resp = admin.post(f"/admin/llm/{_id(app, 'new-model')}/state", data={"state": "on"})
     assert resp.status_code == 409
     assert not _row(app, "new-model").enabled
+
+
+def test_list_switch_needs_a_fresh_sign_in(admin, app):
+    app.config["ADMIN_REAUTH_SECONDS"] = 600
+    with admin.session_transaction() as session:
+        session["reauth_at"] = 0
+    resp = admin.post(f"/admin/llm/{_id(app, 'new-model')}/state", data={"state": "on"})
+    assert resp.status_code == 302 and "reauth" in resp.headers["Location"]
+    assert not _row(app, "new-model").enabled

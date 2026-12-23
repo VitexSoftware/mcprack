@@ -17,6 +17,8 @@
         body: new URLSearchParams({ state: radio.value, csrf_token: table.dataset.csrf }),
         credentials: 'same-origin'
       }).then(function (response) {
+        // A redirect is the "confirm your password" (or sign-in) page: nothing was saved.
+        if (response.redirected) { window.location.assign(response.url); throw new Error('redirected'); }
         if (!response.ok) { throw new Error(response.status); }
         status.textContent = status.dataset.saved;
       }).catch(function () {
