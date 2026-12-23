@@ -19,8 +19,8 @@ def apps(recommended):
          _("Coding agent from OpenAI (CLI, IDE extension and ChatGPT desktop). mcprack-sync-codex adds your MCP servers and skills and keeps them up to date."),
          _GITHUB + "mcprack-sync-codex"),
         ("opencode", "OpenCode", "terminal", "https://opencode.ai",
-         _("Open-source terminal coding agent (opencode.ai). Uses mcprack both for MCP servers and, through the LLM gateway, for models with pricing and usage tracking."),
-         None),
+         _("Open-source terminal coding agent (opencode.ai). mcprack-sync-opencode sets it up in one step: your MCP servers, the recommended LLM and your skills."),
+         _GITHUB + "mcprack-sync-opencode"),
         ("omp", "oh-my-pi (omp)", "ohmypi terminal", "https://github.com/can1357/oh-my-pi",
          _("Terminal coding agent. mcprack-sync-omp adds your MCP servers and keeps them up to date."),
          _GITHUB + "mcprack-sync-omp"),
@@ -61,9 +61,9 @@ def sync_commands(client, base_url):
         token = " --token mcr_your_token_here"
     elif client == "claude":
         token = " --token-file ~/.config/mcprack/token"
-    elif client not in ("claude-code", "cline", "codex", "hermes", "omp", "vibe"):
+    elif client not in ("claude-code", "cline", "codex", "hermes", "omp", "opencode", "vibe"):
         return None
-    plain_http = base_url.startswith("http://") and client in ("claude", "claude-code", "cline", "codex", "hermes", "omp", "vibe")
+    plain_http = base_url.startswith("http://") and client in ("claude", "claude-code", "cline", "codex", "hermes", "omp", "opencode", "vibe")
     insecure = " --allow-insecure" if plain_http else ""
     packages = {"cline": "cline-client ", "vibe": "mistral-vibe "}.get(client, "")
     default = " --set-default" if client in ("cline", "hermes") else ""

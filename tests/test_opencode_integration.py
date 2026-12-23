@@ -139,6 +139,8 @@ def test_view_opencode_without_llm_has_no_llm_block(app, client, hana):
 
 def test_catalog_offers_opencode(app, client, hana):
     _login(client)
-    html = client.get("/client-config?app=opencode").get_data(as_text=True)
+    auto = client.get("/client-config?app=opencode").get_data(as_text=True)
+    assert "sudo apt install mcprack-sync-opencode" in auto
+    html = client.get("/client-config?app=opencode&way=manual").get_data(as_text=True)
     assert "OpenCode" in html
     assert "/download/opencode" in html

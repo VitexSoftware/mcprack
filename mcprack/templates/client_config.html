@@ -47,6 +47,9 @@
       <p class="text-sm">{{ _('configure asks for a personal API token. sync --claude-code merges your selected servers into ~/.claude.json (all your projects) and your selected skills into ~/.claude/skills; servers you added yourself are kept. The file then contains your personal access URLs: keep it private.') }}</p>
       <p class="text-sm text-muted">{{ _('The drop-in file makes the timer sync Claude Code instead of Claude Desktop. Check the result with mcprack-sync-claude status --claude-code, and preview changes with sync --claude-code --dry-run.') }}</p>
       {% endif %}
+      {% if app_info.id == 'opencode' %}
+      <p class="text-sm">{{ _('configure asks for a personal API token; add the llm:access scope to use the LLM gateway. sync keeps your own servers and default model, and stores the token and the LLM key in private files next to opencode.json.') }}</p>
+      {% endif %}
       <pre class="client-commands"><code>{{ sync_commands }}</code></pre>
       <div class="flex-gap-wrap">
         <button type="button" class="btn btn-primary copy-btn" data-copy-value="{{ sync_commands }}">{{ _('Copy') }}</button>

@@ -5923,3 +5923,12 @@ msgstr ""
 "Doplnkový (drop-in) súbor prepne časovač z Claude Desktop na Claude Code."
 " Výsledok skontrolujete príkazom mcprack-sync-claude status --claude-"
 "code, zmeny vopred ukáže sync --claude-code --dry-run."
+
+msgid "Open-source terminal coding agent (opencode.ai). mcprack-sync-opencode sets it up in one step: your MCP servers, the recommended LLM and your skills."
+msgstr "Open-source terminálový programátorský agent (opencode.ai). mcprack-sync-opencode ho nastaví v jednom kroku: vaše MCP servery, odporúčaný LLM a zručnosti."
+
+msgid "configure asks for a personal API token; add the llm:access scope to use the LLM gateway. sync keeps your own servers and default model, and stores the token and the LLM key in private files next to opencode.json."
+msgstr "configure sa opýta na osobný API token; pre LLM bránu mu pridajte oprávnenie llm:access. sync zachová vaše vlastné servery aj predvolený model a token a kľúč k LLM uloží do súkromných súborov vedľa opencode.json."
+
+msgid "Or install <code>mcprack-sync-opencode</code> and run <code>mcprack-sync-opencode sync</code> to keep this file up to date automatically."
+msgstr "Alebo nainštalujte <code>mcprack-sync-opencode</code> a spustite <code>mcprack-sync-opencode sync</code>, súbor sa potom udržiava aktuálny automaticky."
