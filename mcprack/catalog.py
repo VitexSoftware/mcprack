@@ -47,11 +47,14 @@ from .config_formats import (
     claude_code_commands,
     cline_commands,
     cline_model_info,
+    codex_commands,
+    codex_toml,
     hermes_commands,
     hermes_llm_yaml,
     opencode_llm_config,
     recommended_llm,
     render_claude_code_config,
+    render_codex_config,
     render_hermes_config,
     render_omp_config,
     render_opencode_config,
@@ -104,6 +107,9 @@ RENDERERS = {
     # oh-my-pi (omp): ~/.omp/agent/mcp.json. Secret-free: the header uses
     # ${MCPRACK_TOKEN}, which mcprack-sync-omp stores in ~/.omp/agent/.env.
     "omp": (render_omp_config, "mcp.json"),
+    # OpenAI Codex: the `mcp_servers` tables of ~/.codex/config.toml. Handled
+    # as JSON inside mcprack, handed to people as TOML (client_config_text).
+    "codex": (render_codex_config, "config.toml"),
 }
 
 PROXY_TOKEN_SALT = "mcprack-user-proxy"
@@ -1944,7 +1950,7 @@ def _selected_server_connectors(user):
 
 # Clients whose generated file must not contain the per-user path token: they
 # get the secret-free Bearer URL instead.
-BEARER_CLIENTS = frozenset({"claude-code", "hermes", "omp", "opencode"})
+BEARER_CLIENTS = frozenset({"claude-code", "codex", "hermes", "omp", "opencode"})
 
 
 def _bearer_relay_url(server):
@@ -2081,6 +2087,14 @@ def _build_client_config_json(client, user=None, auth=None, mode="aggregate", pr
     return json.dumps(payload, indent=2), filename, None
 
 
+def client_config_text(client, config_json):
+    """(text, mimetype) of a generated config as a person saves it: Codex reads
+    TOML, every other client the JSON itself."""
+    if client == "codex":
+        return codex_toml(json.loads(config_json)), "application/toml"
+    return config_json, "application/json"
+
+
 @bp.route("/download/<client>")
 @login_required
 def download(client):
@@ -2100,9 +2114,10 @@ def download(client):
 
     audit.log_audit_event("config_download", "success", user=current_user)
     telemetry.record_config_download(client)
+    text, mimetype = client_config_text(client, config_json)
     return Response(
-        config_json,
-        mimetype="application/json",
+        text,
+        mimetype=mimetype,
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
@@ -2128,6 +2143,12 @@ def _client_view_context(client):
             header=any("headers" in entry for entry in servers.values()),
         )
         llm_yaml = hermes_llm_yaml(recommended_llm(current_app.config, user=current_user))
+    elif client == "codex":
+        servers = json.loads(config_json)["mcp_servers"]
+        commands = codex_commands(
+            [{"name": name, "url": entry["url"]} for name, entry in servers.items()],
+            header=any("bearer_token_env_var" in entry for entry in servers.values()),
+        )
     elif client == "opencode":
         llm_config = opencode_llm_config(recommended_llm(current_app.config, user=current_user))
         llm_json = json.dumps(llm_config, indent=2) if llm_config else None
@@ -2156,7 +2177,7 @@ def _client_view_context(client):
     elif client == "vibe":
         sync_base_url = external_url("catalog.index").rstrip("/")
     return {
-        "client": client, "filename": filename, "config_json": config_json, "commands": commands, "mode": mode,
+        "client": client, "filename": filename, "config_json": client_config_text(client, config_json)[0], "commands": commands, "mode": mode,
         "models_json": models_json, "groups": groups, "preset": preset, "llm_yaml": llm_yaml,
         "llm_json": llm_json, "sync_base_url": sync_base_url,
     }, None

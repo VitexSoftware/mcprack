@@ -2357,7 +2357,7 @@ def user_config_view(user_id, client):
         target_user=target_user,
         client=client,
         filename=filename,
-        config_json=config_json,
+        config_json=catalog.client_config_text(client, config_json)[0],
     )
 
 
@@ -2385,9 +2385,10 @@ def user_config_download(user_id, client):
         user=target_user,
         error_message=f"downloaded by admin '{current_user.username}'",
     )
+    content, mimetype = catalog.client_config_text(client, config_json)
     return Response(
-        config_json,
-        mimetype="application/json",
+        content,
+        mimetype=mimetype,
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 

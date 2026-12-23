@@ -136,7 +136,7 @@ the mcprack host.
 
 Config download (`/download/<client>`, `/view/<client>`,
 `/api/v1/me/config/<client>`) defaults to one aggregate `url` named `mcprack`
-(tokenless when OAuth is on, and always for `claude-code` and `hermes` — `BEARER_CLIENTS`; `hermes` expands `${MCPRACK_TOKEN}` from `~/.hermes/.env`, see `render_hermes_config`).
+(tokenless when OAuth is on, and always for `claude-code` and `hermes` — `BEARER_CLIENTS`; `hermes` expands `${MCPRACK_TOKEN}` from `~/.hermes/.env`, see `render_hermes_config`). `codex` is one too (`bearer_token_env_var`, `render_codex_config`): JSON inside mcprack, TOML for people (`catalog.client_config_text`).
 `config_formats.py` still has a stdio fallback for unit tests / direct calls
 with no url — production catalog paths never exercise it.
 

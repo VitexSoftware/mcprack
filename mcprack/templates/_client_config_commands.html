@@ -17,6 +17,14 @@
     <textarea id="cline-models-json" rows="14" readonly>{{ models_json }}</textarea>
   </div>
   {% endif %}
+  {% elif commands and client == 'codex' %}
+  <div class="card mt-lg mb-lg">
+    <h2>{{ _('Or add the servers with the Codex CLI') }}</h2>
+    <p class="text-sm text-muted">
+      {{ _('With a token, put it in ~/.codex/.env as MCPRACK_TOKEN first; the commands store only the name of that variable.') }}
+    </p>
+    <textarea id="codex-commands" rows="{{ commands|length + 1 }}" readonly>{{ commands|join('\n') }}</textarea>
+  </div>
   {% elif commands and client == 'hermes' %}
   <div class="card mt-lg mb-lg">
     <h2>{{ _('Or add the servers with the Hermes CLI') }}</h2>

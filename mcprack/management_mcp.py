@@ -348,7 +348,7 @@ TOOLS = [
             {
                 "client": {
                     "type": "string",
-                    "description": "Client format, for example cline (recommended), claude, claude-code, hermes, omp, opencode, cursor, vscode, or copilot.",
+                    "description": "Client format, for example cline (recommended), claude, claude-code, codex, hermes, omp, opencode, cursor, vscode, or copilot.",
                 },
                 "mode": {
                     "type": "string",

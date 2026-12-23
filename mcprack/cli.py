@@ -650,7 +650,7 @@ def user_config_show(username, client, per_server):
     config_json, _filename, error_message = _build_user_config_or_fail(user, client, "servers" if per_server else "aggregate")
     if config_json is None:
         raise click.ClickException(error_message)
-    click.echo(config_json)
+    click.echo(catalog.client_config_text(client, config_json)[0])
 
 
 @user_config_cli.command("verify")
@@ -690,7 +690,7 @@ def user_config_verify(username, client, base_url, only, timeout, insecure):
     if config_json is None:
         raise click.ClickException(error_message)
     document = json.loads(config_json)
-    servers = next((document[key] for key in ("mcpServers", "servers") if isinstance(document.get(key), dict)), {})
+    servers = next((document[key] for key in ("mcpServers", "servers", "mcp_servers") if isinstance(document.get(key), dict)), {})
     if only:
         aggregate_entries = {name: entry for name, entry in servers.items() if name in only}
         requested_backends = set(only) - set(aggregate_entries)
@@ -782,7 +782,7 @@ def user_config_download(username, client, out_path, per_server):
     fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:  # closes fd, even if the next line fails
         os.fchmod(handle.fileno(), 0o600)
-        handle.write(config_json)
+        handle.write(catalog.client_config_text(client, config_json)[0])
     click.echo(f"Wrote {target}")
 
 

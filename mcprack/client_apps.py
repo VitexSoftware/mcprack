@@ -15,6 +15,9 @@ def apps(recommended):
         ("hermes", "Hermes Agent", "nous research terminal", "https://github.com/NousResearch/hermes-agent",
          _("Self-improving agent from Nous Research. Uses mcprack both for MCP servers and, through the LLM gateway, for models with pricing and usage tracking."),
          _GITHUB + "mcprack-sync-hermes"),
+        ("codex", "OpenAI Codex", "openai chatgpt terminal cli ide", "https://github.com/openai/codex",
+         _("Coding agent from OpenAI (CLI, IDE extension and ChatGPT desktop). mcprack-sync-codex adds your MCP servers and skills and keeps them up to date."),
+         _GITHUB + "mcprack-sync-codex"),
         ("opencode", "OpenCode", "terminal", "https://opencode.ai",
          _("Open-source terminal coding agent (opencode.ai). Uses mcprack both for MCP servers and, through the LLM gateway, for models with pricing and usage tracking."),
          None),
@@ -57,9 +60,9 @@ def sync_commands(client, base_url):
         token = " --token mcr_your_token_here"
     elif client == "claude":
         token = " --token-file ~/.config/mcprack/token"
-    elif client not in ("cline", "hermes", "omp", "vibe"):
+    elif client not in ("cline", "codex", "hermes", "omp", "vibe"):
         return None
-    plain_http = base_url.startswith("http://") and client in ("cline", "hermes", "omp", "vibe")
+    plain_http = base_url.startswith("http://") and client in ("cline", "codex", "hermes", "omp", "vibe")
     insecure = " --allow-insecure" if plain_http else ""
     packages = {"cline": "cline-client ", "vibe": "mistral-vibe "}.get(client, "")
     default = " --set-default" if client in ("cline", "hermes") else ""

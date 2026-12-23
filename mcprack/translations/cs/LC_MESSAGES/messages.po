@@ -5827,3 +5827,52 @@ msgstr ""
 #~ "volného kontextu. Skupiny nemění vaše "
 #~ "odběry."
 
+#: mcprack/client_apps.py:19
+msgid ""
+"Coding agent from OpenAI (CLI, IDE extension and ChatGPT desktop). "
+"mcprack-sync-codex adds your MCP servers and skills and keeps them up to "
+"date."
+msgstr ""
+"Programovací agent od OpenAI (CLI, rozšíření pro IDE a ChatGPT desktop). "
+"mcprack-sync-codex přidá vaše MCP servery a skilly a udržuje je aktuální."
+
+#: mcprack/templates/_client_config_commands.html:22
+msgid "Or add the servers with the Codex CLI"
+msgstr "Nebo servery přidejte přes Codex CLI"
+
+#: mcprack/templates/_client_config_commands.html:24
+msgid ""
+"With a token, put it in ~/.codex/.env as MCPRACK_TOKEN first; the "
+"commands store only the name of that variable."
+msgstr ""
+"S tokenem ho nejdřív uložte do ~/.codex/.env jako MCPRACK_TOKEN; příkazy "
+"ukládají jen název této proměnné."
+
+#: mcprack/templates/_config_paths.html:33
+msgid ""
+"OpenAI Codex — merge the [mcp_servers] tables into this file (it holds "
+"other settings too). With a token, put it in ~/.codex/.env as "
+"MCPRACK_TOKEN (an API token with the scope proxy:access); with OAuth run "
+"codex mcp login."
+msgstr ""
+"OpenAI Codex — tabulky [mcp_servers] slučte do tohoto souboru (obsahuje i"
+" další nastavení). S tokenem ho uložte do ~/.codex/.env jako "
+"MCPRACK_TOKEN (API token s rozsahem proxy:access); s OAuth spusťte codex "
+"mcp login."
+
+#: mcprack/templates/_config_paths.html:37
+msgid "With CODEX_HOME"
+msgstr "S proměnnou CODEX_HOME"
+
+#: mcprack/templates/_config_paths.html:38
+msgid "Trusted project"
+msgstr "Důvěryhodný projekt"
+
+#: mcprack/templates/_config_paths.html:42
+msgid ""
+"Or install <code>mcprack-sync-codex</code> and run <code>mcprack-sync-"
+"codex sync</code> to keep this file up to date automatically."
+msgstr ""
+"Nebo nainstalujte <code>mcprack-sync-codex</code> a spusťte <code"
+">mcprack-sync-codex sync</code>, který bude tento soubor automaticky "
+"udržovat aktuální."

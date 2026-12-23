@@ -23,7 +23,7 @@
       <li>Admin UI for registering MCP servers and managing credentials</li>
       <li>User catalog to browse servers, subscribe to permitted ones and request access to the rest; named server groups</li>
       <li>One aggregate MCP endpoint per user, relayed through mcprack's built-in proxy, with optional MCP OAuth</li>
-      <li>Automatic config generation for Cline, Claude Code and Desktop, Cursor, VS Code / GitHub Copilot, Hermes and other MCP-compatible clients</li>
+      <li>Automatic config generation for Cline, Claude Code and Desktop, Cursor, VS Code / GitHub Copilot, OpenAI Codex, Hermes and other MCP-compatible clients</li>
       <li>Secure credential management via Vaultwarden — secrets never stored in mcprack's database</li>
       <li>Per-user credential overrides for personalized access control</li>
       <li>HTTP proxy (FastMCP) exposing stdio servers to remote clients, one isolated instance per user and server</li>
@@ -32,7 +32,7 @@
       <li xml:lang="cs">Administrační rozhraní pro registraci MCP serverů a správu přihlašovacích údajů</li>
       <li xml:lang="cs">Katalog pro uživatele: procházení serverů, odběr povolených, žádosti o přístup a pojmenované skupiny serverů</li>
       <li xml:lang="cs">Jeden agregovaný MCP endpoint na uživatele přes vestavěnou proxy mcprack, volitelně s MCP OAuth</li>
-      <li xml:lang="cs">Automatické generování konfigurace pro Cline, Claude Code a Desktop, Cursor, VS Code / GitHub Copilot, Hermes a další klienty kompatibilní s MCP</li>
+      <li xml:lang="cs">Automatické generování konfigurace pro Cline, Claude Code a Desktop, Cursor, VS Code / GitHub Copilot, OpenAI Codex, Hermes a další klienty kompatibilní s MCP</li>
       <li xml:lang="cs">Bezpečná správa přihlašovacích údajů přes Vaultwarden — tajemství se nikdy neukládají do databáze mcprack</li>
       <li xml:lang="cs">Přepisy přihlašovacích údajů pro jednotlivé uživatele pro individuální řízení přístupu</li>
       <li xml:lang="cs">HTTP proxy (FastMCP) zpřístupňující stdio servery vzdáleným klientům, izolovaná instance pro každého uživatele a server</li>

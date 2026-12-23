@@ -5082,3 +5082,41 @@ msgid ""
 "reachable."
 msgstr ""
 
+#: mcprack/client_apps.py:19
+msgid ""
+"Coding agent from OpenAI (CLI, IDE extension and ChatGPT desktop). "
+"mcprack-sync-codex adds your MCP servers and skills and keeps them up to "
+"date."
+msgstr ""
+
+#: mcprack/templates/_client_config_commands.html:22
+msgid "Or add the servers with the Codex CLI"
+msgstr ""
+
+#: mcprack/templates/_client_config_commands.html:24
+msgid ""
+"With a token, put it in ~/.codex/.env as MCPRACK_TOKEN first; the "
+"commands store only the name of that variable."
+msgstr ""
+
+#: mcprack/templates/_config_paths.html:33
+msgid ""
+"OpenAI Codex — merge the [mcp_servers] tables into this file (it holds "
+"other settings too). With a token, put it in ~/.codex/.env as "
+"MCPRACK_TOKEN (an API token with the scope proxy:access); with OAuth run "
+"codex mcp login."
+msgstr ""
+
+#: mcprack/templates/_config_paths.html:37
+msgid "With CODEX_HOME"
+msgstr ""
+
+#: mcprack/templates/_config_paths.html:38
+msgid "Trusted project"
+msgstr ""
+
+#: mcprack/templates/_config_paths.html:42
+msgid ""
+"Or install <code>mcprack-sync-codex</code> and run <code>mcprack-sync-"
+"codex sync</code> to keep this file up to date automatically."
+msgstr ""

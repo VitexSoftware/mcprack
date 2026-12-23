@@ -415,6 +415,64 @@ def hermes_commands(servers, header=True):
     ]
 
 
+# OpenAI Codex reads `[mcp_servers.<name>]` tables from $CODEX_HOME/config.toml
+# and loads $CODEX_HOME/.env at startup. It takes the bearer token from the
+# variable named by `bearer_token_env_var`, so the file holds no credential and
+# `codex` is a BEARER_CLIENT. Unknown keys (e.g. `type`) make Codex refuse it.
+CODEX_TOKEN_VARIABLE = "MCPRACK_TOKEN"
+# What `codex mcp add` accepts in a server name (config.toml takes any key).
+_CODEX_CLI_NAME_REFUSED = r"[^A-Za-z0-9_:@/.-]+"
+
+
+def render_codex_config(servers, header=True):
+    """The `mcp_servers` tables of Codex' config.toml, as JSON-compatible data
+    (codex_toml() writes them as TOML). Without `header` (OAuth) the user runs
+    `codex mcp login <name>`."""
+    result = {}
+    for server in servers:
+        entry = {"url": _normalized_url(server.get("url"))}
+        if header:
+            entry["bearer_token_env_var"] = CODEX_TOKEN_VARIABLE
+        if server.get("disabled"):
+            entry["enabled"] = False
+        result[server["name"]] = entry
+    return {"mcp_servers": result}
+
+
+def _toml_value(value):
+    """A string or boolean as TOML; JSON escapes are valid in TOML basic strings."""
+    import json
+
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def codex_toml(config):
+    """render_codex_config() as the TOML text of config.toml."""
+    tables = []
+    for name, entry in config.get("mcp_servers", {}).items():
+        lines = [f"[mcp_servers.{_toml_value(str(name))}]"]
+        lines += [f"{key} = {_toml_value(value)}" for key, value in entry.items()]
+        tables.append("\n".join(lines) + "\n")
+    return "\n".join(tables)
+
+
+def codex_commands(servers, header=True):
+    """`codex mcp add` lines equivalent to render_codex_config, followed by
+    `codex mcp login` with OAuth. Every value is shell-quoted."""
+    import re
+    import shlex
+
+    commands = []
+    for server in servers:
+        name = shlex.quote(re.sub(_CODEX_CLI_NAME_REFUSED, "-", server["name"]))
+        command = f"codex mcp add {name} --url {shlex.quote(server['url'])}"
+        if header:
+            commands.append(f"{command} --bearer-token-env-var {CODEX_TOKEN_VARIABLE}")
+        else:
+            commands += [command, f"codex mcp login {name}"]
+    return commands
+
+
 # Share of the context window a client may fill before it has to compact the
 # conversation. Clients estimate tokens from characters (Cline: ~4 per token);
 # the Qwen tokenizer measures 2.1 (JSON) to 3.9 (Python) characters per token,

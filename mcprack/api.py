@@ -1392,6 +1392,15 @@ def me_skill_selection_change(skill_id):
     return api_ok({"skill_id": skill_id, "selected": request.method == "POST"})
 
 
+def _client_config_payload(client, filename, config_json):
+    """`config` is always JSON; `text` is added where the client's file is not."""
+    payload = {"filename": filename, "config": json.loads(config_json)}
+    text, mimetype = catalog.client_config_text(client, config_json)
+    if mimetype != "application/json":
+        payload["text"] = text
+    return payload
+
+
 # --- current user's client config -------------------------------------------
 
 @bp.route("/me/config/<client>", methods=["GET"])
@@ -1412,7 +1421,7 @@ def me_config(client):
         return api_error(404, "no_config", error_message)
 
     audit.log_audit_event("config_download", "success", user=current_user)
-    return api_ok({"filename": filename, "config": json.loads(config_json)})
+    return api_ok(_client_config_payload(client, filename, config_json))
 
 
 @bp.route("/me/agent", methods=["GET"])
@@ -1825,7 +1834,7 @@ def admin_user_config(user_id, client):
         user=target_user,
         error_message=f"downloaded via API by admin '{current_user.username}'",
     )
-    return api_ok({"filename": filename, "config": json.loads(config_json)})
+    return api_ok(_client_config_payload(client, filename, config_json))
 
 
 # --- admin: users ------------------------------------------------------------

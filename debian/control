@@ -165,7 +165,7 @@ Description: MCP and LLM gateway with server catalog, per-user access and client
  authentication), browse the catalog, subscribe to the servers they are
  permitted to use and get one aggregate MCP endpoint, served by mcprack's
  built-in per-user proxy, together with a ready-made configuration for
- Cline, Claude Code/Desktop, Cursor, VS Code / GitHub Copilot or Hermes.
+ Cline, Claude Code/Desktop, Cursor, VS Code / GitHub Copilot, OpenAI Codex or Hermes.
  .
  mcprack also runs an OpenAI-compatible LLM gateway (/llm/v1) in front of
  local models: per-user keys, model grants, usage and cost accounting, plus

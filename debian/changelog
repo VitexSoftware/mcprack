@@ -3,6 +3,9 @@ mcprack (1.13.0-1) UNRELEASED; urgency=medium
   * Show the logo of the target service (serviceIcon in server.json) in
     server listings instead of the package icon, which the server page keeps
     as a badge; /icon/server/<id>?kind=package serves it.
+  * Support OpenAI Codex as a client: config.toml [mcp_servers] tables on the
+    web, in the API and CLI, `codex mcp add` commands and a client page entry
+    pointing at mcprack-sync-codex.
   * Sync Agent Skills to clients: administrators enable skills, users select
     them, /api/v1/me/skills delivers them (scripts only on request).
   * The web chat now offers only administrator-enabled skills.
