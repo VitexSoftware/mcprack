@@ -6,6 +6,7 @@ Create Date: 2026-12-19 00:00:00.000000
 
 """
 
+import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
@@ -16,7 +17,16 @@ depends_on = None
 
 
 _SQLITE_FK_NAME = "fk_config_template_servers_server_id_mcp_servers"
-_POSTGRES_FK_NAME = "config_template_servers_server_id_fkey"
+
+
+def _server_foreign_key_name(bind):
+    # The constraint was created unnamed, so each server named it its own way
+    # (PostgreSQL ..._server_id_fkey, MySQL/MariaDB ..._ibfk_2): ask it.
+    return next(
+        fk["name"]
+        for fk in sa.inspect(bind).get_foreign_keys("config_template_servers")
+        if fk["constrained_columns"] == ["server_id"]
+    )
 
 
 def _replace_server_foreign_key(ondelete):
@@ -40,9 +50,10 @@ def _replace_server_foreign_key(ondelete):
             )
         return
 
-    op.drop_constraint(_POSTGRES_FK_NAME, "config_template_servers", type_="foreignkey")
+    name = _server_foreign_key_name(bind)
+    op.drop_constraint(name, "config_template_servers", type_="foreignkey")
     op.create_foreign_key(
-        _POSTGRES_FK_NAME,
+        name,
         "config_template_servers",
         "mcp_servers",
         ["server_id"],
