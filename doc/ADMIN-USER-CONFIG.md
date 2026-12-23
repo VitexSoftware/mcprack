@@ -326,22 +326,19 @@ Every command has `--help` for the full option list.
 
 ### `PUBLIC_BASE_URL` and `mcprack user config show/download`
 
-Some servers are stdio-implemented tools proxied over HTTP for remote
-clients (see the main README's "Remote access to stdio MCP servers"
-section) — their config entry needs a real, absolute URL back to this
-mcprack instance. A browser download can infer that URL from the actual
-HTTP request; a CLI invocation has no such request to infer it from. If
-`mcprack user config show/download` is used for a user who has any
-stdio-implemented, non-network server selected, set `PUBLIC_BASE_URL` in
-`/etc/mcprack/env` first:
+Every server in a generated config points at mcprack's proxy (see the main
+README's "Remote access to stdio MCP servers" section), so each entry needs a
+real, absolute URL back to this mcprack instance. A browser download can infer
+that URL from the actual HTTP request; a CLI invocation has no such request to
+infer it from. Set `PUBLIC_BASE_URL` in `/etc/mcprack/env` before using
+`mcprack user config show/download`:
 
 ```bash
 PUBLIC_BASE_URL=https://mcprack.example.com
 ```
 
 Without it, the command fails with a clear error instead of producing a
-config with a broken URL. Servers with a real `http`/`sse` URL of their
-own don't need this at all for the CLI — but when `OAUTH_ENABLED=true`,
+config with a broken URL. When `OAUTH_ENABLED=true`,
 set `PUBLIC_BASE_URL` anyway: it is also the OAuth issuer advertised in
 `/.well-known/oauth-authorization-server` and Protected Resource Metadata,
 so clients must see the same origin they will call.

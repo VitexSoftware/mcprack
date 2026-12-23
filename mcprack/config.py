@@ -155,11 +155,10 @@ class Config:
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
 
     # Base URL mcprack is actually reachable at (e.g. "https://mcprack.example.com"),
-    # used only by `mcprack user config show/download` (see cli.py) to build
-    # proxy URLs for stdio-implemented servers when generating a config outside
-    # of a real web request — a normal browser download always has a real
-    # request to infer this from, a CLI invocation does not. Leave empty if
-    # you only ever generate configs for such servers from the web UI.
+    # used by `mcprack user config show/download` (see cli.py) to build the
+    # servers' proxy URLs outside of a real web request — a normal browser
+    # download always has a real request to infer this from, a CLI invocation
+    # does not. Leave empty only if you never generate configs from the CLI.
     PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "")
 
     # --- Branding ---

@@ -114,7 +114,7 @@ def _with_public_request(build):
         raise click.ClickException(
             f"Could not build a config URL outside a web request ({exc}). Set "
             "PUBLIC_BASE_URL (e.g. https://mcprack.example.com) in /etc/mcprack/env "
-            "so the CLI can build proxy URLs for stdio-implemented servers."
+            "so the CLI can build the servers' proxy URLs."
         )
 
 

@@ -133,13 +133,16 @@ def test_user_config_show_for_network_server_uses_the_relay(app):
         db.session.add(UserServerSelection(user_id=user.id, server_id=server.id))
         db.session.commit()
 
+        # A real CLI has no request to take the host from.
+        app.config["PUBLIC_BASE_URL"] = "https://mcprack.test"
         runner = app.test_cli_runner()
         result = runner.invoke(args=["user", "config", "show", "alice", "copilot"])
         assert result.exit_code == 0, result.output
         payload = json.loads(result.output)
         url = payload["servers"]["httpsvc"]["url"]
         assert "/proxy/mcp/" in url and url.endswith(f"/{server.id}")
-        assert "example.test" not in url
+        assert url.startswith("https://mcprack.test/")
+        assert "https://example.test" not in url
 
 
 def test_user_config_show_uses_public_base_url_for_stdio_server(app):
@@ -196,6 +199,7 @@ def test_user_config_download_writes_file(app, tmp_path):
         db.session.commit()
 
         out_file = tmp_path / "out.json"
+        app.config["PUBLIC_BASE_URL"] = "https://mcprack.test"
         runner = app.test_cli_runner()
         result = runner.invoke(
             args=["user", "config", "download", "alice", "copilot", "--out", str(out_file)]
