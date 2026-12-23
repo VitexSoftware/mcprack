@@ -5120,3 +5120,25 @@ msgid ""
 "Or install <code>mcprack-sync-codex</code> and run <code>mcprack-sync-"
 "codex sync</code> to keep this file up to date automatically."
 msgstr ""
+
+#: mcprack/templates/_config_paths.html:105
+msgid ""
+"Or install <code>mcprack-sync-claude</code> and run <code>mcprack-sync-"
+"claude sync --claude-code</code> to keep your user configuration in "
+"~/.claude.json up to date."
+msgstr ""
+
+#: mcprack/templates/client_config.html:47
+msgid ""
+"configure asks for a personal API token. sync --claude-code merges your "
+"selected servers into ~/.claude.json (all your projects) and your "
+"selected skills into ~/.claude/skills; servers you added yourself are "
+"kept. The file then contains your personal access URLs: keep it private."
+msgstr ""
+
+#: mcprack/templates/client_config.html:48
+msgid ""
+"The drop-in file makes the timer sync Claude Code instead of Claude "
+"Desktop. Check the result with mcprack-sync-claude status --claude-code, "
+"and preview changes with sync --claude-code --dry-run."
+msgstr ""

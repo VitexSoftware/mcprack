@@ -101,6 +101,8 @@
   </table>
 
   <p class="text-sm text-muted">{{ _('For all your projects use the claude mcp add commands on the Client configuration page instead (user scope).') }}</p>
+
+  <p class="text-sm text-muted">{{ _('Or install <code>mcprack-sync-claude</code> and run <code>mcprack-sync-claude sync --claude-code</code> to keep your user configuration in ~/.claude.json up to date.') }}</p>
 </details>
 {% elif client == 'copilot' or client == 'vscode' %}
 <details class="config-paths"{% if paths_open %} open{% endif %}>

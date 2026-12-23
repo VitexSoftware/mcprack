@@ -29,7 +29,7 @@ def apps(recommended):
          _GITHUB + "mcprack-sync-claude"),
         ("claude-code", "Claude Code", "anthropic terminal cli", "https://claude.com/product/claude-code",
          _("A .mcp.json without secrets, plus claude mcp add commands. Needs an API token in MCPRACK_TOKEN."),
-         None),
+         _GITHUB + "mcprack-sync-claude"),
         ("vscode", "GitHub Copilot / VS Code", "visual studio code microsoft copilot ide editor", "https://code.visualstudio.com",
          _("Works with VS Code Copilot and other GitHub Copilot clients."),
          _GITHUB + "mcprack-sync-vscode"),
@@ -54,21 +54,34 @@ def find(apps_list, client):
 def sync_commands(client, base_url):
     """Shell commands that install and configure mcprack-sync-<client>, as in
     that tool's README; None for a client without one."""
-    tool = f"mcprack-sync-{client}"
+    # Claude Code and Claude Desktop share one tool.
+    tool = "mcprack-sync-claude" if client == "claude-code" else f"mcprack-sync-{client}"
     token = ""
     if client in ("cursor", "vscode"):
         token = " --token mcr_your_token_here"
     elif client == "claude":
         token = " --token-file ~/.config/mcprack/token"
-    elif client not in ("cline", "codex", "hermes", "omp", "vibe"):
+    elif client not in ("claude-code", "cline", "codex", "hermes", "omp", "vibe"):
         return None
-    plain_http = base_url.startswith("http://") and client in ("cline", "codex", "hermes", "omp", "vibe")
+    plain_http = base_url.startswith("http://") and client in ("claude", "claude-code", "cline", "codex", "hermes", "omp", "vibe")
     insecure = " --allow-insecure" if plain_http else ""
     packages = {"cline": "cline-client ", "vibe": "mistral-vibe "}.get(client, "")
     default = " --set-default" if client in ("cline", "hermes") else ""
+    setup = []
+    flag = ""
+    if client == "claude-code":
+        flag = " --claude-code"
+        # The packaged timer syncs Claude Desktop; point it at Claude Code.
+        drop_in = f"~/.config/systemd/user/{tool}.service.d"
+        setup = [
+            f"mkdir -p {drop_in}",
+            f"printf '%s\\n' '[Service]' 'ExecStart=' 'ExecStart=/usr/bin/{tool} sync{flag}' > {drop_in}/claude-code.conf",
+            "systemctl --user daemon-reload",
+        ]
     return "\n".join([
         f"sudo apt install {packages}{tool}",
         f"{tool} configure --url {base_url}{token}{insecure}",
-        f"{tool} sync{default}",
+        f"{tool} sync{flag}{default}",
+        *setup,
         f"systemctl --user enable --now {tool}.timer",
     ])
