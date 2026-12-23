@@ -102,3 +102,22 @@ def test_non_admin_is_refused(client, app):
     mid = _id(app, "m")
     assert client.post(f"/admin/llm/{mid}/edit", data={"price_input": "9"}).status_code in (302, 401, 403)
     assert _row(app, "m").price_input == 0.0  # untouched
+
+
+def test_list_switch_enables_and_disables_a_model(admin, app):
+    model_id = _id(app, "new-model")
+    assert f"/admin/llm/{model_id}/state" in admin.get("/admin/llm").get_data(as_text=True)
+    assert admin.post(f"/admin/llm/{model_id}/state", data={"state": "on"}).get_json() == {"enabled": True}
+    assert _row(app, "new-model").enabled
+    assert admin.post(f"/admin/llm/{model_id}/state", data={"state": "off"}).get_json() == {"enabled": False}
+    assert not _row(app, "new-model").enabled
+    assert admin.post(f"/admin/llm/{model_id}/state", data={"state": "?"}).status_code == 400
+
+
+def test_list_switch_refuses_a_model_gone_upstream(admin, app):
+    with app.app_context():
+        LlmModel.query.filter_by(alias="new-model").one().available = False
+        db.session.commit()
+    resp = admin.post(f"/admin/llm/{_id(app, 'new-model')}/state", data={"state": "on"})
+    assert resp.status_code == 409
+    assert not _row(app, "new-model").enabled

@@ -1,4 +1,4 @@
-from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, url_for, Response
+from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, url_for, Response
 from flask_babel import gettext as _
 from datetime import datetime, timezone
 import logging
@@ -1795,6 +1795,31 @@ def llm_model_edit(model_id):
         flash(_("Model %(alias)s saved.", alias=model.alias), "success")
         return redirect(url_for("admin.llm_models"))
     return render_template("admin/llm_model_edit.html", model=model)
+
+
+@bp.route("/llm/<int:model_id>/state", methods=["POST"])
+@admin_required
+def llm_model_state(model_id):
+    """The ON/OFF switch of the model list."""
+    from .models import LlmModel
+
+    model = db.get_or_404(LlmModel, model_id)
+    state = request.form.get("state")
+    if state not in ("on", "off"):
+        abort(400)
+    enabled = state == "on"
+    if enabled and not model.available:
+        abort(409)
+    if enabled != model.enabled:
+        model.enabled = enabled
+        db.session.commit()
+        audit.log_audit_event(
+            "admin_change",
+            "success",
+            user=current_user,
+            error_message=f"updated LLM model '{model.alias}' ({'enabled' if enabled else 'disabled'})",
+        )
+    return jsonify({"enabled": model.enabled})
 
 
 @bp.route("/proxy-instances/stop/<int:user_id>/<int:server_id>", methods=["POST"])

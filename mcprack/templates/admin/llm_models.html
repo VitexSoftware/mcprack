@@ -24,7 +24,7 @@
   {% endif %}
 
   <div class="table-scroll">
-    <table class="datatable">
+    <table class="datatable" id="llm-models-table" data-csrf="{{ csrf_token() }}">
       <thead>
         <tr>
           <th>{{ _('Alias') }}</th>
@@ -49,9 +49,18 @@
             {% for name, context in served %}<code>{{ name }}</code>{% if context and m.context_window and context < m.context_window %} <span class="badge badge-warning">{{ _('context %(n)s', n=context) }}</span>{% endif %}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}
           </td>
           <td>
-            {% if not m.available %}<span class="badge badge-warning">{{ _('gone upstream') }}</span>
-            {% elif m.enabled %}<span class="badge badge-success">{{ _('enabled') }}</span>
-            {% else %}<span class="badge">{{ _('disabled') }}</span>{% endif %}
+            <div class="segmented" role="radiogroup" aria-label="{{ m.alias }}"
+                 data-url="{{ url_for('admin.llm_model_state', model_id=m.id) }}">
+              <label class="segmented-option segmented-allow">
+                <input type="radio" name="model_state_{{ m.id }}" value="on" {{ "checked" if m.enabled else "" }} {{ "disabled" if not m.available and not m.enabled else "" }}>
+                <span>{{ _('Enabled') }}</span>
+              </label>
+              <label class="segmented-option segmented-deny">
+                <input type="radio" name="model_state_{{ m.id }}" value="off" {{ "checked" if not m.enabled else "" }}>
+                <span>{{ _('Disabled') }}</span>
+              </label>
+            </div>
+            {% if not m.available %}<span class="badge badge-warning">{{ _('gone upstream') }}</span>{% endif %}
           </td>
           <td>{{ m.context_window or '—' }}</td>
           <td>${{ '%g' % m.price_input }} / ${{ '%g' % m.price_output }}{% if m.price_auto %} <span class="badge">{{ _('auto') }}</span>{% endif %}</td>
@@ -64,5 +73,9 @@
       </tbody>
     </table>
   </div>
+  <p id="llm-model-status" class="text-sm text-muted" role="status" aria-live="polite"
+     data-saved="{{ _('Saved.') }}" data-error="{{ _('Saving failed.') }}"></p>
 </section>
+
+<script src="{{ url_for('static', filename='llm-models.js') }}"></script>
 {% endblock %}
