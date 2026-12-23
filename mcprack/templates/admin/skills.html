@@ -9,12 +9,23 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="table-scroll">
       <table class="datatable">
-        <thead><tr><th>{{ _('Enabled') }}</th><th>{{ _('Skill') }}</th><th>{{ _('Description') }}</th></tr></thead>
+        <thead><tr><th>{{ _('Status') }}</th><th>{{ _('Skill') }}</th><th>{{ _('Description') }}</th></tr></thead>
         <tbody>
           {% for skill in skills %}
           <tr>
-            <td><input type="checkbox" name="skill_id" value="{{ skill.id }}" id="skill-{{ skill.id }}"{% if skill.enabled %} checked{% endif %}></td>
-            <td><label for="skill-{{ skill.id }}">{{ skill.name }}</label>
+            <td>
+              <div class="segmented" role="radiogroup" aria-label="{{ skill.name }}">
+                <label class="segmented-option segmented-allow">
+                  <input type="radio" name="skill_state_{{ skill.id }}" value="on"{% if skill.enabled %} checked{% endif %}>
+                  <span>{{ _('Enabled') }}</span>
+                </label>
+                <label class="segmented-option segmented-deny">
+                  <input type="radio" name="skill_state_{{ skill.id }}" value="off"{% if not skill.enabled %} checked{% endif %}>
+                  <span>{{ _('Disabled') }}</span>
+                </label>
+              </div>
+            </td>
+            <td>{{ skill.name }}
               {% if skill.has_scripts %} <span class="badge badge-warning">{{ _('scripts') }}</span>{% endif %}
               {% if not skill.distributable %} <span class="badge badge-warning">{{ _('too large to sync') }}</span>{% endif %}
             </td>

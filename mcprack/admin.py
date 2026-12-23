@@ -1535,7 +1535,11 @@ def proxy_instances():
 def skills():
     """Which installed Agent Skills users may choose."""
     if request.method == "POST":
-        skills_catalog.set_enabled_skills(request.form.getlist("skill_id"))
+        skills_catalog.set_enabled_skills([
+            key.removeprefix("skill_state_")
+            for key, value in request.form.items()
+            if key.startswith("skill_state_") and value == "on"
+        ])
         db.session.commit()
         audit.log_audit_event(
             "admin_change",
