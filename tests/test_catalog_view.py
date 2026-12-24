@@ -693,12 +693,15 @@ def test_user_proxy_route_sends_cors_headers_for_browser_based_mcp_clients(app, 
         headers={
             "Origin": "https://claude.ai",
             "Access-Control-Request-Method": "POST",
-            "Access-Control-Request-Headers": "content-type,mcp-session-id",
+            "Access-Control-Request-Headers": "content-type,mcp-session-id,mcp-method,mcp-param-region,x-other",
         },
     )
     assert preflight.headers.get("Access-Control-Allow-Origin") == "*"
     assert "POST" in preflight.headers.get("Access-Control-Allow-Methods", "")
-    assert "Mcp-Session-Id" in preflight.headers.get("Access-Control-Allow-Headers", "")
+    allowed = preflight.headers.get("Access-Control-Allow-Headers", "").lower().split(", ")
+    assert {"mcp-session-id", "mcp-method", "mcp-name", "mcp-param-region"} <= set(allowed)
+    assert "x-other" not in allowed
+    assert "Access-Control-Request-Headers" in preflight.headers.get("Vary", "")
 
     with patch("mcprack.catalog.vaultwarden.unlock", return_value="sess"), \
          patch("mcprack.catalog.vaultwarden.lock"), \

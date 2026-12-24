@@ -1,4 +1,5 @@
 import os
+import re
 from urllib.parse import urlsplit
 
 import click
@@ -223,10 +224,18 @@ def create_app(config_object=Config):
         ):
             response.headers["Access-Control-Allow-Origin"] = "*"
             response.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
-            response.headers["Access-Control-Allow-Headers"] = (
-                "Content-Type, Accept, Authorization, Mcp-Session-Id, "
-                "Mcp-Protocol-Version, Last-Event-ID"
-            )
+            allowed = [
+                "Content-Type", "Accept", "Authorization", "Mcp-Session-Id",
+                "Mcp-Protocol-Version", "Mcp-Method", "Mcp-Name", "Last-Event-ID",
+            ]
+            # CORS has no prefix wildcard: echo the Mcp-Param-* names the preflight asks for
+            requested = request.headers.get("Access-Control-Request-Headers", "")
+            allowed += [
+                name for name in (part.strip() for part in requested.split(","))
+                if re.fullmatch(r"mcp-param-[A-Za-z0-9_.-]+", name, re.IGNORECASE)
+            ]
+            response.headers["Access-Control-Allow-Headers"] = ", ".join(allowed)
+            response.vary.add("Access-Control-Request-Headers")
             response.headers["Access-Control-Expose-Headers"] = "Mcp-Session-Id"
             response.headers["Access-Control-Max-Age"] = "86400"
         return response

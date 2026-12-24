@@ -48,6 +48,9 @@ CLIENT_HEADERS = {
     "Mcp-Session-Id": "sess-1",
     "Mcp-Protocol-Version": "2025-06-18",
     "Last-Event-ID": "7",
+    "Mcp-Method": "tools/call",
+    "Mcp-Name": "search",
+    "Mcp-Param-Region": "eu",
 }
 
 
@@ -58,7 +61,10 @@ def _names(headers):
 def test_only_protocol_headers_reach_the_backend(app):
     sent, _ = _relay(app, CLIENT_HEADERS, _server())
 
-    assert _names(sent) == {"accept", "content-type", "mcp-session-id", "mcp-protocol-version", "last-event-id"}
+    assert _names(sent) == {
+        "accept", "content-type", "mcp-session-id", "mcp-protocol-version", "last-event-id",
+        "mcp-method", "mcp-name", "mcp-param-region",
+    }
     assert "mcprack-oauth-or-api-token" not in " ".join(sent.values())
 
 

@@ -1,5 +1,7 @@
 mcprack (1.13.0-1) UNRELEASED; urgency=medium
 
+  * The MCP relay and its CORS preflight pass the stateless MCP (2026-07-28)
+    headers Mcp-Method, Mcp-Name and Mcp-Param-*. Refs vitex#390
   * The Terminal application token preset includes proxy:access, and
     GET /api/v1/me/agent says whether the calling token may use the MCP relay.
   * Show the logo of the target service (serviceIcon in server.json) in

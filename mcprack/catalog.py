@@ -314,8 +314,10 @@ def _is_empty_tools_list(request_body, payload):
 # tokens. The backend's own credential is injected from the server's
 # configuration instead (extra_headers).
 _FORWARDED_REQUEST_HEADERS = frozenset(
-    {"accept", "content-type", "mcp-session-id", "mcp-protocol-version", "last-event-id"}
+    {"accept", "content-type", "mcp-session-id", "mcp-protocol-version", "mcp-method", "mcp-name", "last-event-id"}
 )
+# Stateless MCP (2026-07-28) mirrors selected tool arguments into these.
+MCP_PARAM_HEADER_PREFIX = "mcp-param-"
 # Same on the way back: no Set-Cookie, WWW-Authenticate (it would start an
 # OAuth dance against the backend's authorization server), CORS, CSP, HSTS or
 # redirects from a backend into mcprack's own origin.
@@ -372,7 +374,7 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
     headers = {
         key: value
         for key, value in request.headers.items()
-        if key.lower() in _FORWARDED_REQUEST_HEADERS
+        if key.lower() in _FORWARDED_REQUEST_HEADERS or key.lower().startswith(MCP_PARAM_HEADER_PREFIX)
     }
     if extra_headers:
         # replace, case-insensitively, anything the caller sent under that name
