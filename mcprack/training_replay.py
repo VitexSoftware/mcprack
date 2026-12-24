@@ -10,13 +10,13 @@ from __future__ import annotations
 import http.client
 import json
 import logging
+import subprocess
+import sys
 import time
 import urllib.error
 from datetime import datetime, timezone
 
 from flask import current_app
-from jsonschema import Draft202012Validator, validators
-from referencing import Registry
 
 from . import llm_backends, llm_gateway, training
 from .extensions import db
@@ -92,13 +92,12 @@ def create(user, session_ids, models, scope="own"):
 
 def _recorded_step(sample):
     """The answer of the original model, so that it is rated like the others."""
-    request, response = json.loads(sample.request_json), json.loads(sample.response_json)
+    response = json.loads(sample.response_json)
     usage = db.session.get(LlmUsage, sample.usage_id) if sample.usage_id else None
-    message, finish = _answer(response)
+    _message, finish = _answer(response)
     step = TrainingReplayStep(
         sample=sample, model_alias=sample.model_alias, kind="recorded", status="ok",
         response_json=sample.response_json, finish_reason=finish,
-        checks_json=json.dumps(checks(request, message, finish)),
     )
     if usage is not None:
         step.prompt_tokens, step.completion_tokens = usage.prompt_tokens, usage.completion_tokens
@@ -133,79 +132,53 @@ def _schemas(request):
     return {f["name"]: f.get("parameters") for f in offered if isinstance(f, dict) and isinstance(f.get("name"), str)}
 
 
-# A tool schema is client input too. Validating it must stay cheap: what can make
-# the work explode (regular expressions, pairwise comparison of items) is not
-# evaluated, both sides are limited in size and so is the number of keywords
-# evaluated for all calls of one answer together.
-MAX_VALIDATED_CHARS = 20_000
-MAX_EVALUATIONS = 5000
-_UNSAFE_KEYWORDS = ("uniqueItems", "patternProperties", "unevaluatedProperties", "unevaluatedItems", "$dynamicRef", "$recursiveRef")
+# A tool schema is client input too, and there is no telling in advance what makes
+# validating against it expensive. It runs in a process of its own, which the
+# kernel kills once it has used up its processor time or asks for too much memory.
+VALIDATOR_CPU_SECONDS = 2
+VALIDATOR_MEMORY = 512 * 1024 * 1024
+VALIDATOR = """
+import json, resource, sys
+resource.setrlimit(resource.RLIMIT_CPU, (int(sys.argv[1]), int(sys.argv[1])))
+resource.setrlimit(resource.RLIMIT_AS, (int(sys.argv[2]), int(sys.argv[2])))
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+from jsonschema import Draft202012Validator
+from referencing import Registry
+verdicts = []
+for schema, value in json.load(sys.stdin):
+    try:
+        # an empty registry means no reference is ever fetched
+        verdicts.append(not any(Draft202012Validator(schema, registry=Registry()).iter_errors(value)))
+    except Exception:  # a broken schema says nothing about the answer
+        verdicts.append(None)
+print(json.dumps(verdicts))
+"""
 
 
-class _TooComplex(Exception):
-    pass
-
-
-def _safe_schema(schema):
-    """The schema without "$schema" (it would switch to an unlimited validator),
-    or None when it must not be evaluated."""
-    if isinstance(schema, list):
-        items = [_safe_schema(item) for item in schema]
-        return None if any(i is None and o is not None for i, o in zip(items, schema)) else items
-    if not isinstance(schema, dict):
-        return schema
-    # a property may be *called* "pattern"; the keyword has a string value
-    if isinstance(schema.get("pattern"), str) or any(key in schema for key in _UNSAFE_KEYWORDS):
-        return None
-    result = {}
-    for key, value in schema.items():
-        if key == "$schema" and isinstance(value, str):
-            continue
-        result[key] = _safe_schema(value)
-        if result[key] is None and value is not None:
-            return None
-    return result
-
-
-def _limited_validator(budget):
-    """A validator class that gives up once `budget` (a one item list shared by
-    the caller) is used up."""
-
-    def counted(keyword):
-        def evaluate(validator, expected, instance, schema):
-            budget[0] -= 1
-            if budget[0] < 0:
-                raise _TooComplex
-            yield from keyword(validator, expected, instance, schema) or ()
-
-        return evaluate
-
-    return validators.extend(
-        Draft202012Validator, {name: counted(keyword) for name, keyword in Draft202012Validator.VALIDATORS.items()}
-    )
+def _validate(pairs):
+    """For each (schema, value) True, False, or None when it could not be told."""
+    try:
+        done = subprocess.run(
+            [sys.executable, "-I", "-c", VALIDATOR, str(VALIDATOR_CPU_SECONDS), str(VALIDATOR_MEMORY)],
+            input=json.dumps(pairs), capture_output=True, text=True, check=True,
+            timeout=VALIDATOR_CPU_SECONDS * 5,
+        )
+        return json.loads(done.stdout)
+    except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
+        return [None] * len(pairs)
 
 
 def _arguments_valid(calls, schemas):
     """None when there is nothing to judge it by."""
-    verdicts, budget = [], [MAX_EVALUATIONS]
-    limited = _limited_validator(budget)
+    pairs = []
     for name, arguments in calls:
         try:
             value = json.loads(arguments or "{}")
         except (ValueError, RecursionError):
             return False
-        schema = schemas.get(name)
-        if not isinstance(schema, dict):
-            continue
-        try:
-            if len(json.dumps(schema)) > MAX_VALIDATED_CHARS or len(arguments or "") > MAX_VALIDATED_CHARS:
-                continue
-            safe = _safe_schema(schema)
-            if safe is not None:
-                # an empty registry means no reference is ever fetched
-                verdicts.append(not any(limited(safe, registry=Registry()).iter_errors(value)))
-        except Exception:  # a broken or too complex schema says nothing about the answer
-            continue
+        if isinstance(schemas.get(name), dict):
+            pairs.append((schemas[name], value))
+    verdicts = [v for v in _validate(pairs) if v is not None] if pairs else []
     return all(verdicts) if verdicts else None
 
 
@@ -355,6 +328,23 @@ def _next_step():
     )
 
 
+def _check_recorded():
+    """Fill in the checks of the recorded answers of waiting replays."""
+    waiting = TrainingReplayStep.query.join(TrainingReplay).filter(
+        TrainingReplay.status.in_(ACTIVE), TrainingReplayStep.kind == "recorded",
+        TrainingReplayStep.checks_json.is_(None),
+    )
+    for step_id in [step.id for step in waiting]:
+        try:
+            step = db.session.get(TrainingReplayStep, step_id)
+            message, finish = _answer(json.loads(step.sample.response_json))
+            result = checks(json.loads(step.sample.request_json), message, finish)
+            _finish_step(step_id, checks_json=json.dumps(result))
+        except Exception as exc:  # no message: it can quote the conversation
+            logger.error("training replay: step %s not checked: %s", step_id, exc.__class__.__name__)
+            db.session.rollback()
+
+
 def _close_finished():
     pending = TrainingReplay.steps.any(TrainingReplayStep.status == "queued")
     for replay in TrainingReplay.query.filter(TrainingReplay.status.in_(ACTIVE), ~pending):
@@ -390,6 +380,7 @@ def _handle(step, max_wait, sleep):
 def run_pending(max_wait=MAX_WAIT_SECONDS, sleep=time.sleep):
     """Work off the queued steps. Returns how many were handled. A step stays
     queued until its result is written, so an interrupted run loses nothing."""
+    _check_recorded()
     handled = 0
     while True:
         db.session.expire_all()

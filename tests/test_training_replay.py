@@ -1,6 +1,9 @@
 """Sessions of captured samples, their replay and what deleting them takes along."""
 
+import http.server
 import json
+import threading
+import time
 
 import pytest
 
@@ -154,6 +157,8 @@ def test_replay_compares_and_costs_nothing(app, training_env):
     usage = LlmUsage.query.one()
     assert (usage.billing_mode, usage.cost_usd, usage.user_id) == ("replay", 0, None)
     assert usage.list_cost_usd > 0
+    recorded = TrainingReplayStep.query.filter_by(kind="recorded").one()
+    assert json.loads(recorded.checks_json)["arguments_valid"] is True
     assert TrainingSample.query.count() == 1  # a replay is never collected
     db.session.refresh(replay)
     assert replay.status == "done"
@@ -168,16 +173,35 @@ def test_invalid_arguments_are_found(app, training_env, arguments, valid):
     assert json.loads(_replayed().checks_json)["arguments_valid"] is valid
 
 
-@pytest.mark.parametrize("schema", [
-    {"$ref": "http://internal.invalid/schema"},
-    {"x": {"$id": "http://internal.invalid/", "s": {"$ref": "schema"}}, "$ref": "#/x/s"},
-    {"$id": "http://internal.invalid/", "properties": {"a": {"$ref": "schema"}}},
-])
-def test_a_client_schema_cannot_make_the_server_fetch(monkeypatch, schema):
-    fetched = []
-    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: fetched.append(a))
-    assert training_replay._arguments_valid([["t", '{"a": 1}']], {"t": schema}) is None
-    assert fetched == []
+@pytest.fixture()
+def http_server():
+    hits = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/", hits
+    server.shutdown()
+
+
+def test_a_client_schema_cannot_make_the_server_fetch(http_server):
+    url, hits = http_server
+    for schema in [
+        {"$ref": url + "schema"},
+        {"x": {"$id": url, "s": {"$ref": "schema"}}, "$ref": "#/x/s"},
+        {"$id": url, "properties": {"a": {"$ref": "schema"}}},
+    ]:
+        assert training_replay._arguments_valid([["t", '{"a": 1}']], {"t": schema}) is None
+    assert hits == []
 
 
 def test_local_references_still_validate():
@@ -257,20 +281,17 @@ def _doubling(levels):
     return {"$schema": "https://json-schema.org/draft/2020-12/schema", "$defs": defs, "$ref": "#/$defs/d0"}
 
 
-@pytest.mark.parametrize("schema", [
-    {"properties": {"a": {"pattern": "^(a+)+$"}}},
-    {"patternProperties": {"^(a+)+$": {}}},
-    _doubling(40),
-    {"properties": {"a": {"uniqueItems": True}}},
-    {"allOf": [{"allOf": [{"type": "object"}] * 3}] * 100 + [{"allOf": [{"allOf": [{"type": "object"}] * 30}] * 10}] * 20},
+@pytest.mark.parametrize("schema,arguments", [
+    ({"properties": {"a": {"pattern": "^(a+)+$"}}}, {"a": "a" * 40 + "!"}),
+    (_doubling(40), {}),
+    # references into a bundled metaschema and very wide work within one keyword
+    ({"$ref": "https://json-schema.org/draft/2020-12/schema", "allOf": [_doubling(40)]}, {}),
+    ({"allOf": [{"items": {}}] * 3000}, list(range(30000))),
 ])
-def test_an_expensive_schema_is_not_evaluated(schema):
-    assert training_replay._arguments_valid([["t", json.dumps({"a": "a" * 40 + "!"})]], {"t": schema}) is None
-
-
-def test_a_property_called_pattern_is_still_validated():
-    schema = {"properties": {"pattern": {"type": "string"}}}
-    assert training_replay._arguments_valid([["t", '{"pattern": 1}']], {"t": schema}) is False
+def test_an_expensive_validation_is_given_up(schema, arguments):
+    started = time.monotonic()
+    assert training_replay._arguments_valid([["t", json.dumps(arguments)]], {"t": schema}) is None
+    assert time.monotonic() - started < 15
 
 
 def test_deeply_nested_arguments_are_invalid():
@@ -317,12 +338,3 @@ def test_an_administrator_who_lost_the_role_reads_no_more(app, training_env):
     training_replay.run_pending()
     assert _replayed().status == "skipped"
     assert training_env["calls"] == []
-
-
-def test_the_budget_is_shared_by_all_calls_of_an_answer():
-    schema = {"allOf": [{"type": "object"}] * 900}
-    calls = [["t", "{}"]] * 4
-    assert training_replay._arguments_valid(calls[:1], {"t": schema}) is True
-    budget_spent = [["t", "{}"]] * 6 + [["u", '{"a": 1}']]
-    strict = {"properties": {"a": {"type": "string"}}}
-    assert training_replay._arguments_valid(budget_spent, {"t": schema, "u": strict}) is True
