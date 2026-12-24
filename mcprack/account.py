@@ -39,7 +39,11 @@ TOKEN_PRESETS = (
     (
         "tui",
         _l("Terminal application (mcprack-tui)"),
-        ("profile:read", "servers:read", "selections:manage", "overrides:manage", "config:read", "llm:access"),
+        # proxy:access: the agents mcprack-tui starts reach the relay with this token.
+        (
+            "profile:read", "servers:read", "selections:manage", "overrides:manage", "config:read", "llm:access",
+            "proxy:access",
+        ),
     ),
 )
 assert set(WEB_SCOPES) <= set(API_TOKEN_SCOPES)

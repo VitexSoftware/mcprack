@@ -235,7 +235,7 @@ for humans is still a separate future improvement.)
 - **OpenAI Codex** — `/download/codex`, `/view/codex` and `GET /api/v1/me/config/codex` give secret-free `[mcp_servers]` tables for `~/.codex/config.toml` (`bearer_token_env_var = "MCPRACK_TOKEN"`, read from `~/.codex/.env`; none with OAuth); `mcprack-sync-codex` keeps them and your skills up to date. The LLM gateway is not offered to Codex, which needs the Responses API
 - **Hermes Agent** — [NousResearch hermes-agent](https://github.com/NousResearch/hermes-agent) is a first-class client (`/download/hermes`, `/view/hermes`, `GET /api/v1/me/config/hermes`): a secret-free `mcp_servers` block for `~/.hermes/config.yaml` (`Authorization: Bearer ${MCPRACK_TOKEN}` read from `~/.hermes/.env`, no header with OAuth) plus, when the LLM gateway is on, a `providers.mcprack` entry pointing at `/llm/v1` (`discover_models`, `${MCPRACK_LLM_KEY}` minted with `POST /api/v1/me/llm-key`, `X-MCPRack-Client: hermes-agent` for the usage ledger), so Hermes gets your models, their prices and usage tracking
 - **Client sync utilities** — Companion packages `mcprack-sync-cline`, `mcprack-sync-claude`, `mcprack-sync-cursor`, `mcprack-sync-codex`, `mcprack-sync-opencode` and `mcprack-sync-vscode` pull `/api/v1/me/config/<client>` with a personal API token and keep the local IDE/desktop config files up to date (optional systemd user timers)
-- **Terminal application** — [mcprack-tui](https://github.com/VitexSoftware/mcprack-tui) controls a local or remote instance over `/api/v1` from the keyboard; users create its token on `/account/tokens` (purpose *Terminal application (mcprack-tui)*)
+- **Terminal application** — [mcprack-tui](https://github.com/VitexSoftware/mcprack-tui) controls a local or remote instance over `/api/v1` from the keyboard; users create its token on `/account/tokens` (purpose *Terminal application (mcprack-tui)*); it includes `proxy:access`, because the agents mcprack-tui starts use the same token on the MCP relay
 - **Admin config hand-off** — Admins can view and download any user's client config from Admin → Users, for users who never log into the web UI themselves
 - **Per-user proxy** — Every user connects remotely; stdio servers are spawned on demand, one isolated instance per (user, server) pair, with credentials resolved at spawn time — never embedded in a downloaded config
 - **One aggregate endpoint per user** — A downloaded config holds a single URL that exposes every subscribed server, with tools, resources and prompts namespaced by server; one URL per server is still available on request (`?mode=servers`, `mcprack user config … --per-server`)
@@ -1546,8 +1546,12 @@ and `max_output_tokens`:
 
 `GET /api/v1/me/agent` (scope `config:read`; management MCP tool
 `mcprack_get_recommended_agent`) returns
-`{"recommended_client": "cline", "config_path": "/api/v1/me/config/cline", "llm": {...}}`
+`{"recommended_client": "cline", "config_path": "/api/v1/me/config/cline", "llm": {...}, "relay": {...}}`
 (`llm` is `null` without `RECOMMENDED_LLM_BASE_URL` + `_MODEL`).
+`relay` is `{"auth": "bearer" | "url", "token_ok": true | false | null}`:
+with `bearer` (OAuth enabled) the relay URLs carry no credential and a token
+sent as `Authorization` header needs `proxy:access`; `token_ok` says whether
+the calling token has it.
 
 The **`cline`** client format (`/download/cline`, `/view/cline`,
 `GET /api/v1/me/config/cline`) is Cline's

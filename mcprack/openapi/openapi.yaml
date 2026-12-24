@@ -706,6 +706,21 @@ paths:
                           models:
                             type: array
                             items: {$ref: "#/components/schemas/LlmModel"}
+                      relay:
+                        type: object
+                        properties:
+                          auth:
+                            type: string
+                            enum: [bearer, url]
+                            description: >
+                              "bearer" when relay URLs carry no credential (OAuth
+                              enabled), "url" when they embed their own.
+                          token_ok:
+                            type: boolean
+                            nullable: true
+                            description: >
+                              Whether the calling token allows proxy:access;
+                              null for a browser session.
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":

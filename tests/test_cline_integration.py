@@ -166,6 +166,27 @@ def test_me_agent_advertises_client_and_llm(app, client, dana):
     assert data["llm"]["context_window"] == 65536
 
 
+@pytest.mark.parametrize(
+    "oauth, scopes, relay",
+    [
+        (True, ["config:read"], {"auth": "bearer", "token_ok": False}),
+        (True, ["config:read", "proxy:access"], {"auth": "bearer", "token_ok": True}),
+        (True, None, {"auth": "bearer", "token_ok": True}),
+        (False, ["config:read"], {"auth": "url", "token_ok": False}),
+    ],
+)
+def test_me_agent_tells_whether_the_token_may_use_the_relay(app, client, dana, oauth, scopes, relay):
+    app.config["OAUTH_ENABLED"] = oauth
+    raw = _token(app, scopes)
+    resp = client.get("/api/v1/me/agent", headers={"Authorization": f"Bearer {raw}"})
+    assert resp.get_json()["data"]["relay"] == relay
+
+
+def test_me_agent_relay_of_a_browser_session(app, client, dana):
+    _login(client)
+    assert client.get("/api/v1/me/agent").get_json()["data"]["relay"]["token_ok"] is None
+
+
 def test_me_agent_without_llm(app, client, dana):
     _login(client)
     assert client.get("/api/v1/me/agent").get_json()["data"]["llm"] is None

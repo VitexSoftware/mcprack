@@ -1,5 +1,7 @@
 mcprack (1.13.0-1) UNRELEASED; urgency=medium
 
+  * The Terminal application token preset includes proxy:access, and
+    GET /api/v1/me/agent says whether the calling token may use the MCP relay.
   * Show the logo of the target service (serviceIcon in server.json) in
     server listings instead of the package icon, which the server page keeps
     as a badge; /icon/server/<id>?kind=package serves it.

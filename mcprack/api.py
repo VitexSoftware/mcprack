@@ -1431,7 +1431,10 @@ def me_agent():
     """The agent setup this mcprack recommends: which client format to use and
     which LLM it should talk to (RECOMMENDED_AGENT / RECOMMENDED_LLM_*, or the
     LLM gateway with the models this user may use and their prices).
-    `llm` is null when no LLM is advertised."""
+    `llm` is null when no LLM is advertised. `relay` tells a client whether the
+    token it asks with may also be used on the MCP relay: `auth` is "bearer"
+    when the relay URLs carry no credential (OAuth enabled), `token_ok` is null
+    for a browser session."""
     from .config_formats import recommended_llm
 
     cfg = current_app.config
@@ -1442,8 +1445,17 @@ def me_agent():
             "config_path": f"/api/v1/me/config/{client}",
             "skills_path": "/api/v1/me/skills",
             "llm": recommended_llm(cfg, user=current_user),
+            "relay": _relay_access(cfg),
         }
     )
+
+
+def _relay_access(cfg):
+    token = getattr(g, "api_token", None)
+    return {
+        "auth": "bearer" if cfg.get("OAUTH_ENABLED") else "url",
+        "token_ok": None if token is None else token.allows_any(("proxy:access",)),
+    }
 
 
 # --- LLM gateway: personal key, models, usage --------------------------------
