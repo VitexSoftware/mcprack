@@ -351,3 +351,11 @@ def test_what_goes_to_the_validator_is_limited(monkeypatch):
     huge = {"type": "object", "description": "x" * 300_000}
     assert training_replay._arguments_valid([["t", "{}"]], {"t": huge}) is None
     assert len(handed) == 1
+
+
+def test_a_rejected_schema_is_measured_only_once(monkeypatch):
+    measured, dumps = [], json.dumps
+    monkeypatch.setattr(training_replay.json, "dumps", lambda value: measured.append(1) or dumps(value))
+    huge = {"type": "object", "description": "x" * 300_000}
+    assert training_replay._arguments_valid([["t", "{}"]] * 10_000, {"t": huge}) is None
+    assert len(measured) == 1

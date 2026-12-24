@@ -176,18 +176,22 @@ def _validate(schemas, calls):
 def _arguments_valid(calls, schemas):
     """None when there is nothing to judge it by, also when some call was too
     large to be judged and none of the others is wrong."""
-    used, chosen, size, left_out = {}, [], 0, False
-    for name, arguments in calls:
+    used, sizes, chosen, size = {}, {}, [], 0
+    # the limits come before the work: calls past the cap are not even read
+    left_out = len(calls) > MAX_VALIDATED_CALLS
+    for name, arguments in calls[:MAX_VALIDATED_CALLS]:
         try:
             value = json.loads(arguments or "{}")
             schema = schemas.get(name)
             if not isinstance(schema, dict):
                 continue
-            # a schema is handed over once, however many calls use it
-            added = len(arguments or "") + (0 if name in used else len(json.dumps(schema)))
+            # a schema is measured and handed over once, however many calls name it
+            if name not in sizes:
+                sizes[name] = len(json.dumps(schema))
+            added = len(arguments or "") + (0 if name in used else sizes[name])
         except (ValueError, RecursionError):
             return False
-        if len(chosen) >= MAX_VALIDATED_CALLS or size + added > MAX_VALIDATED_CHARS:
+        if size + added > MAX_VALIDATED_CHARS:
             left_out = True
             continue
         used[name], size = schema, size + added
