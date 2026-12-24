@@ -1670,6 +1670,13 @@ def training_export(since, output):
             click.echo(line, nl=False)
 
 
+@training_cli.command("link-sessions")
+def training_link_sessions():
+    """Group samples collected without a session into sessions."""
+    from . import training
+    click.echo(f"Linked {training.link_sessions()} sample(s).")
+
+
 @server_cli.command("manifest-convert")
 @click.argument("plugin_file", type=click.Path(exists=True, dir_okay=False))
 @click.option("--package", "package_name", help="Package / binary name, e.g. mcp-server-netbox.")

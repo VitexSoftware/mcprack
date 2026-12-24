@@ -8,15 +8,18 @@ nothing sent to OpenRouter is collected, and it is billed as usual."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import re
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from flask import current_app
 
 from . import audit
 from .extensions import db
-from .models import TrainingSample, User
+from .models import TrainingReplay, TrainingReplayStep, TrainingSample, User
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +32,8 @@ REQUEST_FIELDS = (
 )
 BILLING_TRAINING = "training"
 BILLING_PAID = "paid"
+# how long after an answer a request quoting it still belongs to the same session
+SESSION_WINDOW = timedelta(hours=24)
 
 
 def enabled():
@@ -123,8 +128,23 @@ def withdraw(user, delete=False):
     return delete_samples(user, actor=user) if delete else 0
 
 
+def _delete(query):
+    """Delete the samples of `query` and what was replayed from them. A bulk
+    delete skips the ORM cascade, hence by hand. The caller commits."""
+    steps = TrainingReplayStep.query.filter(
+        TrainingReplayStep.sample_id.in_(query.with_entities(TrainingSample.id))
+    )
+    replay_ids = [row[0] for row in steps.with_entities(TrainingReplayStep.replay_id).distinct()]
+    steps.delete(synchronize_session=False)
+    if replay_ids:
+        TrainingReplay.query.filter(TrainingReplay.id.in_(replay_ids), ~TrainingReplay.steps.any()).delete(
+            synchronize_session=False
+        )
+    return query.delete(synchronize_session=False)
+
+
 def delete_samples(user, actor):
-    removed = TrainingSample.query.filter_by(user_id=user.id).delete()
+    removed = _delete(TrainingSample.query.filter_by(user_id=user.id))
     db.session.commit()
     _audit(
         "credential_access" if actor is not None and actor.id == user.id else "admin_change",
@@ -142,7 +162,7 @@ def purge_expired(dry_run=False):
     query = TrainingSample.query.filter(TrainingSample.created_at < datetime.now(timezone.utc) - timedelta(days=days))
     if dry_run:
         return query.count()
-    removed = query.delete()
+    removed = _delete(query)
     db.session.commit()
     return removed
 
@@ -256,6 +276,105 @@ def _fit(request, response, max_bytes):
     return None
 
 
+# --- sessions ------------------------------------------------------------------------------
+
+
+def _text(content):
+    """The text of a message's content, without inline reasoning."""
+    if isinstance(content, list):
+        content = " ".join(
+            part["text"] for part in content if isinstance(part, dict) and isinstance(part.get("text"), str)
+        )
+    if not isinstance(content, str):
+        return ""
+    return " ".join(re.sub(r"<think>.*?</think>", " ", content, flags=re.DOTALL).split())
+
+
+def _calls(message):
+    calls = []
+    for call in message.get("tool_calls") or []:
+        function = call.get("function") if isinstance(call, dict) else None
+        if not isinstance(function, dict):
+            continue
+        arguments = function.get("arguments")
+        try:
+            arguments = json.dumps(json.loads(arguments), sort_keys=True, ensure_ascii=False)
+        except (TypeError, ValueError):
+            arguments = str(arguments or "").strip()
+        calls.append([function.get("name"), arguments])
+    return calls
+
+
+def _turn_hash(question, answer):
+    """A fingerprint of one question and its answer, None for an empty answer."""
+    text, calls = _text(answer.get("content")), _calls(answer)
+    if not text and not calls:
+        return None
+    return hashlib.sha256(_dump([question, text, calls]).encode("utf-8", "replace")).hexdigest()
+
+
+def _messages(request):
+    messages = request.get("messages")
+    return [m for m in messages if isinstance(m, dict)] if isinstance(messages, list) else []
+
+
+def _last_question(messages):
+    return next((_text(m.get("content")) for m in reversed(messages) if m.get("role") == "user"), "")
+
+
+def answer_hash(request, response):
+    """What a later request of the same session will quote."""
+    choices = response.get("choices") or []
+    message = choices[0].get("message") if choices and isinstance(choices[0], dict) else None
+    messages = _messages(request)
+    if not messages or not isinstance(message, dict):
+        return None
+    return _turn_hash(_last_question(messages), message)
+
+
+def _find_session(user_id, source, request, before):
+    """The session the request continues, going by the last answer it quotes.
+    Only the latest turn is compared: clients shorten long histories."""
+    messages = _messages(request)
+    for index in range(len(messages) - 1, -1, -1):
+        if messages[index].get("role") != "assistant":
+            continue
+        quoted = _turn_hash(_last_question(messages[:index]), messages[index])
+        if quoted is None:
+            return None
+        row = (
+            TrainingSample.query.filter(
+                TrainingSample.user_id == user_id,
+                TrainingSample.source == source,
+                TrainingSample.answer_hash == quoted,
+                TrainingSample.session_id.isnot(None),
+                TrainingSample.created_at >= before - SESSION_WINDOW,
+                TrainingSample.created_at <= before,
+            )
+            .order_by(TrainingSample.id.desc())
+            .first()
+        )
+        return row.session_id if row else None
+    return None
+
+
+def link_sessions():
+    """Put samples collected without a session into one. Returns how many."""
+    ids = [
+        row[0]
+        for row in db.session.query(TrainingSample.id)
+        .filter(TrainingSample.session_id.is_(None))
+        .order_by(TrainingSample.id)
+    ]
+    for sample_id in ids:
+        row = db.session.get(TrainingSample, sample_id)
+        request, response = json.loads(row.request_json), json.loads(row.response_json)
+        row.session_id = _find_session(row.user_id, row.source, request, row.created_at) or uuid.uuid4().hex
+        row.answer_hash = answer_hash(request, response)
+        db.session.commit()
+    return len(ids)
+
+
 def record_sample(*, user_id, usage_id, source, model_alias, request, response, status="ok"):
     """Keep one exchange. Never raises - collecting must not break the answer."""
     try:
@@ -269,6 +388,8 @@ def record_sample(*, user_id, usage_id, source, model_alias, request, response, 
         response = {"choices": response.get("choices") or []}
         if not response["choices"]:
             return None
+        fingerprint = answer_hash(request, response)
+        session_id = _find_session(user_id, source, request, datetime.now(timezone.utc)) or uuid.uuid4().hex
         fitted = _fit(request, response, int(current_app.config.get("TRAINING_SAMPLE_MAX_BYTES") or 0))
         if fitted is None:
             logger.info("training: sample of user %s is too large, not kept", user_id)
@@ -283,6 +404,8 @@ def record_sample(*, user_id, usage_id, source, model_alias, request, response, 
             request_json=_dump(request),
             response_json=_dump(response),
             status="truncated" if cut else status,
+            session_id=session_id,
+            answer_hash=fingerprint,
         )
         db.session.add(row)
         db.session.commit()

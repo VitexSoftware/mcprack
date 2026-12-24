@@ -107,6 +107,9 @@ class User(UserMixin, db.Model):
 
     owned_servers = db.relationship("McpServer", back_populates="owner", cascade="all, delete")
     training_samples = db.relationship("TrainingSample", cascade="all, delete-orphan", lazy="select")
+    training_replays = db.relationship(
+        "TrainingReplay", cascade="all, delete-orphan", foreign_keys="TrainingReplay.created_by_id"
+    )
     server_icons = db.relationship("UserServerIcon", back_populates="user", cascade="all, delete-orphan")
     selections = db.relationship(
         "UserServerSelection", back_populates="user", cascade="all, delete-orphan"
@@ -1171,3 +1174,62 @@ class TrainingSample(db.Model):
     request_json = db.Column(db.Text, nullable=False)
     response_json = db.Column(db.Text, nullable=False)
     status = db.Column(db.String(20), nullable=False, default="ok")  # 'ok' | 'aborted' | 'truncated'
+    # calls of one conversation share it; answer_hash is what the next call is recognised by
+    session_id = db.Column(db.String(32), nullable=True, index=True)
+    answer_hash = db.Column(db.String(64), nullable=True, index=True)
+
+    # SQLite does not enforce the foreign keys: the ORM has to take the results along
+    replay_steps = db.relationship("TrainingReplayStep", back_populates="sample", cascade="all, delete-orphan")
+
+
+class TrainingReplay(db.Model):
+    """One run of captured samples against other models."""
+
+    __tablename__ = "training_replays"
+
+    id = db.Column(db.Integer, primary_key=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=_utcnow, index=True)
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    scope = db.Column(db.String(10), nullable=False, default="own")  # 'own' | 'all'
+    models_json = db.Column(db.Text, nullable=False, default="[]")
+    judge_model = db.Column(db.String(150), nullable=True)
+    status = db.Column(db.String(20), nullable=False, default="queued")  # queued|running|done|cancelled
+    started_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    finished_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    steps = db.relationship("TrainingReplayStep", back_populates="replay", cascade="all, delete-orphan")
+
+
+class TrainingReplayStep(db.Model):
+    """The answer of one model to one captured request, and its rating."""
+
+    __tablename__ = "training_replay_steps"
+
+    id = db.Column(db.Integer, primary_key=True)
+    replay_id = db.Column(
+        db.Integer, db.ForeignKey("training_replays.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    sample_id = db.Column(
+        db.Integer, db.ForeignKey("training_samples.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    model_alias = db.Column(db.String(150), nullable=False)
+    kind = db.Column(db.String(10), nullable=False, default="replayed")  # 'recorded' | 'replayed'
+    status = db.Column(db.String(10), nullable=False, default="queued")  # queued|ok|error|skipped
+    error = db.Column(db.String(500), nullable=True)
+    response_json = db.Column(db.Text, nullable=True)
+    finish_reason = db.Column(db.String(30), nullable=True)
+    prompt_tokens = db.Column(db.Integer, nullable=True)
+    completion_tokens = db.Column(db.Integer, nullable=True)
+    prompt_ms = db.Column(db.Float, nullable=True)
+    predicted_ms = db.Column(db.Float, nullable=True)
+    duration_ms = db.Column(db.Float, nullable=True)
+    checks_json = db.Column(db.Text, nullable=True)
+    judge_verdict = db.Column(db.String(10), nullable=True)  # 'pass' | 'partial' | 'fail'
+    judge_note = db.Column(db.Text, nullable=True)
+    verdict = db.Column(db.String(10), nullable=True)  # the human one, same codes
+    note = db.Column(db.Text, nullable=True)
+    rated_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    rated_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    replay = db.relationship("TrainingReplay", back_populates="steps")
+    sample = db.relationship("TrainingSample", back_populates="replay_steps")
