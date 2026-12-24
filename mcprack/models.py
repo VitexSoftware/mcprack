@@ -1031,6 +1031,8 @@ class LlmModel(db.Model):
     max_input_tokens = db.Column(db.Integer, nullable=True)
     max_output_tokens = db.Column(db.Integer, nullable=True)
     supports_vision = db.Column(db.Boolean, nullable=False, default=False)
+    # what llama.cpp last reported, so that `llm sync` acts only on a change
+    vision_detected = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     # Reasoning controls the web chat offers: `reasoning_efforts` is a comma
     # separated list of `reasoning_effort` values the upstream accepts (e.g.
     # "low,medium,high"); `thinking_toggle` means thinking can be switched off

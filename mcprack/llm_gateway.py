@@ -419,7 +419,9 @@ def _list_local(cfg, only, now):
             continue
         answered += 1
         for model_id, entry in part.items():
-            listed.setdefault(model_id, entry)
+            # a request must work on any backend: one without vision wins
+            if model_id not in listed or llm_backends.served_vision(entry) is False:
+                listed[model_id] = entry
         llm_backends.store_inventory(row, part.values(), now)
         row.last_sync_at, row.last_error = now, None
     if not answered:
@@ -434,6 +436,14 @@ def _list_local(cfg, only, now):
     return listed, errors, unknown
 
 
+def _follow_vision(model, served):
+    """Tick or untick vision when what llama.cpp serves changes, not on every
+    sync: an administrator's choice stays until then."""
+    if served is None or served == model.vision_detected:
+        return
+    model.supports_vision = model.vision_detected = served
+
+
 def _reconcile(provider, listed, cfg, now, keep_missing=False):
     """Reconcile the models of one provider with what it lists (see
     sync_upstream_models). Does not commit."""
@@ -444,6 +454,13 @@ def _reconcile(provider, listed, cfg, now, keep_missing=False):
         by_upstream.setdefault(row.upstream_model, []).append(row)
     taken = {row.alias for row in LlmModel.query.all()}
     result = {"created": [], "missing": [], "restored": [], "repriced": [], "total": len(listed)}
+    # the smallest of what the local backends serve: a request must fit any of them
+    served = {}
+    if provider == "local":
+        for target in llm_backends.targets(cfg):
+            for model_id, context in target.models.items():
+                if context:
+                    served[model_id] = min(context, served.get(model_id, context))
     for model_id, entry in listed.items():
         meta = _openrouter_meta(entry, margin) if provider == "openrouter" else {}
         rows = by_upstream.get(model_id)
@@ -453,6 +470,10 @@ def _reconcile(provider, listed, cfg, now, keep_missing=False):
                     result["restored"].append(row.alias)
                 row.available = True
                 row.upstream_seen_at = now
+                if not row.context_window and model_id in served:
+                    row.context_window = served[model_id]
+                if provider == "local":
+                    _follow_vision(row, llm_backends.served_vision(entry))
                 if row.price_auto and any(
                     getattr(row, key) != meta[key] for key in ("price_input", "price_output", "price_cache_read")
                     if key in meta
@@ -467,6 +488,10 @@ def _reconcile(provider, listed, cfg, now, keep_missing=False):
             alias = f"{model_id}-{provider}" if provider != "local" else f"{model_id}-upstream"
         taken.add(alias)
         columns = {"display_name": model_id, **meta}
+        if model_id in served:
+            columns["context_window"] = served[model_id]
+        if provider == "local" and llm_backends.served_vision(entry):
+            columns["supports_vision"] = columns["vision_detected"] = True
         if provider == "openrouter":
             columns["price_auto"] = "price_input" in meta and "price_output" in meta
         db.session.add(LlmModel(alias=alias, upstream_model=model_id, provider=provider, enabled=False,
@@ -491,6 +516,10 @@ def sync_upstream_models(cfg=None, provider=None, backend=None):
       (alias = upstream id) so nothing is exposed before an admin prices them;
       OpenRouter models arrive with its prices + LLM_OPENROUTER_MARGIN, context,
       vision and reasoning, and `price_auto` set;
+    * a local model without a context window gets the one the backends serve
+      (see llm_backends.served_context); one already set is never changed;
+    * a local model gets vision ticked or unticked when the backends start or
+      stop accepting images for it;
     * known models keep everything an admin set; they only get
       `upstream_seen_at` refreshed and `available` set again - except
       `price_auto` models, whose prices follow the provider's list;

@@ -4019,9 +4019,7 @@ msgid "Cache read"
 msgstr ""
 
 #: mcprack/templates/admin/llm_model_edit.html:42
-msgid ""
-"Keep prices in step with the provider (llm sync). Changing a price above "
-"turns this off."
+msgid "Automatic price: the provider's list, or for a local model its measured speed. Changing a price above turns this off."
 msgstr ""
 
 #: mcprack/templates/admin/llm_model_edit.html:47

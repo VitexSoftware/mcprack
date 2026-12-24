@@ -359,14 +359,50 @@ def open_upstream(model, up, send, *, user_id=None, client=None, timeout=None):
 # --- inventory -----------------------------------------------------------------------------
 
 
+def _positive_int(value):
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def served_context(entry):
+    """Tokens one request can use according to a `/models` entry, or None.
+
+    llama.cpp: `meta.n_ctx` of a loaded model, otherwise `--ctx-size` of its
+    `status.args` shared by the `--parallel` slots (unless the KV cache is
+    unified). Its `context_length` is not the configured size and is ignored;
+    other servers are taken at their `context_length`."""
+    meta = entry.get("meta")
+    if isinstance(meta, dict) and _positive_int(meta.get("n_ctx")):
+        return _positive_int(meta.get("n_ctx"))
+    status = entry.get("status")
+    args = status.get("args") if isinstance(status, dict) else None
+    if isinstance(args, list):
+        values = dict(zip(args, args[1:]))
+        size = _positive_int(values.get("--ctx-size"))
+        slots = 1 if "--kv-unified" in args else _positive_int(values.get("--parallel")) or 1
+        return size // slots or None if size else None
+    if entry.get("owned_by") == "llamacpp":
+        return None
+    return _positive_int(entry.get("context_length"))
+
+
+def served_vision(entry):
+    """Whether a `/models` entry accepts images; None when it does not say."""
+    arch = entry.get("architecture")
+    modalities = arch.get("input_modalities") if isinstance(arch, dict) else None
+    return "image" in modalities if isinstance(modalities, list) else None
+
+
 def store_inventory(row, entries, now):
     """Replace what `row` offers with its `/models` entries. Does not commit."""
     offered = {}
     for entry in entries:
         value = entry.get("id") if isinstance(entry, dict) else None
         if isinstance(value, str) and value.strip():
-            context = entry.get("context_length")
-            offered[value.strip()[:255]] = context if isinstance(context, int) and context > 0 else None
+            offered[value.strip()[:255]] = served_context(entry)
     known = {m.upstream_model: m for m in row.models}
     for upstream_id, item in known.items():
         if upstream_id not in offered:

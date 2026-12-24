@@ -16,3 +16,7 @@ bin/mcprack-mcp-probe /usr/bin/
 zabbix/template_mcprack.yaml /usr/share/doc/mcprack/zabbix/
 debian/mcprack.training-replay.service usr/lib/systemd/system/
 debian/mcprack.training-replay.timer usr/lib/systemd/system/
+debian/mcprack.llm-sync.service usr/lib/systemd/system/
+debian/mcprack.llm-sync.timer usr/lib/systemd/system/
+debian/mcprack.llm-price.service usr/lib/systemd/system/
+debian/mcprack.llm-price.timer usr/lib/systemd/system/

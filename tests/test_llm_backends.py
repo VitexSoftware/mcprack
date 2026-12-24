@@ -462,3 +462,18 @@ def test_key_with_a_line_break_is_refused_without_echoing_it(app):
 ])
 def test_disguised_metadata_address_is_refused(app, host):
     assert destination_errors(f"http://{host}/v1")
+
+
+@pytest.mark.parametrize("entry,expected", [
+    ({"meta": {"n_ctx": 16384}, "status": {"args": ["--ctx-size", "99999"]}}, 16384),
+    ({"owned_by": "llamacpp", "context_length": 262144,
+      "status": {"args": ["llama-server", "--ctx-size", "32768", "--parallel", "2"]}}, 16384),
+    ({"status": {"args": ["--ctx-size", "32768", "--parallel", "4", "--kv-unified"]}}, 32768),
+    ({"status": {"args": ["--ctx-size", "32768"]}}, 32768),
+    ({"status": {"args": ["--ctx-size", "0"]}, "context_length": 262144}, None),
+    ({"owned_by": "llamacpp", "context_length": 262144}, None),
+    ({"context_length": 8192}, 8192),
+    ({}, None),
+])
+def test_served_context(entry, expected):
+    assert llm_backends.served_context(entry) == expected

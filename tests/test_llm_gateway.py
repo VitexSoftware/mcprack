@@ -493,3 +493,53 @@ def test_openrouter_bills_at_least_upstream_cost_plus_margin(client, openrouter)
     client.post("/llm/v1/chat/completions", headers=_auth(openrouter["key"]),
                 json={"model": "sonnet", "messages": [{"role": "user", "content": "x"}]})
     assert LlmUsage.query.one().cost_usd == pytest.approx(1.5)
+
+
+def test_sync_takes_context_of_local_models_from_llama_cpp(app, gateway, monkeypatch):
+    def entry(model_id, size):
+        return {"id": model_id, "owned_by": "llamacpp", "context_length": 262144,
+                "status": {"args": ["llama-server", "--ctx-size", str(size), "--parallel", "2"]}}
+
+    LlmModel.query.filter_by(upstream_model="qwen3.5-9b").one().context_window = None
+    db.session.commit()
+    _sync_with(monkeypatch, {"local": [entry(UPSTREAM_ID, 8192), entry("qwen3.5-9b", 65536),
+                                       entry("gemma-new", 32768)]})
+    llm_gateway.sync_upstream_models(app.config)
+    windows = {m.upstream_model: m.context_window for m in LlmModel.query.all()}
+    assert windows["gemma-new"] == 16384
+    assert windows["qwen3.5-9b"] == 32768  # was empty
+    assert windows[UPSTREAM_ID] == 32768  # set by hand: kept
+
+
+def test_sync_follows_vision_of_llama_cpp(app, gateway, monkeypatch):
+    def entry(*modalities):
+        return {"id": UPSTREAM_ID, "architecture": {"input_modalities": list(modalities)}}
+
+    def sync(*modalities):
+        _sync_with(monkeypatch, {"local": [entry(*modalities)]})
+        llm_gateway.sync_upstream_models(app.config)
+        return LlmModel.query.filter_by(upstream_model=UPSTREAM_ID).one()
+
+    model = sync("text", "image")
+    assert model.supports_vision
+    model.supports_vision = False  # an administrator's choice
+    db.session.commit()
+    assert not sync("text", "image").supports_vision  # nothing changed upstream
+    sync("text")
+    assert sync("text", "image").supports_vision
+
+
+def test_auto_calibration_prices_only_auto_models_with_enough_calls(app, gateway, monkeypatch):
+    model = LlmModel.query.filter_by(upstream_model=UPSTREAM_ID).one()
+    cost = llm_pricing.CostModel.from_config(app.config)
+    calls = {"prompt_calls": 10, "generation_calls": 10}
+    monkeypatch.setattr(llm_pricing, "measured_throughput", lambda alias, since=None: (500.0, 50.0, calls))
+    model.price_auto = False
+    assert llm_pricing.auto_calibrate([model], cost) == []
+    model.price_auto = True
+    calls["generation_calls"] = 9
+    assert llm_pricing.auto_calibrate([model], cost) == []
+    calls["generation_calls"] = 10
+    assert llm_pricing.auto_calibrate([model], cost) == [model.alias]
+    assert model.price_output == cost.price_per_mtok_usd(50.0)
+    assert llm_pricing.auto_calibrate([model], cost) == []

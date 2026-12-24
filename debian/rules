@@ -22,4 +22,5 @@ override_dh_install:
 # The replay worker is a oneshot the timer starts: starting it here would make an
 # upgrade wait for a whole queued replay.
 override_dh_installsystemd:
-	dh_installsystemd mcprack.service mcprack.training-replay.timer
+	dh_installsystemd mcprack.service mcprack.training-replay.timer \
+		mcprack.llm-sync.timer mcprack.llm-price.timer

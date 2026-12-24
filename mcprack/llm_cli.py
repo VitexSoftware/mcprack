@@ -317,11 +317,19 @@ def price_calc(prompt_tps, generation_tps, **overrides):
 @llm_cli.command("calibrate")
 @click.option("--days", type=int, default=30, help="Use the ledger of the last N days.")
 @click.option("--apply", "apply_", is_flag=True, help="Write the prices to the models.")
+@click.option("--auto", "auto", is_flag=True,
+              help="Write prices only to local models with automatic pricing (what the timer runs).")
 @_cost_options
-def calibrate(days, apply_, **overrides):
+def calibrate(days, apply_, auto, **overrides):
     """Compute each model's price from the throughput measured in the ledger."""
     cost = llm_pricing.CostModel.from_config(current_app.config, **overrides)
     since = datetime.now(timezone.utc) - timedelta(days=days)
+    if auto:
+        changed = llm_pricing.auto_calibrate(llm_gateway.all_models(include_disabled=True), cost, since)
+        db.session.commit()
+        if changed:
+            click.echo(f"Repriced: {', '.join(changed)}")
+        return
     click.echo(f"Hourly cost: {cost.hourly_cost_czk():.2f} CZK")
     for model in llm_gateway.all_models(include_disabled=True):
         prompt_tps, gen_tps, calls = llm_pricing.measured_throughput(model.alias, since)

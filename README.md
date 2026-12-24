@@ -330,7 +330,12 @@ make sync-models   # discover the models the LLM upstream offers
 change presets in `/etc/llama-server/models.ini`, run it to bring the preview
 catalog in step. It first applies `flask db upgrade` to the preview database,
 then runs `llm sync`: new models arrive **disabled** with no price, models the
-upstream no longer lists are marked unavailable. Enable and price a model in the web UI (**Admin → LLM models → Edit**; needs a
+upstream no longer lists are marked unavailable. A local model without a context
+window gets the one llama.cpp serves (`--ctx-size` divided by the `--parallel`
+slots, the smallest among the backends); a value you set is kept. Vision is
+ticked or unticked when llama.cpp starts or stops accepting images for the
+model. A local model with **automatic price** is repriced once a day from its
+measured speed (`mcprack.llm-price.timer`, at least 10 measured calls). Enable and price a model in the web UI (**Admin → LLM models → Edit**; needs a
 fresh password like other sensitive admin changes), or on the command line with
 `mcprack llm model set <alias> --enable --price-input … --price-output …`.
 

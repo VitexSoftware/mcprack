@@ -4338,12 +4338,8 @@ msgid "Cache read"
 msgstr "Čítanie z cache"
 
 #: mcprack/templates/admin/llm_model_edit.html:42
-msgid ""
-"Keep prices in step with the provider (llm sync). Changing a price above "
-"turns this off."
-msgstr ""
-"Udržiavať ceny podľa poskytovateľa (llm sync). Ručná zmena ceny vyššie to"
-" vypne."
+msgid "Automatic price: the provider's list, or for a local model its measured speed. Changing a price above turns this off."
+msgstr "Automatická cena: cenník poskytovateľa, pri lokálnom modeli podľa nameranej rýchlosti. Ručná zmena ceny vyššie ju vypne."
 
 #: mcprack/templates/admin/llm_model_edit.html:47
 msgid "Limits and capabilities"

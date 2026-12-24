@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily mcprack LLM price calibration
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

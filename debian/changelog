@@ -1,3 +1,14 @@
+mcprack (1.14.0-1) UNRELEASED; urgency=medium
+
+  * LLM gateway: model synchronisation takes the context window of local
+    models from llama.cpp (ctx-size per parallel slot) where none is set.
+  * LLM gateway: vision of local models follows what llama.cpp reports.
+  * LLM gateway: a daily timer reprices local models that have automatic
+    pricing from their measured speed (`mcprack llm calibrate --auto`).
+  * Ship and enable mcprack.llm-sync.timer, which was never installed.
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 24 Dec 2026 22:26:25 +0100
+
 mcprack (1.13.0-1) UNRELEASED; urgency=medium
 
   * The MCP relay and its CORS preflight pass the stateless MCP (2026-07-28)

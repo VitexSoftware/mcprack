@@ -1,0 +1,19 @@
+[Unit]
+Description=mcprack: price local LLM models from their measured speed
+After=network-online.target mcprack.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=mcprack
+Group=mcprack
+EnvironmentFile=-/etc/mcprack/env
+WorkingDirectory=/usr/lib/mcprack
+# Reprices only local models with automatic pricing, from their measured speed.
+ExecStart=/usr/bin/mcprack llm calibrate --auto
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+StateDirectory=mcprack
+ReadWritePaths=/var/log/mcprack
