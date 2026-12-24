@@ -261,6 +261,8 @@ def _doubling(levels):
     {"properties": {"a": {"pattern": "^(a+)+$"}}},
     {"patternProperties": {"^(a+)+$": {}}},
     _doubling(40),
+    {"properties": {"a": {"uniqueItems": True}}},
+    {"allOf": [{"allOf": [{"type": "object"}] * 3}] * 100 + [{"allOf": [{"allOf": [{"type": "object"}] * 30}] * 10}] * 20},
 ])
 def test_an_expensive_schema_is_not_evaluated(schema):
     assert training_replay._arguments_valid([["t", json.dumps({"a": "a" * 40 + "!"})]], {"t": schema}) is None
@@ -275,7 +277,7 @@ def test_deeply_nested_arguments_are_invalid():
     assert training_replay._arguments_valid([["t", "[" * 100000]], {}) is False
 
 
-def test_a_failing_step_does_not_block_the_queue(app, training_env, monkeypatch):
+def test_a_failing_step_does_not_block_the_queue(app, training_env, monkeypatch, caplog):
     user, sample = _replayable(app, training_env)
     training_replay.create(user, [sample.session_id], ["other"])
     _answers(training_env, {"content": "ok"})
@@ -287,6 +289,7 @@ def test_a_failing_step_does_not_block_the_queue(app, training_env, monkeypatch)
     assert training_replay.run_pending() == 1
     assert _replayed().status == "error"
     assert TrainingReplay.query.one().status == "done"
+    assert "boom" not in caplog.text
 
 
 @pytest.mark.parametrize("change", ["inactive", "model_taken_away"])
@@ -314,3 +317,12 @@ def test_an_administrator_who_lost_the_role_reads_no_more(app, training_env):
     training_replay.run_pending()
     assert _replayed().status == "skipped"
     assert training_env["calls"] == []
+
+
+def test_the_budget_is_shared_by_all_calls_of_an_answer():
+    schema = {"allOf": [{"type": "object"}] * 900}
+    calls = [["t", "{}"]] * 4
+    assert training_replay._arguments_valid(calls[:1], {"t": schema}) is True
+    budget_spent = [["t", "{}"]] * 6 + [["u", '{"a": 1}']]
+    strict = {"properties": {"a": {"type": "string"}}}
+    assert training_replay._arguments_valid(budget_spent, {"t": schema, "u": strict}) is True

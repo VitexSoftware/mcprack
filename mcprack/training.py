@@ -376,8 +376,9 @@ def _fingerprint(user_id, source, request, response, before):
     try:
         session = _find_session(user_id, source, request, before)
         return session or uuid.uuid4().hex, answer_hash(request, response)
-    except Exception:  # pragma: no cover - logged, never propagated
-        logger.exception("training: could not tell the session of a sample of user %s", user_id)
+    except Exception as exc:  # pragma: no cover - logged, never propagated
+        # no message and no traceback: they can quote the conversation
+        logger.error("training: no session for a sample of user %s: %s", user_id, exc.__class__.__name__)
         return uuid.uuid4().hex, None
 
 

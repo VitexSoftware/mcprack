@@ -134,11 +134,12 @@ def _schemas(request):
 
 
 # A tool schema is client input too. Validating it must stay cheap: what can make
-# the work explode (regular expressions, and references followed without bound) is
-# not evaluated, and both sides are limited in size.
+# the work explode (regular expressions, pairwise comparison of items) is not
+# evaluated, both sides are limited in size and so is the number of keywords
+# evaluated for all calls of one answer together.
 MAX_VALIDATED_CHARS = 20_000
-MAX_REFERENCES = 1000
-_UNSAFE_KEYWORDS = ("patternProperties", "unevaluatedProperties", "unevaluatedItems", "$dynamicRef", "$recursiveRef")
+MAX_EVALUATIONS = 5000
+_UNSAFE_KEYWORDS = ("uniqueItems", "patternProperties", "unevaluatedProperties", "unevaluatedItems", "$dynamicRef", "$recursiveRef")
 
 
 class _TooComplex(Exception):
@@ -166,23 +167,28 @@ def _safe_schema(schema):
     return result
 
 
-def _schema_errors(schema, value):
-    followed = [0]
+def _limited_validator(budget):
+    """A validator class that gives up once `budget` (a one item list shared by
+    the caller) is used up."""
 
-    def reference(validator, target, instance, parent):
-        followed[0] += 1
-        if followed[0] > MAX_REFERENCES:
-            raise _TooComplex
-        yield from Draft202012Validator.VALIDATORS["$ref"](validator, target, instance, parent)
+    def counted(keyword):
+        def evaluate(validator, expected, instance, schema):
+            budget[0] -= 1
+            if budget[0] < 0:
+                raise _TooComplex
+            yield from keyword(validator, expected, instance, schema) or ()
 
-    limited = validators.extend(Draft202012Validator, {"$ref": reference})
-    # an empty registry means no reference is ever fetched
-    return any(limited(schema, registry=Registry()).iter_errors(value))
+        return evaluate
+
+    return validators.extend(
+        Draft202012Validator, {name: counted(keyword) for name, keyword in Draft202012Validator.VALIDATORS.items()}
+    )
 
 
 def _arguments_valid(calls, schemas):
     """None when there is nothing to judge it by."""
-    verdicts = []
+    verdicts, budget = [], [MAX_EVALUATIONS]
+    limited = _limited_validator(budget)
     for name, arguments in calls:
         try:
             value = json.loads(arguments or "{}")
@@ -196,7 +202,8 @@ def _arguments_valid(calls, schemas):
                 continue
             safe = _safe_schema(schema)
             if safe is not None:
-                verdicts.append(not _schema_errors(safe, value))
+                # an empty registry means no reference is ever fetched
+                verdicts.append(not any(limited(safe, registry=Registry()).iter_errors(value)))
         except Exception:  # a broken or too complex schema says nothing about the answer
             continue
     return all(verdicts) if verdicts else None
@@ -397,7 +404,8 @@ def run_pending(max_wait=MAX_WAIT_SECONDS, sleep=time.sleep):
             if not _handle(step, max_wait, sleep):
                 break
         except Exception as exc:  # one step must never block the queue of everybody
-            logger.exception("training replay: step %s failed", step_id)
+            # no message and no traceback: they can quote the conversation
+            logger.error("training replay: step %s failed: %s", step_id, exc.__class__.__name__)
             db.session.rollback()
             _finish_step(step_id, status="error", error=f"internal error: {exc.__class__.__name__}")
         handled += 1
