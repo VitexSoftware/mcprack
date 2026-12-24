@@ -15,7 +15,7 @@ import urllib.error
 from datetime import datetime, timezone
 
 from flask import current_app
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, validators
 from referencing import Registry
 
 from . import llm_backends, llm_gateway, training
@@ -133,22 +133,71 @@ def _schemas(request):
     return {f["name"]: f.get("parameters") for f in offered if isinstance(f, dict) and isinstance(f.get("name"), str)}
 
 
+# A tool schema is client input too. Validating it must stay cheap: what can make
+# the work explode (regular expressions, and references followed without bound) is
+# not evaluated, and both sides are limited in size.
+MAX_VALIDATED_CHARS = 20_000
+MAX_REFERENCES = 1000
+_UNSAFE_KEYWORDS = ("patternProperties", "unevaluatedProperties", "unevaluatedItems", "$dynamicRef", "$recursiveRef")
+
+
+class _TooComplex(Exception):
+    pass
+
+
+def _safe_schema(schema):
+    """The schema without "$schema" (it would switch to an unlimited validator),
+    or None when it must not be evaluated."""
+    if isinstance(schema, list):
+        items = [_safe_schema(item) for item in schema]
+        return None if any(i is None and o is not None for i, o in zip(items, schema)) else items
+    if not isinstance(schema, dict):
+        return schema
+    # a property may be *called* "pattern"; the keyword has a string value
+    if isinstance(schema.get("pattern"), str) or any(key in schema for key in _UNSAFE_KEYWORDS):
+        return None
+    result = {}
+    for key, value in schema.items():
+        if key == "$schema" and isinstance(value, str):
+            continue
+        result[key] = _safe_schema(value)
+        if result[key] is None and value is not None:
+            return None
+    return result
+
+
+def _schema_errors(schema, value):
+    followed = [0]
+
+    def reference(validator, target, instance, parent):
+        followed[0] += 1
+        if followed[0] > MAX_REFERENCES:
+            raise _TooComplex
+        yield from Draft202012Validator.VALIDATORS["$ref"](validator, target, instance, parent)
+
+    limited = validators.extend(Draft202012Validator, {"$ref": reference})
+    # an empty registry means no reference is ever fetched
+    return any(limited(schema, registry=Registry()).iter_errors(value))
+
+
 def _arguments_valid(calls, schemas):
     """None when there is nothing to judge it by."""
     verdicts = []
     for name, arguments in calls:
         try:
             value = json.loads(arguments or "{}")
-        except ValueError:
+        except (ValueError, RecursionError):
             return False
         schema = schemas.get(name)
         if not isinstance(schema, dict):
             continue
         try:
-            # the schema came from a client: an empty registry means no reference is ever fetched
-            validator = Draft202012Validator(schema, registry=Registry())
-            verdicts.append(not any(validator.iter_errors(value)))
-        except Exception:  # a broken schema says nothing about the answer
+            if len(json.dumps(schema)) > MAX_VALIDATED_CHARS or len(arguments or "") > MAX_VALIDATED_CHARS:
+                continue
+            safe = _safe_schema(schema)
+            if safe is not None:
+                verdicts.append(not _schema_errors(safe, value))
+        except Exception:  # a broken or too complex schema says nothing about the answer
             continue
     return all(verdicts) if verdicts else None
 
@@ -194,6 +243,17 @@ def _consents(sample):
 
 def _skip_reason(step, model):
     sample = step.sample
+    # the right to replay is checked at every step, not only when it was queued
+    creator = db.session.get(User, step.replay.created_by_id)
+    if creator is None or not creator.is_active:
+        return "the account that asked for the replay is not active"
+    if step.replay.scope == "all":
+        if not creator.is_admin:
+            return "the account that asked for the replay is no longer an administrator"
+    elif sample.user_id != creator.id or (
+        model is not None and model.alias not in {m.alias for m in llm_gateway.allowed_models(creator)}
+    ):
+        return "you may not use this model any more"
     if not _consents(sample):
         return "the user no longer consents to their data being used"
     if model is None:
@@ -295,6 +355,31 @@ def _close_finished():
     db.session.commit()
 
 
+def _handle(step, max_wait, sleep):
+    """Run or skip one step; False when no machine became free."""
+    model = next(
+        (m for m in llm_gateway.all_models()
+         if m.alias == step.model_alias and (m.provider or "local") == "local"),
+        None,
+    )
+    reason = _skip_reason(step, model)
+    if not reason:
+        step_id = step.id
+        if not _wait_for_idle(model, time.monotonic() + max_wait, sleep):
+            return False
+        # deleted, cancelled, or a right or consent withdrawn while waiting
+        db.session.expire_all()
+        step = db.session.get(TrainingReplayStep, step_id)
+        if step is None or step.replay.status not in ACTIVE:
+            return True
+        reason = _skip_reason(step, model)
+    if reason:
+        _finish_step(step.id, status="skipped", error=reason)
+    else:
+        _run_step(step, model)
+    return True
+
+
 def run_pending(max_wait=MAX_WAIT_SECONDS, sleep=time.sleep):
     """Work off the queued steps. Returns how many were handled. A step stays
     queued until its result is written, so an interrupted run loses nothing."""
@@ -307,24 +392,14 @@ def run_pending(max_wait=MAX_WAIT_SECONDS, sleep=time.sleep):
         if step.replay.status == "queued":
             step.replay.status, step.replay.started_at = "running", datetime.now(timezone.utc)
             db.session.commit()
-        model = next(
-            (m for m in llm_gateway.all_models()
-             if m.alias == step.model_alias and (m.provider or "local") == "local"),
-            None,
-        )
-        reason = _skip_reason(step, model)
-        if reason:
-            _finish_step(step.id, status="skipped", error=reason)
-        else:
-            step_id = step.id
-            if not _wait_for_idle(model, time.monotonic() + max_wait, sleep):
+        step_id = step.id
+        try:
+            if not _handle(step, max_wait, sleep):
                 break
-            # deleted, cancelled or consent withdrawn while waiting
-            db.session.expire_all()
-            step = db.session.get(TrainingReplayStep, step_id)
-            if step is None or step.replay.status not in ACTIVE or _skip_reason(step, model):
-                continue
-            _run_step(step, model)
+        except Exception as exc:  # one step must never block the queue of everybody
+            logger.exception("training replay: step %s failed", step_id)
+            db.session.rollback()
+            _finish_step(step_id, status="error", error=f"internal error: {exc.__class__.__name__}")
         handled += 1
     _close_finished()
     return handled

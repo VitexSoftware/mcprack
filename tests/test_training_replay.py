@@ -248,3 +248,69 @@ def test_odd_client_messages_still_leave_a_sample(app, training_env, tool_calls)
 def test_unclosed_thinking_tags_are_handled_in_one_pass():
     assert training._text("<think>a</think>b <think>c") == "b <think>c"
     assert len(training._text("<think>" * 200000)) == 7 * 200000
+
+
+def _doubling(levels):
+    """References that double the work at every level."""
+    defs = {f"d{i}": {"allOf": [{"$ref": f"#/$defs/d{i + 1}"}] * 2} for i in range(levels)}
+    defs[f"d{levels}"] = {"type": "object"}
+    return {"$schema": "https://json-schema.org/draft/2020-12/schema", "$defs": defs, "$ref": "#/$defs/d0"}
+
+
+@pytest.mark.parametrize("schema", [
+    {"properties": {"a": {"pattern": "^(a+)+$"}}},
+    {"patternProperties": {"^(a+)+$": {}}},
+    _doubling(40),
+])
+def test_an_expensive_schema_is_not_evaluated(schema):
+    assert training_replay._arguments_valid([["t", json.dumps({"a": "a" * 40 + "!"})]], {"t": schema}) is None
+
+
+def test_a_property_called_pattern_is_still_validated():
+    schema = {"properties": {"pattern": {"type": "string"}}}
+    assert training_replay._arguments_valid([["t", '{"pattern": 1}']], {"t": schema}) is False
+
+
+def test_deeply_nested_arguments_are_invalid():
+    assert training_replay._arguments_valid([["t", "[" * 100000]], {}) is False
+
+
+def test_a_failing_step_does_not_block_the_queue(app, training_env, monkeypatch):
+    user, sample = _replayable(app, training_env)
+    training_replay.create(user, [sample.session_id], ["other"])
+    _answers(training_env, {"content": "ok"})
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(training_replay, "checks", broken)
+    assert training_replay.run_pending() == 1
+    assert _replayed().status == "error"
+    assert TrainingReplay.query.one().status == "done"
+
+
+@pytest.mark.parametrize("change", ["inactive", "model_taken_away"])
+def test_rights_are_checked_again_when_a_step_runs(app, training_env, monkeypatch, change):
+    user, sample = _replayable(app, training_env)
+    training_replay.create(user, [sample.session_id], ["other"])
+    if change == "inactive":
+        user.is_active_flag = False
+        db.session.commit()
+    else:
+        monkeypatch.setattr(training_replay.llm_gateway, "allowed_models", lambda who: [])
+    training_replay.run_pending()
+    assert _replayed().status == "skipped"
+    assert training_env["calls"] == []
+
+
+def test_an_administrator_who_lost_the_role_reads_no_more(app, training_env):
+    user, sample = _replayable(app, training_env)
+    admin = training_env["user2"]
+    admin.is_admin = True
+    db.session.commit()
+    training_replay.create(admin, [sample.session_id], ["other"], scope="all")
+    admin.is_admin = False
+    db.session.commit()
+    training_replay.run_pending()
+    assert _replayed().status == "skipped"
+    assert training_env["calls"] == []
