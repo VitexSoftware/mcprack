@@ -669,7 +669,7 @@ def record_usage(*, model, usage, user_id=None, api_token_id=None, client=None,
             margin = float(current_app.config.get("LLM_OPENROUTER_MARGIN") or 0)
             cost = max(cost, upstream_cost * (1 + margin))
         list_cost = None
-        if billing_mode == "training":
+        if billing_mode in ("training", "replay"):  # nobody pays for these
             list_cost, cost = cost, 0.0
         row = LlmUsage(
             billing_mode=billing_mode,

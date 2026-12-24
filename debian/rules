@@ -18,3 +18,8 @@ override_dh_install:
 	dh_install
 	rm -f debian/mcprack/usr/lib/mcprack/mcprack/static/vendor/jquery.min.js \
 	      debian/mcprack/usr/lib/mcprack/mcprack/static/vendor/jquery.dataTables.min.js
+
+# The replay worker is a oneshot the timer starts: starting it here would make an
+# upgrade wait for a whole queued replay.
+override_dh_installsystemd:
+	dh_installsystemd mcprack.service mcprack.training-replay.timer

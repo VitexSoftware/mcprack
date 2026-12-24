@@ -1,10 +1,14 @@
-"""Sessions of captured samples and what deleting them takes along."""
+"""Sessions of captured samples, their replay and what deleting them takes along."""
 
-from mcprack import training
+import json
+
+import pytest
+
+from mcprack import llm_backends, training, training_replay
 from mcprack.extensions import db
-from mcprack.models import TrainingReplay, TrainingReplayStep, TrainingSample
+from mcprack.models import LlmModel, LlmUsage, TrainingReplay, TrainingReplayStep, TrainingSample
 
-from test_training_mode import _grant_and_consent, training_env  # noqa: F401 - fixture
+from test_training_mode import FakeResponse, _grant_and_consent, training_env  # noqa: F401 - fixture
 
 
 def _user(content):
@@ -105,3 +109,142 @@ def test_purge_and_user_deletion_delete_results(app, training_env):
     db.session.commit()
     assert TrainingReplayStep.query.count() == 0
     assert TrainingReplay.query.count() == 0
+
+
+SCHEMA = {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}
+TOOLS = [{"type": "function", "function": {"name": "fs__read", "parameters": SCHEMA}}]
+
+
+def _replayable(app, env):
+    """A user with one recorded tool call and a second local model."""
+    user = env["user"]
+    _grant_and_consent(app, user)
+    db.session.add(LlmModel(alias="other", upstream_model="other-upstream", context_window=32768,
+                            price_input=1.0, price_output=10.0))
+    db.session.commit()
+    sample = training.record_sample(
+        user_id=user.id, usage_id=None, source="gateway", model_alias="qwen3.5-27b",
+        request={"messages": [_user("read a")], "tools": TOOLS, "reasoning_effort": "high"},
+        response=_response(_tool_call('{"path": "a"}')))
+    return user, sample
+
+
+def _answers(env, message, **extra):
+    env["fake"].response = FakeResponse(json.dumps(
+        {**_response(message), "usage": {"prompt_tokens": 100, "completion_tokens": 20}, **extra}).encode())
+
+
+def _replayed():
+    return TrainingReplayStep.query.filter_by(kind="replayed").one()
+
+
+def test_replay_compares_and_costs_nothing(app, training_env):
+    user, sample = _replayable(app, training_env)
+    replay = training_replay.create(user, [sample.session_id], ["other"])
+    _answers(training_env, _tool_call('{"path": "b"}'))
+    assert training_replay.run_pending() == 1
+    step = _replayed()
+    checks = json.loads(step.checks_json)
+    assert step.status == "ok" and step.completion_tokens == 20
+    assert checks["tools_match"] and checks["arguments_valid"] and checks["tools_exist"]
+    assert checks["arguments_match"] is False
+    sent = training_env["calls"][-1]["payload"]
+    assert sent["model"] == "other-upstream" and sent["stream"] is False
+    assert "reasoning_effort" not in sent  # the model offers none
+    usage = LlmUsage.query.one()
+    assert (usage.billing_mode, usage.cost_usd, usage.user_id) == ("replay", 0, None)
+    assert usage.list_cost_usd > 0
+    assert TrainingSample.query.count() == 1  # a replay is never collected
+    db.session.refresh(replay)
+    assert replay.status == "done"
+
+
+@pytest.mark.parametrize("arguments,valid", [('{"path": 1}', False), ("not json", False)])
+def test_invalid_arguments_are_found(app, training_env, arguments, valid):
+    user, sample = _replayable(app, training_env)
+    training_replay.create(user, [sample.session_id], ["other"])
+    _answers(training_env, _tool_call(arguments))
+    training_replay.run_pending()
+    assert json.loads(_replayed().checks_json)["arguments_valid"] is valid
+
+
+@pytest.mark.parametrize("schema", [
+    {"$ref": "http://internal.invalid/schema"},
+    {"x": {"$id": "http://internal.invalid/", "s": {"$ref": "schema"}}, "$ref": "#/x/s"},
+    {"$id": "http://internal.invalid/", "properties": {"a": {"$ref": "schema"}}},
+])
+def test_a_client_schema_cannot_make_the_server_fetch(monkeypatch, schema):
+    fetched = []
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: fetched.append(a))
+    assert training_replay._arguments_valid([["t", '{"a": 1}']], {"t": schema}) is None
+    assert fetched == []
+
+
+def test_local_references_still_validate():
+    schema = {"$defs": {"p": {"type": "string"}}, "properties": {"a": {"$ref": "#/$defs/p"}}}
+    assert training_replay._arguments_valid([["t", '{"a": 1}']], {"t": schema}) is False
+
+
+def test_create_refuses_what_is_not_allowed(app, training_env):
+    user, sample = _replayable(app, training_env)
+    other = training_env["user2"]
+    for who, session, models, code in [
+        (other, sample.session_id, ["other"], "session_not_found"),
+        (user, sample.session_id, ["cloud"], "model_not_allowed"),
+        (user, sample.session_id, [], "no_model"),
+    ]:
+        with pytest.raises(training_replay.ReplayError) as error:
+            training_replay.create(who, [session], models)
+        assert error.value.code == code
+    with pytest.raises(training_replay.ReplayError) as error:
+        training_replay.create(other, [sample.session_id], ["other"], scope="all")
+    assert error.value.code == "forbidden"
+    app.config["TRAINING_REPLAY_MAX_STEPS"] = 0
+    with pytest.raises(training_replay.ReplayError) as error:
+        training_replay.create(user, [sample.session_id], ["other"])
+    assert error.value.code == "too_many_steps"
+
+
+def test_withdrawn_consent_stops_the_replay(app, training_env):
+    user, sample = _replayable(app, training_env)
+    training_replay.create(user, [sample.session_id], ["other"])
+    training.withdraw(user)
+    training_replay.run_pending()
+    assert _replayed().status == "skipped"
+    assert training_env["calls"] == []
+
+
+def test_live_traffic_comes_first(app, training_env, monkeypatch):
+    user, sample = _replayable(app, training_env)
+    training_replay.create(user, [sample.session_id], ["other"])
+
+    class Target:
+        id = 1
+
+    monkeypatch.setattr(llm_backends, "candidates", lambda *a, **k: [Target()])
+    monkeypatch.setattr(llm_backends, "inflight_counts", lambda: {1: 1})
+    assert training_replay.run_pending(max_wait=0) == 0
+    assert _replayed().status == "queued"
+    assert TrainingReplay.query.one().status == "running"
+
+
+def test_upstream_error_is_kept_with_the_step(app, training_env):
+    user, sample = _replayable(app, training_env)
+    training_replay.create(user, [sample.session_id], ["other"])
+    training_env["fake"].response = FakeResponse(b"not json")
+    training_replay.run_pending()
+    assert _replayed().status == "error"
+    assert TrainingReplay.query.one().status == "done"
+
+
+@pytest.mark.parametrize("tool_calls", [5, "x", [{"function": {"name": {"a": 1}, "arguments": "[" * 100000}}]])
+def test_odd_client_messages_still_leave_a_sample(app, training_env, tool_calls):
+    user = training_env["user"]
+    _grant_and_consent(app, user)
+    history = [_user("q"), {"role": "assistant", "content": "a", "tool_calls": tool_calls}, _user("r")]
+    assert _record(user, history, {"content": "ok"}).session_id
+
+
+def test_unclosed_thinking_tags_are_handled_in_one_pass():
+    assert training._text("<think>a</think>b <think>c") == "b <think>c"
+    assert len(training._text("<think>" * 200000)) == 7 * 200000

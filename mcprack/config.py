@@ -238,6 +238,8 @@ class Config:
     TRAINING_CONSENT_VERSION = os.environ.get("TRAINING_CONSENT_VERSION", "1")[:20]
     TRAINING_SAMPLE_MAX_BYTES = int(os.environ.get("TRAINING_SAMPLE_MAX_BYTES", str(2 * 1024 * 1024)))
     TRAINING_SAMPLE_RETENTION_DAYS = int(os.environ.get("TRAINING_SAMPLE_RETENTION_DAYS", "0"))  # 0 = keep
+    # replay against other local models (training_replay.py): answers one replay may ask for
+    TRAINING_REPLAY_MAX_STEPS = int(os.environ.get("TRAINING_REPLAY_MAX_STEPS", "200"))
     # Web chat (/chat) with that LLM, the user's MCP servers as tools. Shown
     # only when an LLM is advertised; CHAT_ENABLED=false hides it anyway.
     CHAT_ENABLED = os.environ.get("CHAT_ENABLED", "true").lower() in ("true", "1", "yes")

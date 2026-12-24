@@ -14,3 +14,5 @@ mcprack/translations/sk/LC_MESSAGES/messages.mo /usr/share/locale/sk/LC_MESSAGES
 bin/mcprack-init-config /usr/bin/
 bin/mcprack-mcp-probe /usr/bin/
 zabbix/template_mcprack.yaml /usr/share/doc/mcprack/zabbix/
+debian/mcprack.training-replay.service usr/lib/systemd/system/
+debian/mcprack.training-replay.timer usr/lib/systemd/system/

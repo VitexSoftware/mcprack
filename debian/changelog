@@ -35,6 +35,9 @@ mcprack (1.13.0-1) UNRELEASED; urgency=medium
     checked and a stored API key is not sent to a changed origin;
     percent-encoded or IDNA-disguised hosts can no longer get past the cloud
     metadata address block.
+  * Training mode: group captured calls into sessions and replay them step by
+    step against other local models (`mcprack training replay-run`, run by
+    mcprack.training-replay.timer), with automatic checks of the answers.
 
  -- Vítězslav Dvořák <info@vitexsoftware.cz>  Fri, 18 Dec 2026 23:27:25 +0100
 

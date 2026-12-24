@@ -11,7 +11,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -279,6 +278,19 @@ def _fit(request, response, max_bytes):
 # --- sessions ------------------------------------------------------------------------------
 
 
+def _without_thinking(text):
+    """`text` without <think>…</think> blocks, in one pass: a regular expression
+    goes quadratic on many opening tags that are never closed."""
+    parts, position = [], 0
+    while True:
+        start = text.find("<think>", position)
+        end = text.find("</think>", start + 7) if start >= 0 else -1
+        if end < 0:
+            return " ".join(parts + [text[position:]])
+        parts.append(text[position:start])
+        position = end + 8
+
+
 def _text(content):
     """The text of a message's content, without inline reasoning."""
     if isinstance(content, list):
@@ -287,21 +299,21 @@ def _text(content):
         )
     if not isinstance(content, str):
         return ""
-    return " ".join(re.sub(r"<think>.*?</think>", " ", content, flags=re.DOTALL).split())
+    return " ".join(_without_thinking(content).split())
 
 
 def _calls(message):
-    calls = []
-    for call in message.get("tool_calls") or []:
+    calls, offered = [], message.get("tool_calls")
+    for call in offered if isinstance(offered, list) else []:
         function = call.get("function") if isinstance(call, dict) else None
         if not isinstance(function, dict):
             continue
         arguments = function.get("arguments")
         try:
             arguments = json.dumps(json.loads(arguments), sort_keys=True, ensure_ascii=False)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             arguments = str(arguments or "").strip()
-        calls.append([function.get("name"), arguments])
+        calls.append([str(function.get("name") or ""), arguments])
     return calls
 
 
@@ -358,6 +370,17 @@ def _find_session(user_id, source, request, before):
     return None
 
 
+def _fingerprint(user_id, source, request, response, before):
+    """(session_id, answer_hash). The messages come from a client: whatever they
+    hold, the sample is still kept - the call was not billed because of it."""
+    try:
+        session = _find_session(user_id, source, request, before)
+        return session or uuid.uuid4().hex, answer_hash(request, response)
+    except Exception:  # pragma: no cover - logged, never propagated
+        logger.exception("training: could not tell the session of a sample of user %s", user_id)
+        return uuid.uuid4().hex, None
+
+
 def link_sessions():
     """Put samples collected without a session into one. Returns how many."""
     ids = [
@@ -369,8 +392,9 @@ def link_sessions():
     for sample_id in ids:
         row = db.session.get(TrainingSample, sample_id)
         request, response = json.loads(row.request_json), json.loads(row.response_json)
-        row.session_id = _find_session(row.user_id, row.source, request, row.created_at) or uuid.uuid4().hex
-        row.answer_hash = answer_hash(request, response)
+        row.session_id, row.answer_hash = _fingerprint(
+            row.user_id, row.source, request, response, row.created_at
+        )
         db.session.commit()
     return len(ids)
 
@@ -388,8 +412,7 @@ def record_sample(*, user_id, usage_id, source, model_alias, request, response, 
         response = {"choices": response.get("choices") or []}
         if not response["choices"]:
             return None
-        fingerprint = answer_hash(request, response)
-        session_id = _find_session(user_id, source, request, datetime.now(timezone.utc)) or uuid.uuid4().hex
+        session_id, fingerprint = _fingerprint(user_id, source, request, response, datetime.now(timezone.utc))
         fitted = _fit(request, response, int(current_app.config.get("TRAINING_SAMPLE_MAX_BYTES") or 0))
         if fitted is None:
             logger.info("training: sample of user %s is too large, not kept", user_id)

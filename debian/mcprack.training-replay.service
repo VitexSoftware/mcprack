@@ -1,0 +1,19 @@
+[Unit]
+Description=mcprack: replay training samples against other local models
+After=network-online.target mcprack.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=mcprack
+Group=mcprack
+EnvironmentFile=-/etc/mcprack/env
+WorkingDirectory=/usr/lib/mcprack
+# Does nothing while no replay is queued; waits while the LLM machines are busy.
+ExecStart=/usr/bin/mcprack training replay-run
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+StateDirectory=mcprack
+ReadWritePaths=/var/log/mcprack

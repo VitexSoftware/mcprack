@@ -1677,6 +1677,13 @@ def training_link_sessions():
     click.echo(f"Linked {training.link_sessions()} sample(s).")
 
 
+@training_cli.command("replay-run")
+def training_replay_run():
+    """Work off the queued replays of training samples (run by a systemd timer)."""
+    from . import training_replay
+    click.echo(f"Replayed {training_replay.run_pending()} step(s).")
+
+
 @server_cli.command("manifest-convert")
 @click.argument("plugin_file", type=click.Path(exists=True, dir_okay=False))
 @click.option("--package", "package_name", help="Package / binary name, e.g. mcp-server-netbox.")
