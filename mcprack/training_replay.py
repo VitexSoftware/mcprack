@@ -137,6 +137,9 @@ def _schemas(request):
 # kernel kills once it has used up its processor time or asks for too much memory.
 VALIDATOR_CPU_SECONDS = 2
 VALIDATOR_MEMORY = 512 * 1024 * 1024
+# and what is handed over is limited before the worker builds it in its own memory
+MAX_VALIDATED_CALLS = 32
+MAX_VALIDATED_CHARS = 256_000
 VALIDATOR = """
 import json, resource, sys
 resource.setrlimit(resource.RLIMIT_CPU, (int(sys.argv[1]), int(sys.argv[1])))
@@ -145,7 +148,9 @@ resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 from jsonschema import Draft202012Validator
 from referencing import Registry
 verdicts = []
-for schema, value in json.load(sys.stdin):
+schemas, calls = json.load(sys.stdin)
+for name, value in calls:
+    schema = schemas[name]
     try:
         # an empty registry means no reference is ever fetched
         verdicts.append(not any(Draft202012Validator(schema, registry=Registry()).iter_errors(value)))
@@ -155,31 +160,42 @@ print(json.dumps(verdicts))
 """
 
 
-def _validate(pairs):
-    """For each (schema, value) True, False, or None when it could not be told."""
+def _validate(schemas, calls):
+    """For each (tool name, value) True, False, or None when it could not be told."""
     try:
         done = subprocess.run(
             [sys.executable, "-I", "-c", VALIDATOR, str(VALIDATOR_CPU_SECONDS), str(VALIDATOR_MEMORY)],
-            input=json.dumps(pairs), capture_output=True, text=True, check=True,
+            input=json.dumps([schemas, calls]), capture_output=True, text=True, check=True,
             timeout=VALIDATOR_CPU_SECONDS * 5,
         )
         return json.loads(done.stdout)
     except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
-        return [None] * len(pairs)
+        return [None] * len(calls)
 
 
 def _arguments_valid(calls, schemas):
-    """None when there is nothing to judge it by."""
-    pairs = []
+    """None when there is nothing to judge it by, also when some call was too
+    large to be judged and none of the others is wrong."""
+    used, chosen, size, left_out = {}, [], 0, False
     for name, arguments in calls:
         try:
             value = json.loads(arguments or "{}")
+            schema = schemas.get(name)
+            if not isinstance(schema, dict):
+                continue
+            # a schema is handed over once, however many calls use it
+            added = len(arguments or "") + (0 if name in used else len(json.dumps(schema)))
         except (ValueError, RecursionError):
             return False
-        if isinstance(schemas.get(name), dict):
-            pairs.append((schemas[name], value))
-    verdicts = [v for v in _validate(pairs) if v is not None] if pairs else []
-    return all(verdicts) if verdicts else None
+        if len(chosen) >= MAX_VALIDATED_CALLS or size + added > MAX_VALIDATED_CHARS:
+            left_out = True
+            continue
+        used[name], size = schema, size + added
+        chosen.append((name, value))
+    verdicts = _validate(used, chosen) if chosen else []
+    if False in verdicts:
+        return False
+    return True if True in verdicts and not left_out else None
 
 
 def checks(request, message, finish_reason, recorded=None):
@@ -336,6 +352,8 @@ def _check_recorded():
     )
     for step_id in [step.id for step in waiting]:
         try:
+            # marked first: a worker killed here must not take the same step for ever
+            _finish_step(step_id, checks_json="{}")
             step = db.session.get(TrainingReplayStep, step_id)
             message, finish = _answer(json.loads(step.sample.response_json))
             result = checks(json.loads(step.sample.request_json), message, finish)

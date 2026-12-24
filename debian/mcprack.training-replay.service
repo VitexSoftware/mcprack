@@ -11,6 +11,7 @@ EnvironmentFile=-/etc/mcprack/env
 WorkingDirectory=/usr/lib/mcprack
 # Does nothing while no replay is queued; waits while the LLM machines are busy.
 ExecStart=/usr/bin/mcprack training replay-run
+MemoryMax=1G
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

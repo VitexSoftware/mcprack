@@ -338,3 +338,16 @@ def test_an_administrator_who_lost_the_role_reads_no_more(app, training_env):
     training_replay.run_pending()
     assert _replayed().status == "skipped"
     assert training_env["calls"] == []
+
+
+def test_what_goes_to_the_validator_is_limited(monkeypatch):
+    handed = []
+    monkeypatch.setattr(training_replay, "_validate",
+                        lambda schemas, calls: handed.append((schemas, calls)) or [True] * len(calls))
+    schema = {"type": "object", "description": "x" * 100_000}
+    assert training_replay._arguments_valid([["t", "{}"]] * 500, {"t": schema}) is None
+    schemas, calls = handed[0]
+    assert list(schemas) == ["t"] and len(calls) == training_replay.MAX_VALIDATED_CALLS
+    huge = {"type": "object", "description": "x" * 300_000}
+    assert training_replay._arguments_valid([["t", "{}"]], {"t": huge}) is None
+    assert len(handed) == 1
