@@ -1,9 +1,11 @@
 """Admin → LLM models: enabling and pricing a model in the web UI."""
 
+import json
+
 import pytest
 
 from mcprack.extensions import db
-from mcprack.models import LlmModel, User
+from mcprack.models import LlmModel, User, UserLlmModel
 
 
 @pytest.fixture
@@ -107,9 +109,9 @@ def test_non_admin_is_refused(client, app):
 def test_list_switch_enables_and_disables_a_model(admin, app):
     model_id = _id(app, "new-model")
     assert f"/admin/llm/{model_id}/state" in admin.get("/admin/llm").get_data(as_text=True)
-    assert admin.post(f"/admin/llm/{model_id}/state", data={"state": "on"}).get_json() == {"enabled": True}
+    assert admin.post(f"/admin/llm/{model_id}/state", data={"state": "on"}).get_json()["enabled"] is True
     assert _row(app, "new-model").enabled
-    assert admin.post(f"/admin/llm/{model_id}/state", data={"state": "off"}).get_json() == {"enabled": False}
+    assert admin.post(f"/admin/llm/{model_id}/state", data={"state": "off"}).get_json()["enabled"] is False
     assert not _row(app, "new-model").enabled
     assert admin.post(f"/admin/llm/{model_id}/state", data={"state": "?"}).status_code == 400
 
@@ -130,3 +132,36 @@ def test_list_switch_needs_a_fresh_sign_in(admin, app):
     resp = admin.post(f"/admin/llm/{_id(app, 'new-model')}/state", data={"state": "on"})
     assert resp.status_code == 302 and "reauth" in resp.headers["Location"]
     assert not _row(app, "new-model").enabled
+
+
+def _chat_windows(client):
+    html = client.get("/admin/llm").get_data(as_text=True)
+    start = html.index("data-windows='") + len("data-windows='")
+    return json.loads(html[start:html.index("'", start)])
+
+
+@pytest.fixture
+def gateway(admin, app):
+    app.config.update(LLM_UPSTREAM_BASE_URL="http://llm.test:8080/v1", LLM_UPSTREAM_API_KEY="k")
+    return admin
+
+
+def test_open_chats_button_lists_only_models_the_admin_can_use(gateway, app):
+    # new-model is disabled, auto-model is the only usable one
+    assert [w["id"] for w in _chat_windows(gateway)] == ["auto-model"]
+    assert _chat_windows(gateway)[0]["url"] == "/chat/?model=auto-model&new=1"
+    body = gateway.post(f"/admin/llm/{_id(app, 'new-model')}/state", data={"state": "on"}).get_json()
+    assert sorted(w["id"] for w in body["chat_windows"]) == ["auto-model", "new-model"]
+    with app.app_context():
+        user = User.query.filter_by(username="admin").one()
+        db.session.add(UserLlmModel(user_id=user.id, model_id=_id(app, "new-model")))
+        db.session.commit()
+    assert [w["id"] for w in _chat_windows(gateway)] == ["new-model"]
+
+
+def test_open_chats_button_is_disabled_without_chat_access(gateway, app):
+    with app.app_context():
+        User.query.filter_by(username="admin").one().chat_allowed = False
+        db.session.commit()
+    assert _chat_windows(gateway) == []
+    assert "disabled>" in gateway.get("/admin/llm").get_data(as_text=True).split('id="llm-open-chats"')[1][:600]

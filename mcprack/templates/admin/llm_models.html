@@ -23,6 +23,15 @@
   <p class="text-muted">{{ _('The LLM gateway has no upstream configured (LLM_UPSTREAM_BASE_URL, LLM_OPENROUTER_API_KEY).') }}</p>
   {% endif %}
 
+  <div class="mb-md">
+    <button type="button" class="btn btn-secondary" id="llm-open-chats" data-windows='{{ chat_windows|tojson }}'
+            data-confirm="{{ _('Open {count} chat windows?') }}"
+            data-blocked="{{ _('The browser blocked {count} chat windows. Allow pop-ups for this site and press the button again.') }}"
+            {{ '' if chat_windows else 'disabled' }}>
+      {{ _('Open a chat with each model') }} (<span id="llm-chat-count">{{ chat_windows|length }}</span>)
+    </button>
+  </div>
+
   <div class="table-scroll">
     <table class="datatable" id="llm-models-table" data-csrf="{{ csrf_token() }}">
       <thead>

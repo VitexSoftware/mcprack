@@ -106,6 +106,19 @@ def test_page_offers_the_users_models_default_first(client, gateway_models):
     assert models[1]["reasoning"] == [] and models[1]["price_output"] == 1.0
 
 
+def test_url_can_pin_a_model_and_ask_for_a_new_chat(client, gateway_models):
+    _login(client)
+    html = client.get("/chat/?model=small&new=1").get_data(as_text=True)
+    assert 'data-initial-model="small"' in html and 'data-initial-new="1"' in html
+    assert 'data-model-unavailable=""' in html
+    for name in ("hidden", "nonsense"):
+        html = client.get(f"/chat/?model={name}").get_data(as_text=True)
+        assert 'data-initial-model=""' in html and 'data-model-unavailable="1"' in html
+    html = client.get("/chat/").get_data(as_text=True)
+    assert 'data-initial-model=""' in html and 'data-initial-new=""' in html
+    assert 'data-model-unavailable=""' in html
+
+
 def test_complete_uses_the_picked_model(client, gateway_models):
     _login(client)
     resp = client.post("/chat/api/complete", json={**HI, "model": "small"})

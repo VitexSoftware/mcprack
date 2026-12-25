@@ -1009,9 +1009,17 @@ def index():
             initial_chat = chat_artifacts.validate_chat_id(initial_chat)
         except chat_artifacts.ChatArtifactError:
             initial_chat = ""
+    # /chat/?model=<alias>&new=1 is one window of "a chat with each model"
+    # (Admin → LLM models): that model, and not the last active conversation.
+    chat_models = _chat_models()
+    wanted_model = request.args.get("model") or ""
+    initial_model = wanted_model if any(view["id"] == wanted_model for view in chat_models) else ""
     return render_template(
         "chat.html",
-        chat_models=_chat_models(),
+        chat_models=chat_models,
+        initial_model=initial_model,
+        model_unavailable=bool(wanted_model) and not initial_model,
+        initial_new=request.args.get("new") == "1",
         chat_skills=skills_catalog.available_skills(),
         has_servers=bool(subscribed),
         strip_servers=strip,

@@ -236,7 +236,22 @@
     for (var i = 0; i < models.length; i++) if (models[i].id === id) return models[i];
     return null;
   }
-  var currentModel = findModel(loadPref(MODEL_KEY)) || models[0] || null;
+  // A window opened for one model (/chat/?model=…): its choice stays in its
+  // own URL, so the other windows and the remembered model are not touched.
+  var pinned = !!(d.initialModel || d.initialNew || d.modelUnavailable);
+  var currentModel = findModel(d.initialModel) ||
+    (d.modelUnavailable ? null : findModel(loadPref(MODEL_KEY))) || models[0] || null;
+  var baseTitle = document.title;
+  // Keeps the URL of a pinned window pointing at its model and conversation,
+  // so that a reload brings both back.
+  function syncUrl() {
+    if (!pinned || !currentModel) return;
+    document.title = currentModel.name + ' — ' + baseTitle;
+    if (!window.history || !history.replaceState) return;
+    var query = 'model=' + encodeURIComponent(currentModel.id) +
+      (savedChats[chatId] ? '&chat=' + encodeURIComponent(chatId) : '&new=1');
+    history.replaceState(null, '', window.location.pathname + '?' + query);
+  }
   function effortLabel(value) {
     if (value === '') return d.tReasoningDefault;
     var key = 'tEffort' + value.charAt(0).toUpperCase() + value.slice(1);
@@ -278,7 +293,8 @@
   if (modelSelect) {
     modelSelect.addEventListener('change', function () {
       currentModel = findModel(modelSelect.value) || models[0] || null;
-      savePref(MODEL_KEY, currentModel ? currentModel.id : '');
+      if (pinned) syncUrl();
+      else savePref(MODEL_KEY, currentModel ? currentModel.id : '');
       applyModelPrices();
       renderReasoning();
       renderUsage();
@@ -660,6 +676,7 @@
         conflictRetries = 0;
         chatRevision = (data.chat && data.chat.revision) || chatRevision;
         savedChats[target] = true;
+        syncUrl();
       })
       .catch(function (err) {
         if (chatId !== target) return;
@@ -771,6 +788,7 @@
       chatId = chatIdToOpen;
       savedChats[chatId] = true;
       historyActiveId = chatId;
+      syncUrl();
       markActiveHistory();
       setSessionsOpen(false);
       // The pointer follows the chat the user is looking at, so a later
@@ -1043,13 +1061,15 @@
       historyItems.forEach(function (item) { savedChats[item.chat_id] = true; });
       historyActiveId = data.active_chat_id || null;
       if (savedChats[chatId]) historyActiveId = chatId;
+      // a window opened for a new chat has no active one until it is saved
+      else if (d.initialNew && !resumedOnce) historyActiveId = null;
       renderHistory();
       // Resume: the server knows the chat this user left, in any tab or device.
       // (The tab no longer restores a conversation from sessionStorage.)
       if (!resumedOnce) {
         resumedOnce = true;
         // A link from the workspace menu wins over the last active chat.
-        var active = d.initialChat || data.active_chat_id;
+        var active = d.initialChat || (d.initialNew ? null : data.active_chat_id);
         if (active) {
           savedChats[active] = true;
           var empty = !messages.some(function (m) { return m.role !== 'note'; });
@@ -1798,6 +1818,7 @@
     clearTimeout(saveTimer);
     saveTimer = null;
     toolServers = null;
+    syncUrl();
     persist();
     resetUsage();
     render();
@@ -2074,6 +2095,8 @@
 
   if (usage.chat !== chatId) resetUsage(); else renderUsage();
   render();
+  syncUrl();
+  if (d.modelUnavailable) bubble('note', d.tModelUnavailable);
   loadServerData();
   loadArtifacts().catch(function (err) { bubble('error', err.message); });
   loadHistory().catch(function (err) { bubble('error', err.message); });

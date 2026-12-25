@@ -1574,7 +1574,19 @@ def llm_models():
         upstreams=llm_gateway.upstreams(),
         offering=llm_backends.backends_offering(),
         backends=llm_backends.targets(),
+        chat_windows=_chat_windows(),
     )
+
+
+def _chat_windows():
+    """One /chat window per model the signed-in administrator can pick in the
+    chat: enabled, available, configured and granted to them."""
+    if not current_app.config.get("CHAT_ENABLED", True) or not current_user.chat_allowed:
+        return []
+    from .chat import _chat_models
+
+    return [{"id": view["id"], "url": url_for("chat.index", model=view["id"], new=1)}
+            for view in _chat_models()]
 
 
 @bp.route("/llm/sync", methods=["POST"])
@@ -1819,7 +1831,7 @@ def llm_model_state(model_id):
             user=current_user,
             error_message=f"updated LLM model '{model.alias}' ({'enabled' if enabled else 'disabled'})",
         )
-    return jsonify({"enabled": model.enabled})
+    return jsonify({"enabled": model.enabled, "chat_windows": _chat_windows()})
 
 
 @bp.route("/proxy-instances/stop/<int:user_id>/<int:server_id>", methods=["POST"])
