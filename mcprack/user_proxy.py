@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 from . import audit
+from . import chat_artifacts
 from . import command_policy
 from . import health
 from . import telemetry
@@ -901,6 +902,8 @@ def _expand_user_macros(env, paths, server_name, user_id):
         return env
 
     values = {}
+    if "MCPRACK_CHAT_FILES" in names:
+        values["MCPRACK_CHAT_FILES"] = str(chat_artifacts.user_dir(user_id, create=True))
     if "MCPRACK_LLM_KEY" in names:
         if not llm_gateway.enabled():
             logger.warning(

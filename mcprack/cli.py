@@ -22,6 +22,7 @@ from flask.cli import AppGroup
 from . import accounts
 from . import admin
 from . import catalog
+from . import chat_artifacts
 from . import env_policy
 from . import health
 from . import passwords
@@ -173,8 +174,10 @@ def user_delete(username):
     user = _get_user_or_fail(username)
     accounts.stop_processes(user)
     server_instances.teardown_all(user.owned_servers)
+    user_id = user.id
     db.session.delete(user)
     db.session.commit()
+    chat_artifacts.remove_user(user_id)
     click.echo(f"User '{username}' deleted.")
 
 
@@ -949,9 +952,17 @@ def server_show(name):
     metavar="KEY=VALUE",
     help="Set a non-secret env var in server config (repeatable).",
 )
+@click.option(
+    "--default-env",
+    "default_env_pairs",
+    multiple=True,
+    metavar="KEY=VALUE",
+    help="Preset non-secret env vars without overriding an administrator's (repeatable). "
+    "Applied only when the FIRST key is not configured; then only missing keys are added.",
+)
 def server_create(
     name, label, transport, command, args_values, url, request_timeout,
-    category, enabled, set_env_pairs,
+    category, enabled, set_env_pairs, default_env_pairs,
 ):
     """Create an MCP server, or update it in place if it already exists (idempotent)."""
     s = McpServer.query.filter_by(name=name).first()
@@ -985,6 +996,17 @@ def server_create(
             key, value = _parse_key_value_pair(raw_pair, "--set-env")
             env_config[key] = value
         s.env_config = env_config
+
+    if default_env_pairs:
+        pairs = [_parse_key_value_pair(raw, "--default-env") for raw in default_env_pairs]
+        env_config = dict(s.env_config or {})
+        # A key kept in the secret store counts as configured too.
+        configured = set(env_config) | set(s.env_var_names or [])
+        if pairs[0][0] not in configured:
+            for key, value in pairs:
+                if key not in configured:
+                    env_config[key] = value
+            s.env_config = env_config
 
     db.session.commit()
     click.echo(f"Server '{name}' {'created' if created else 'updated'}.")

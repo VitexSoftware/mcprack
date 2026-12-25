@@ -11,6 +11,9 @@ braces:
   runs for. It is per-user: minted on the first spawn and reused afterwards
   (see ``user_proxy._expand_user_macros``), so the gateway ledger counts the
   tokens to that user.
+* ``{MCPRACK_CHAT_FILES}`` - the folder holding the files of the user's web
+  chats (``chat_artifacts.user_dir``). Per-user, expanded at spawn. Meant for
+  ``FS_ROOT`` of mcp-server-filesystem.
 
 An unknown macro is left untouched, so a typo stays visible in the process
 environment instead of silently becoming an empty string.
@@ -22,7 +25,7 @@ import re
 _MACRO_RE = re.compile(r"\{([A-Za-z][A-Za-z0-9_]*)\}")
 
 # Macros that depend on the user the server runs for (resolved at spawn).
-USER_MACROS = frozenset({"MCPRACK_LLM_KEY"})
+USER_MACROS = frozenset({"MCPRACK_LLM_KEY", "MCPRACK_CHAT_FILES"})
 
 
 def llm_url():

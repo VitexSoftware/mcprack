@@ -451,7 +451,7 @@ def test_chat_artifacts_are_private_and_resolvable_for_tools(app, client, erin, 
     })
     assert response.status_code == 200
     resolved = seen[-1]["arguments"]["image_path"]
-    assert resolved.endswith(artifact["id"])
+    assert resolved.endswith(f"/{chat_id}/source.png")
 
     download = client.get(f"/chat/api/artifacts/{chat_id}/{artifact['id']}")
     assert download.status_code == 200 and download.data == b"source image"
@@ -465,7 +465,7 @@ def test_chat_artifacts_are_private_and_resolvable_for_tools(app, client, erin, 
         "chat_id": chat_id,
         "artifact_ids": [artifact["id"]],
     })
-    assert seen[-1]["arguments"]["image_path"].endswith(artifact["id"])
+    assert seen[-1]["arguments"]["image_path"].endswith(f"/{chat_id}/source.png")
 
 
 def test_attached_text_file_reaches_the_llm_as_content(app, client, erin):

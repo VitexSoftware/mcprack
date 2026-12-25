@@ -1,9 +1,21 @@
-"""Private, short-lived files owned by one web-chat tab."""
+"""Private files owned by one web-chat tab.
+
+Layout under the root directory::
+
+    u<user>/<chat>/<file name>           the files, under their real names
+    .meta/u<user>/<chat>/<id>.json       what the chat knows about each file
+
+`u<user>` is handed to agents as their filesystem root (the
+``{MCPRACK_CHAT_FILES}`` macro), so anything in there may be created, changed
+or removed behind our back: metadata lives outside their reach and
+:func:`sync_chat` reconciles the two.
+"""
 
 from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import fcntl
 import json
 import mimetypes
@@ -46,28 +58,52 @@ def validate_artifact_id(value):
 
 def root_dir():
     configured = current_app.config.get("CHAT_ARTIFACT_DIR")
-    if configured:
-        root = Path(configured)
-    else:
-        runtime = Path("/run/mcprack")
-        root = (
-            runtime / "chat-artifacts"
-            if runtime.is_dir() and os.access(runtime, os.W_OK)
-            else Path("/var/lib/mcprack/chat-artifacts")
-        )
+    # Not under /run: that is a tmpfs cleared on every restart of the service,
+    # which would lose the files of saved chats.
+    root = Path(configured or "/var/lib/mcprack/chat-artifacts")
     root.mkdir(parents=True, exist_ok=True)
     os.chmod(root, 0o700)
     return root
 
 
-def chat_dir(user_id, chat_id, create=False):
-    chat_id = validate_chat_id(chat_id)
-    path = root_dir() / f"u{int(user_id)}" / chat_id
+def _private_dir(path):
+    path.mkdir(parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    os.chmod(path, 0o700)
+    return path
+
+
+def user_dir(user_id, create=False):
+    """Everything agents working for this user may see."""
+    path = root_dir() / f"u{int(user_id)}"
     if create:
         path.mkdir(parents=True, exist_ok=True)
-        os.chmod(path.parent, 0o700)
         os.chmod(path, 0o700)
     return path
+
+
+def _meta_dir(user_id, chat_id=None):
+    path = root_dir() / ".meta" / f"u{int(user_id)}"
+    return path / chat_id if chat_id else path
+
+
+def chat_dir(user_id, chat_id, create=False):
+    chat_id = validate_chat_id(chat_id)
+    path = user_dir(user_id) / chat_id
+    _migrate_chat(user_id, chat_id)
+    if create:
+        _private_dir(path)
+        _private_dir(_meta_dir(user_id, chat_id))
+    return path
+
+
+@contextlib.contextmanager
+def _locked(user_id):
+    lock_path = _private_dir(_meta_dir(user_id)) / ".quota.lock"
+    with lock_path.open("a+b") as lock:
+        os.chmod(lock_path, 0o600)
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
 
 
 def _safe_name(name):
@@ -77,8 +113,133 @@ def _safe_name(name):
     return name
 
 
-def _metadata_path(path):
-    return path.with_suffix(path.suffix + ".json")
+def _free_name(directory, name):
+    stem, suffix = os.path.splitext(name)
+    candidate, number = name, 1
+    while os.path.lexists(directory / candidate):
+        number += 1
+        candidate = f"{stem} ({number}){suffix}"
+    return candidate
+
+
+def _clean_mime(mime_type, name):
+    mime_type = (mime_type or mimetypes.guess_type(name)[0] or "application/octet-stream")[:100]
+    if "/" not in mime_type or "\n" in mime_type or "\r" in mime_type:
+        mime_type = "application/octet-stream"
+    return mime_type
+
+
+def _save_metadata(user_id, chat_id, item):
+    path = _private_dir(_meta_dir(user_id, chat_id)) / f"{item['id']}.json"
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(item, ensure_ascii=False), encoding="utf-8")
+    os.chmod(temp, 0o600)
+    temp.replace(path)
+
+
+def _load_metadata(path):
+    try:
+        item = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(item, dict) or item.get("id") != path.stem or not isinstance(item.get("path"), str):
+        return None
+    return item
+
+
+def _content_path(user_id, chat_id, item):
+    """The file a metadata record points at, or None when it is gone or would
+    lead out of the chat's folder."""
+    directory = user_dir(user_id) / chat_id
+    path = directory / item["path"]
+    try:
+        if path.is_symlink() or directory.is_symlink() or not path.is_file():
+            return None
+        if not path.resolve().is_relative_to(directory.resolve()):
+            return None
+    except OSError:
+        return None
+    return path
+
+
+def _walk_files(directory):
+    """Regular files below `directory`: no hidden ones, no symlinks."""
+    for current, folders, files in os.walk(directory):
+        folders[:] = [name for name in folders if not name.startswith(".")]
+        for name in files:
+            path = Path(current) / name
+            if not name.startswith(".") and not path.is_symlink() and path.is_file():
+                yield path
+
+
+def _migrate_chat(user_id, chat_id):
+    """Convert a chat stored by mcprack < 1.14 (`<id>` next to `<id>.json`)."""
+    directory = user_dir(user_id) / chat_id
+    if _meta_dir(user_id, chat_id).is_dir() or not directory.is_dir():
+        return
+    with _locked(user_id):
+        if _meta_dir(user_id, chat_id).is_dir():
+            return
+        _private_dir(_meta_dir(user_id, chat_id))
+        for sidecar in sorted(directory.glob("*.json")):
+            content = sidecar.with_suffix("")
+            try:
+                item = json.loads(sidecar.read_text(encoding="utf-8"))
+                if item["id"] != validate_artifact_id(content.name) or not content.is_file():
+                    continue
+                name = _free_name(directory, _safe_name(item["name"]))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            content.rename(directory / name)
+            item.update(name=name, path=name)
+            _save_metadata(user_id, chat_id, item)
+            sidecar.unlink()
+
+
+def sync_chat(user_id, chat_id):
+    """Bring the metadata in line with the files an agent wrote, changed or
+    removed. Returns the records of the new and the changed files."""
+    chat_id = validate_chat_id(chat_id)
+    directory = chat_dir(user_id, chat_id)
+    meta = _meta_dir(user_id, chat_id)
+    if not directory.is_dir() and not meta.is_dir():
+        return []
+    changed = []
+    with _locked(user_id):
+        known = {}
+        for record in meta.glob("*.json"):
+            item = _load_metadata(record)
+            if item is None or item["path"] in known or _content_path(user_id, chat_id, item) is None:
+                record.unlink(missing_ok=True)
+                continue
+            known[item["path"]] = item
+        if directory.is_dir() and not directory.is_symlink():
+            for path in _walk_files(directory):
+                relative = path.relative_to(directory).as_posix()
+                try:
+                    relative.encode("utf-8")
+                    stat = path.stat()
+                except (UnicodeError, OSError):
+                    continue
+                item = known.get(relative)
+                if item is None:
+                    item = {
+                        "id": str(uuid.uuid4()),
+                        "name": path.name,
+                        "path": relative,
+                        "mime_type": _clean_mime(None, path.name),
+                        "size": stat.st_size,
+                        "source": "agent",
+                        "created_at": int(stat.st_mtime),
+                        "mtime_ns": stat.st_mtime_ns,
+                    }
+                elif (item.get("size"), item.get("mtime_ns")) != (stat.st_size, stat.st_mtime_ns):
+                    item.update(size=stat.st_size, mtime_ns=stat.st_mtime_ns, updated_at=int(stat.st_mtime))
+                else:
+                    continue
+                _save_metadata(user_id, chat_id, item)
+                changed.append(item)
+    return sorted(changed, key=lambda item: item["path"])
 
 
 def _write_bytes(user_id, chat_id, name, mime_type, data, source):
@@ -87,34 +248,31 @@ def _write_bytes(user_id, chat_id, name, mime_type, data, source):
         raise ChatArtifactError("the file is empty")
     if len(data) > limit:
         raise ChatArtifactError(f"the file is larger than {limit} bytes")
-    mime_type = (mime_type or mimetypes.guess_type(name)[0] or "application/octet-stream")[:100]
-    if "/" not in mime_type or "\n" in mime_type or "\r" in mime_type:
-        mime_type = "application/octet-stream"
+    name = _safe_name(name)
+    chat_id = validate_chat_id(chat_id)
     directory = chat_dir(user_id, chat_id, create=True)
-    lock_path = directory.parent / ".quota.lock"
-    with lock_path.open("a+b") as lock:
-        os.chmod(lock_path, 0o600)
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+    with _locked(user_id):
         if storage_usage(user_id) + len(data) > quota_bytes(user_id):
             raise ChatArtifactError("chat artifact quota exceeded")
         artifact_id = str(uuid.uuid4())
-        path = directory / artifact_id
-        metadata = {
-            "id": artifact_id,
-            "name": _safe_name(name),
-            "mime_type": mime_type,
-            "size": len(data),
-            "source": source,
-            "created_at": int(time.time()),
-        }
         temp = directory / f".{artifact_id}.tmp"
         temp.write_bytes(data)
         os.chmod(temp, 0o600)
-        temp.replace(path)
-        _metadata_path(path).write_text(json.dumps(metadata, ensure_ascii=False), encoding="utf-8")
-        os.chmod(_metadata_path(path), 0o600)
+        name = _free_name(directory, name)
+        path = temp.replace(directory / name)
+        item = {
+            "id": artifact_id,
+            "name": name,
+            "path": name,
+            "mime_type": _clean_mime(mime_type, name),
+            "size": len(data),
+            "source": source,
+            "created_at": int(time.time()),
+            "mtime_ns": path.stat().st_mtime_ns,
+        }
+        _save_metadata(user_id, chat_id, item)
     cleanup_expired()
-    return metadata
+    return item
 
 
 def quota_bytes(user_id):
@@ -125,10 +283,24 @@ def quota_bytes(user_id):
 
 
 def storage_usage(user_id):
-    parent = root_dir() / f"u{int(user_id)}"
+    parent = user_dir(user_id)
     if not parent.is_dir():
         return 0
-    return sum(path.stat().st_size for path in parent.glob("*/*") if path.is_file() and not path.name.endswith(".json"))
+    for chat in parent.iterdir():
+        if _is_chat_id(chat.name):
+            _migrate_chat(user_id, chat.name)
+    total = 0
+    for path in _walk_files(parent):
+        with contextlib.suppress(OSError):  # removed while we were counting
+            total += path.stat().st_size
+    return total
+
+
+def _is_chat_id(value):
+    try:
+        return validate_chat_id(value) == value
+    except ChatArtifactError:
+        return False
 
 
 def storage_overview():
@@ -146,12 +318,11 @@ def storage_overview():
         .group_by(ChatHistory.user_id)
         .all()
     )
-    root = root_dir()
     default_quota = int(current_app.config.get("CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES", 0))
     rows = []
     for user in User.query.order_by(User.username).all():
-        has_files = (root / f"u{int(user.id)}").is_dir()
-        if not counts.get(user.id) and not has_files:
+        usage = storage_usage(user.id)
+        if not counts.get(user.id) and not usage:
             continue
         quota = (
             max(0, int(user.chat_artifact_quota_mb)) * 1024 * 1024
@@ -163,7 +334,7 @@ def storage_overview():
             "user_id": user.id,
             "username": user.username,
             "chat_count": int(counts.get(user.id, 0)),
-            "usage_bytes": storage_usage(user.id),
+            "usage_bytes": usage,
             "quota_bytes": quota,
             "retention_days": user.chat_history_retention_days,
             "last_activity": last_seen.get(user.id),
@@ -269,62 +440,71 @@ def image_data_url(user_id, chat_id, artifact_id, limit):
     return item, f"data:{item['mime_type']};base64,{encoded}"
 
 
+def _ttl():
+    return int(current_app.config.get("CHAT_ARTIFACT_TTL_SECONDS", 24 * 60 * 60))
+
+
+def _last_change(item):
+    return max(int(item.get("created_at", 0)), int(item.get("updated_at", 0)))
+
+
 def metadata(user_id, chat_id, artifact_id):
     artifact_id = validate_artifact_id(artifact_id)
-    path = chat_dir(user_id, chat_id) / artifact_id
-    try:
-        data = json.loads(_metadata_path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise ChatArtifactError("artifact not found") from exc
-    if data.get("id") != artifact_id:
-        raise ChatArtifactError("artifact metadata is invalid")
-    saved = ChatHistory.query.filter_by(
-        user_id=int(user_id), chat_id=validate_chat_id(chat_id)
-    ).first() is not None
-    if not saved and time.time() - int(data.get("created_at", 0)) > int(
-        current_app.config.get("CHAT_ARTIFACT_TTL_SECONDS", 24 * 60 * 60)
-    ):
-        path.unlink(missing_ok=True)
-        _metadata_path(path).unlink(missing_ok=True)
+    chat_id = validate_chat_id(chat_id)
+    chat_dir(user_id, chat_id)
+    record = _meta_dir(user_id, chat_id) / f"{artifact_id}.json"
+    item = _load_metadata(record)
+    path = _content_path(user_id, chat_id, item) if item else None
+    if path is None:
         raise ChatArtifactError("artifact not found")
-    return data, path
+    saved = ChatHistory.query.filter_by(
+        user_id=int(user_id), chat_id=chat_id
+    ).first() is not None
+    if not saved and time.time() - _last_change(item) > _ttl():
+        path.unlink(missing_ok=True)
+        record.unlink(missing_ok=True)
+        raise ChatArtifactError("artifact not found")
+    return item, path
 
 
 def list_for_chat(user_id, chat_id):
-    directory = chat_dir(user_id, chat_id)
-    if not directory.is_dir():
-        return []
+    chat_id = validate_chat_id(chat_id)
+    sync_chat(user_id, chat_id)
     found = []
-    for path in directory.glob("*.json"):
-        if not path.name.endswith(".json"):
-            continue
-        artifact_id = path.name[:-5]
+    for record in _meta_dir(user_id, chat_id).glob("*.json"):
         try:
-            item, _file = metadata(user_id, chat_id, artifact_id)
+            item, _file = metadata(user_id, chat_id, record.stem)
             found.append(item)
         except ChatArtifactError:
             continue
-    return sorted(found, key=lambda item: item["created_at"])
+    return sorted(found, key=lambda item: (item["created_at"], item["name"]))
 
 
 def remove(user_id, chat_id, artifact_id):
-    _item, path = metadata(user_id, chat_id, artifact_id)
+    item, path = metadata(user_id, chat_id, artifact_id)
     path.unlink(missing_ok=True)
-    _metadata_path(path).unlink(missing_ok=True)
+    (_meta_dir(user_id, validate_chat_id(chat_id)) / f"{item['id']}.json").unlink(missing_ok=True)
 
 
 def remove_chat(user_id, chat_id):
-    path = chat_dir(user_id, chat_id)
-    if path.is_dir():
-        shutil.rmtree(path)
+    chat_id = validate_chat_id(chat_id)
+    for path in (user_dir(user_id) / chat_id, _meta_dir(user_id, chat_id)):
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+
+
+def remove_user(user_id):
+    """Drop every file of an account that is being deleted: its id may be
+    given to somebody else."""
+    for path in (user_dir(user_id), _meta_dir(user_id)):
+        if path.is_dir():
+            shutil.rmtree(path)
 
 
 def cleanup_expired():
-    """Remove expired artifacts of chats that are not saved. Returns the
-    number of bytes freed."""
-    ttl = int(current_app.config.get("CHAT_ARTIFACT_TTL_SECONDS", 24 * 60 * 60))
-    cutoff = time.time() - ttl
-    root = root_dir()
+    """Remove expired files of chats that are not saved, including files
+    agents left outside any chat folder. Returns the number of bytes freed."""
+    cutoff = time.time() - _ttl()
     freed = 0
     saved = {
         (row.user_id, row.chat_id)
@@ -332,30 +512,42 @@ def cleanup_expired():
             ChatHistory.user_id, ChatHistory.chat_id
         ).all()
     }
-    for path in root.glob("u*/*/*.json"):
+    for parent in root_dir().glob("u*"):
         try:
-            created = int(json.loads(path.read_text(encoding="utf-8")).get("created_at", 0))
-        except (OSError, ValueError):
+            user_id = int(parent.name[1:])
+        except ValueError:
             continue
-        try:
-            user_id = int(path.parts[-3][1:])
-            chat_id = path.parts[-2]
-        except (IndexError, ValueError):
-            continue
-        if created < cutoff and (user_id, chat_id) not in saved:
-            content = path.with_name(path.name[:-5])
+        for child in parent.iterdir():
+            if _is_chat_id(child.name):
+                _migrate_chat(user_id, child.name)
+        records = {}
+        for record in _meta_dir(user_id).glob("*/*.json"):
+            item = _load_metadata(record)
+            if item is not None:
+                records[(record.parent.name, item["path"])] = (record, item)
+        for path in list(_walk_files(parent)):
+            parts = path.relative_to(parent).parts
+            chat_id = parts[0] if len(parts) > 1 else None
+            if (user_id, chat_id) in saved:
+                continue
+            record, item = records.get((chat_id, "/".join(parts[1:])), (None, None))
             try:
-                freed += content.stat().st_size
+                stat = path.stat()
+                changed = _last_change(item) if item else stat.st_mtime
+                if changed >= cutoff:
+                    continue
+                path.unlink()
             except OSError:
-                pass
-            content.unlink(missing_ok=True)
-            path.unlink(missing_ok=True)
-    for chat in root.glob("u*/*"):
-        if chat.is_dir():
-            try:
-                chat.rmdir()
-            except OSError:
-                pass
+                continue
+            freed += stat.st_size
+            if record is not None:
+                record.unlink(missing_ok=True)
+        # empty folders go; u<user> stays, a running server has it as its root
+        for base in (parent, _meta_dir(user_id)):
+            for current, _folders, _files in os.walk(base, topdown=False):
+                if Path(current) != base:
+                    with contextlib.suppress(OSError):
+                        os.rmdir(current)
     return freed
 
 

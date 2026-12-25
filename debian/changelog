@@ -8,6 +8,15 @@ mcprack (1.14.0-1) UNRELEASED; urgency=medium
   * Ship and enable mcprack.llm-sync.timer, which was never installed.
   * Security: users can no longer override FS_ROOT or FS_READONLY; overrides
     stored earlier are ignored. Refs vitex#392
+  * New macro {MCPRACK_CHAT_FILES}: the folder of the user's web chat files,
+    meant for FS_ROOT of mcp-server-filesystem. Files such a server writes
+    appear in the chat. Refs vitex#392
+  * Chat files are stored under their real names and moved from
+    /run/mcprack/chat-artifacts (lost on restart) to
+    /var/lib/mcprack/chat-artifacts.
+  * `mcprack server create --default-env` presets variables without
+    overriding the administrator's.
+  * Deleting a user removes the user's chat files.
 
  -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 24 Dec 2026 22:26:25 +0100
 

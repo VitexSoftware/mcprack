@@ -1,0 +1,180 @@
+"""Chat files as the filesystem root of agents (vitex#392): the
+`{MCPRACK_CHAT_FILES}` macro, the on-disk layout and `server create
+--default-env`."""
+
+import json
+import os
+import time
+import uuid
+
+import pytest
+
+from mcprack import chat, chat_artifacts, probe, secret_store, user_proxy
+from mcprack.extensions import db
+from mcprack.models import McpServer, User, UserServerOverride
+
+from test_chat import PW, _login, erin  # noqa: F401 - fixture
+
+CHAT = "77777777-7777-4777-8777-777777777777"
+MACRO = "{MCPRACK_CHAT_FILES}"
+
+
+def _user(name="frank"):
+    user = User(username=name, auth_type="local", chat_artifact_quota_mb=1)
+    user.set_password(PW)
+    db.session.add(user)
+    db.session.commit()
+    return user
+
+
+def _server(**env):
+    server = McpServer(name="fs", label="Files", transport="stdio", command="/bin/true",
+                       enabled=True, env_config=env)
+    db.session.add(server)
+    db.session.commit()
+    return server
+
+
+def test_macro_expands_to_a_folder_of_that_user_only(app):
+    env = {"FS_ROOT": MACRO}
+    first, second = _user("a1"), _user("b1")
+    paths = user_proxy._paths(first.id, 1)
+    one = user_proxy._expand_user_macros(env, paths, "fs", first.id)["FS_ROOT"]
+    two = user_proxy._expand_user_macros(env, paths, "fs", second.id)["FS_ROOT"]
+    assert one == str(chat_artifacts.user_dir(first.id)) and os.path.isdir(one)
+    assert one != two
+
+
+def test_user_cannot_move_the_root_even_with_a_stored_override(app):
+    app.config["BW_SERVER"] = ""  # no Vaultwarden in this test
+    user, server = _user(), _server(FS_ROOT=MACRO, FS_READONLY="false")
+    with pytest.raises(secret_store.SecretStoreError):
+        secret_store.save_user_override(server, user, {"FS_ROOT": "/etc"}, {})
+    db.session.rollback()
+    db.session.add(UserServerOverride(user_id=user.id, server_id=server.id,
+                                      env_config={"FS_ROOT": "/etc", "FS_READONLY": "false"}))
+    db.session.commit()
+    env = secret_store.resolve_server_env(server, user=user)
+    assert env["FS_ROOT"] == MACRO
+
+
+def test_files_are_stored_under_their_names_without_overwriting(app):
+    user = _user()
+    first = chat_artifacts.from_text(user.id, CHAT, "a.txt", None, "one")
+    second = chat_artifacts.from_text(user.id, CHAT, "a.txt", None, "two")
+    folder = chat_artifacts.user_dir(user.id) / CHAT
+    assert sorted(p.name for p in folder.iterdir()) == ["a (2).txt", "a.txt"]
+    assert chat_artifacts.metadata(user.id, CHAT, first["id"])[1].read_text() == "one"
+    assert chat_artifacts.metadata(user.id, CHAT, second["id"])[1].read_text() == "two"
+
+
+def test_files_written_changed_and_removed_by_an_agent(app):
+    user = _user()
+    folder = chat_artifacts.chat_dir(user.id, CHAT, create=True)
+    (folder / "sub").mkdir()
+    (folder / "sub" / "report.csv").write_text("a;b")
+    [item] = chat_artifacts.list_for_chat(user.id, CHAT)
+    assert (item["name"], item["path"], item["source"]) == ("report.csv", "sub/report.csv", "agent")
+
+    (folder / "sub" / "report.csv").write_text("a;b;c")
+    [changed] = chat_artifacts.sync_chat(user.id, CHAT)
+    assert changed["id"] == item["id"] and changed["size"] == 5
+    assert chat_artifacts.sync_chat(user.id, CHAT) == []
+    assert chat_artifacts.storage_usage(user.id) == 5
+
+    (folder / "sub" / "report.csv").unlink()
+    assert chat_artifacts.list_for_chat(user.id, CHAT) == []
+
+
+def test_nothing_leads_out_of_the_chat_folder(app, tmp_path):
+    user = _user()
+    secret = tmp_path / "secret"
+    secret.write_text("top")
+    folder = chat_artifacts.chat_dir(user.id, CHAT, create=True)
+    (folder / "link").symlink_to(secret)
+    assert chat_artifacts.list_for_chat(user.id, CHAT) == []
+
+    item = chat_artifacts.from_text(user.id, CHAT, "a.txt", None, "x")
+    (folder / "a.txt").unlink()
+    (folder / "a.txt").symlink_to(secret)
+    with pytest.raises(chat_artifacts.ChatArtifactError):
+        chat_artifacts.metadata(user.id, CHAT, item["id"])
+
+    record = chat_artifacts._meta_dir(user.id, CHAT)
+    forged = str(uuid.uuid4())
+    (record / f"{forged}.json").write_text(json.dumps(
+        {"id": forged, "path": "../../../../secret", "name": "s", "created_at": int(time.time())}))
+    with pytest.raises(chat_artifacts.ChatArtifactError):
+        chat_artifacts.metadata(user.id, CHAT, forged)
+
+
+def test_the_old_layout_is_converted_keeping_the_ids(app):
+    user = _user()
+    folder = chat_artifacts.user_dir(user.id, create=True) / CHAT
+    folder.mkdir()
+    old = str(uuid.uuid4())
+    (folder / old).write_bytes(b"data")
+    (folder / f"{old}.json").write_text(json.dumps({
+        "id": old, "name": "photo.png", "mime_type": "image/png", "size": 4,
+        "source": "user", "created_at": int(time.time())}))
+    item, path = chat_artifacts.metadata(user.id, CHAT, old)
+    assert path == folder / "photo.png" and item["source"] == "user"
+    assert [p.name for p in folder.iterdir()] == ["photo.png"]
+
+
+def test_unsaved_files_expire_also_outside_chat_folders(app):
+    user = _user()
+    item = chat_artifacts.from_text(user.id, CHAT, "a.txt", None, "x")
+    stray = chat_artifacts.user_dir(user.id) / "stray.txt"
+    stray.write_text("yy")
+    old = time.time() - 3 * 24 * 3600
+    os.utime(stray, (old, old))
+    record = chat_artifacts._meta_dir(user.id, CHAT) / f"{item['id']}.json"
+    record.write_text(json.dumps(dict(item, created_at=int(old))))
+    assert chat_artifacts.cleanup_expired() == 3
+    assert chat_artifacts.user_dir(user.id).is_dir()
+    assert chat_artifacts.storage_usage(user.id) == 0
+
+
+def test_removing_a_user_removes_the_files(app):
+    user = _user()
+    chat_artifacts.from_text(user.id, CHAT, "a.txt", None, "x")
+    chat_artifacts.remove_user(user.id)
+    assert not chat_artifacts.user_dir(user.id).exists()
+    assert not chat_artifacts._meta_dir(user.id).exists()
+
+
+def test_tool_call_returns_the_files_the_server_wrote(app, client, erin, monkeypatch):
+    server = McpServer.query.filter_by(name="zabbix").one()
+    server.env_config = {"FS_ROOT": MACRO}
+    db.session.commit()
+    _login(client)
+    original = probe.rpc
+
+    def writing_rpc(url, method, params=None, **kwargs):
+        if method == "tools/call":
+            (chat_artifacts.user_dir(erin["user"]) / CHAT / "out.txt").write_text("done")
+        return original(url, method, params, **kwargs)
+
+    monkeypatch.setattr(probe, "rpc", writing_rpc)
+    response = client.post("/chat/api/tool", json={"name": "zabbix_host_get", "arguments": {}, "chat_id": CHAT})
+    assert response.status_code == 200
+    assert [a["name"] for a in response.get_json()["artifacts"]] == ["out.txt"]
+
+    client.post("/chat/api/complete", json={"messages": [{"role": "user", "content": "hi"}], "chat_id": CHAT})
+    assert f"`{CHAT}/`" in erin["calls"]["llm"][-1]["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("existing, expected", [
+    ({}, {"FS_ROOT": MACRO, "FS_READONLY": "false"}),
+    ({"FS_ROOT": "/srv/shared"}, {"FS_ROOT": "/srv/shared"}),
+    ({"FS_READONLY": "true"}, {"FS_ROOT": MACRO, "FS_READONLY": "true"}),
+])
+def test_default_env_never_overrides_an_administrator(app, existing, expected):
+    server = _server(**existing)
+    result = app.test_cli_runner().invoke(args=[
+        "server", "create", "fs", "--label", "Files", "--transport", "stdio",
+        "--default-env", f"FS_ROOT={MACRO}", "--default-env", "FS_READONLY=false"])
+    assert result.exit_code == 0, result.output
+    db.session.refresh(server)
+    assert server.env_config == expected

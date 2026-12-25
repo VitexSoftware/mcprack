@@ -43,7 +43,7 @@ from flask_login import current_user, login_required
 from markdown_it import MarkdownIt
 from sqlalchemy import or_
 
-from . import audit, catalog, chat_artifacts, chat_context, chat_skills, endpoint_policy, probe, secret_store, vaultwarden
+from . import audit, catalog, chat_artifacts, chat_context, chat_skills, config_macros, endpoint_policy, probe, secret_store, vaultwarden
 from . import skills_catalog, user_icons
 from .config_formats import recommended_llm
 from .extensions import db, limiter
@@ -1125,6 +1125,27 @@ def _artifact_prompt(items):
     return "\n".join(lines)
 
 
+def _uses_chat_files(server):
+    """Whether this server is started inside the user's chat file area."""
+    return (
+        server is not None
+        and bool(server.command)
+        and "MCPRACK_CHAT_FILES" in config_macros.user_macro_names(server.env_config)
+    )
+
+
+def _chat_files_prompt(scope, chat_id):
+    servers = [server.label or server.name for server in scope if _uses_chat_files(server)]
+    if not servers or chat_id is None:
+        return ""
+    return "\n".join([
+        "",
+        f"The file tools of {', '.join(servers)} work directly on the user's chat files; paths are relative.",
+        f"The files of this chat are in the folder `{chat_id}/`; other folders belong to other chats.",
+        f"Save new files into `{chat_id}/` so the user can download them here.",
+    ])
+
+
 def _skills_prompt(body):
     """Load only the administrator-installed skills explicitly selected by the user."""
     requested = body.get("skills", [])
@@ -1855,7 +1876,7 @@ def context():
     except (ChatError, chat_artifacts.ChatArtifactError) as exc:
         return _error(str(exc))
     messages, _images = _inline_attachments(messages, llm, _chat_id)
-    system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts) + skills_prompt
+    system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts) + _chat_files_prompt(scope, _chat_id) + skills_prompt
     budget = _input_budget(llm)
     builtin_tools = _llm_tools(_builtin_tools())
     tools, left_out = _llm_tools(entries), []
@@ -1899,7 +1920,7 @@ def complete():
     except (ChatError, chat_artifacts.ChatArtifactError) as exc:
         return _error(str(exc))
     messages, image_parts = _inline_attachments(messages, llm, _chat_id)
-    system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts) + skills_prompt
+    system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts) + _chat_files_prompt(scope, _chat_id) + skills_prompt
     payload = {"model": llm["model"], "stream": False, **reasoning_fields}
     if llm.get("max_output_tokens"):
         payload["max_tokens"] = llm["max_output_tokens"]
@@ -2358,6 +2379,10 @@ def tool():
             "chat_tool_approval", "success", user=current_user, server=server,
             error_message=f"always run: {entry['name']}"[:500],
         )
+    watch_files = chat_id is not None and _uses_chat_files(server)
+    if watch_files:
+        chat_artifacts.chat_dir(current_user.id, chat_id, create=True)
+        chat_artifacts.sync_chat(current_user.id, chat_id)  # only what this call writes is its output
     started = time.monotonic()
     try:
         if server is None:
@@ -2386,6 +2411,11 @@ def tool():
     except chat_artifacts.ChatArtifactError as exc:
         is_error, text = True, f"Tool artifact could not be stored: {exc}"
         output_artifacts = []
+    if watch_files:
+        written = chat_artifacts.sync_chat(current_user.id, chat_id)  # also after a failed call
+        output_artifacts = [*output_artifacts, *written]
+        if written and chat_artifacts.storage_usage(current_user.id) > chat_artifacts.quota_bytes(current_user.id):
+            text += "\n\nWarning: the user's chat file quota is exceeded. Delete files that are not needed."
     audit.log_audit_event(
         "tool_call",
         "error" if is_error else "success",

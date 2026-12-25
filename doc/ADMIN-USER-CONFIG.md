@@ -136,6 +136,15 @@ much of one text file reaches the prompt and
 `CHAT_ARTIFACT_INLINE_IMAGE_MAX_BYTES` how large an image may be for a vision
 model. Context and quota progress bars share the composer row at equal width.
 
+A stdio server whose environment uses `{MCPRACK_CHAT_FILES}` works on these
+files directly: the chat tells the model which folder belongs to the current
+chat, and files the server writes there are offered for download. Files are
+stored under their real names; their metadata is kept in
+`<CHAT_ARTIFACT_DIR>/.meta`, out of the server's reach. The quota does not stop
+such a server from writing (the model is warned), and files left outside a
+saved chat expire after `CHAT_ARTIFACT_TTL_SECONDS`. `FS_ROOT` and
+`FS_READONLY` can only be set by an administrator.
+
 The conversation lives on the server (the browser keeps only UI preferences)
 and is saved after every step - the user's message, each assistant reply,
 each tool result - so a closed tab or a crash loses at most the reply still in
@@ -189,6 +198,11 @@ everything rule 3 would have kept), or untick the box in the web editor.
 
 A value may be a macro instead of a fixed string (both in the admin's server
 configuration and in a user's override):
+
+- `{MCPRACK_CHAT_FILES}` — the folder holding the files of the web chats of the
+  user the server instance runs for (`<CHAT_ARTIFACT_DIR>/u<id>`, one
+  subfolder per chat). Use it as `FS_ROOT` of `mcp-server-filesystem`. Only
+  stdio servers can use it.
 
 - `{MCPRACK_LLM_URL}` — the LLM gateway address, `PUBLIC_BASE_URL` +
   `/llm/v1`. It is expanded every time the configuration is read; the macro

@@ -231,6 +231,7 @@ for humans is still a separate future improvement.)
 - **Multi-client support** — Generate configs for Cline CLI (`cline`), Claude Code (secret-free `.mcp.json`, see [Claude Code](#claude-code)), Cursor, VS Code / GitHub Copilot (`claude`, `claude-code`, `cursor`, `vscode`/`copilot` API clients)
 - **LLM gateway keys for any agent** — signed-in users create their own gateway key (scope `llm:access` only) on `/account/llm` (sidebar: *LLM gateway*) and get a ready setup for Cline, OpenCode, Hermes Agent or any OpenAI-compatible client; configs reference `MCPRACK_LLM_KEY`, so no secret lands in them. `/account/tokens` (*API tokens*) mints tokens for `mcprack-sync-*` and the MCP relay with preset scopes that never reach the admin API. The gateway answers only to such keys
 - **Gateway macros in an MCP server's environment** — an administrator can write `{MCPRACK_LLM_URL}` (the gateway address, `PUBLIC_BASE_URL` + `/llm/v1`) and `{MCPRACK_LLM_KEY}` (a personal gateway key of the user the server instance runs for) instead of fixed values into a server's environment (Admin → Servers): e.g. `OPENAI_BASE_URL={MCPRACK_LLM_URL}` and `OPENAI_API_KEY={MCPRACK_LLM_KEY}`. The key is minted at the first spawn and reused while valid, so every call of that MCP server lands in the `llm_usage` ledger under the user — per-user token counting for agent tools such as `mcp-server-cc-token-saver`
+- **Chat files as an agent's working folder** — `{MCPRACK_CHAT_FILES}` in a server's environment becomes the folder holding the files of the user's web chats (one subfolder per chat). The `mcprack-mcp-server-filesystem` package presets `FS_ROOT={MCPRACK_CHAT_FILES}`, so agents read the attachments and the files they write appear in the chat for download. The quota is soft for such writes; unsaved files expire after `CHAT_ARTIFACT_TTL_SECONDS`. Only administrators can set `FS_ROOT` and `FS_READONLY`
 - **LLM usage for users** — `/account/usage` (sidebar: *LLM usage*) shows a signed-in user their own calls, input/cached/output tokens and price in USD per month, grouped by model, client or day; it also works without the gateway (the web chat records into the same ledger). The same data is `GET /api/v1/me/llm/usage` and the management MCP tool `mcprack_get_llm_usage` (admins also get `mcprack_admin_get_llm_usage`). What an upstream charged (`upstream_cost_usd`) is shown to administrators only.
 - **OpenAI Codex** — `/download/codex`, `/view/codex` and `GET /api/v1/me/config/codex` give secret-free `[mcp_servers]` tables for `~/.codex/config.toml` (`bearer_token_env_var = "MCPRACK_TOKEN"`, read from `~/.codex/.env`; none with OAuth); `mcprack-sync-codex` keeps them and your skills up to date. The LLM gateway is not offered to Codex, which needs the Responses API
 - **Hermes Agent** — [NousResearch hermes-agent](https://github.com/NousResearch/hermes-agent) is a first-class client (`/download/hermes`, `/view/hermes`, `GET /api/v1/me/config/hermes`): a secret-free `mcp_servers` block for `~/.hermes/config.yaml` (`Authorization: Bearer ${MCPRACK_TOKEN}` read from `~/.hermes/.env`, no header with OAuth) plus, when the LLM gateway is on, a `providers.mcprack` entry pointing at `/llm/v1` (`discover_models`, `${MCPRACK_LLM_KEY}` minted with `POST /api/v1/me/llm-key`, `X-MCPRack-Client: hermes-agent` for the usage ledger), so Hermes gets your models, their prices and usage tracking
@@ -1720,7 +1721,7 @@ the favicon, the AppStream icon and `social-preview.png`).
 | `CHAT_CREDIT_UNIT` | `credits` | Unit the cost is shown in (e.g. `USD`, `Kč`, `credits`) |
 | `CHAT_RATE_LIMIT` / `CHAT_TOOL_RATE_LIMIT` | `60` / `120 per minute` | Per-client rate limits |
 | `CHAT_RENDER_RATE_LIMIT` | `60 per minute` | Re-rendering stored replies |
-| `CHAT_ARTIFACT_DIR` | auto | Private filesystem root for chat files |
+| `CHAT_ARTIFACT_DIR` | `/var/lib/mcprack/chat-artifacts` | Private filesystem root for chat files |
 | `CHAT_ARTIFACT_MAX_BYTES` | `16777216` | Maximum size of one artifact |
 | `CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES` | `268435456` | Default total quota per user |
 | `CHAT_ARTIFACT_TTL_SECONDS` | `86400` | Expiry for files in chats that were not saved |
@@ -1935,6 +1936,10 @@ Register it with:
 - Env: `FS_ROOT=/path/to/sandbox` (optional; defaults to the spawned
   process's cwd), `FS_READONLY=false` only if you also want to exercise
   the write/delete/move/copy tools
+
+The `mcprack-mcp-server-filesystem` companion registers it already, with
+`FS_ROOT={MCPRACK_CHAT_FILES}` (the user's web chat files) and
+`FS_READONLY=false`.
 
 Once registered, download its config from the catalog and confirm your
 client can list its tools (`list_dir`, `read_file`, `stat`, `exists`,

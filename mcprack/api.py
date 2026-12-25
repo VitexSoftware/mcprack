@@ -2123,6 +2123,7 @@ def admin_user_delete(user_id):
     server_instances.teardown_all(user.owned_servers)
     db.session.delete(user)
     db.session.commit()
+    chat_artifacts.remove_user(user_id)
     audit.log_audit_event(
         "admin_change", "success", user_id=current_user.id, error_message=f"user '{username}' deleted via API"
     )
