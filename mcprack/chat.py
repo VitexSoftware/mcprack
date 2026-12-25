@@ -2381,7 +2381,10 @@ def tool():
         )
     watch_files = chat_id is not None and _uses_chat_files(server)
     if watch_files:
-        chat_artifacts.chat_dir(current_user.id, chat_id, create=True)
+        try:
+            chat_artifacts.chat_dir(current_user.id, chat_id, create=True)
+        except chat_artifacts.ChatArtifactError as exc:
+            return _error(str(exc))
         chat_artifacts.sync_chat(current_user.id, chat_id)  # only what this call writes is its output
     started = time.monotonic()
     try:

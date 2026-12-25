@@ -63,6 +63,7 @@ def root_dir():
     root = Path(configured or "/var/lib/mcprack/chat-artifacts")
     root.mkdir(parents=True, exist_ok=True)
     os.chmod(root, 0o700)
+    _migrate_legacy(root)
     return root
 
 
@@ -90,8 +91,10 @@ def _meta_dir(user_id, chat_id=None):
 def chat_dir(user_id, chat_id, create=False):
     chat_id = validate_chat_id(chat_id)
     path = user_dir(user_id) / chat_id
-    _migrate_chat(user_id, chat_id)
     if create:
+        # an agent may have put a link here, to have us write somewhere else
+        if path.is_symlink():
+            raise ChatArtifactError("the chat folder is a symbolic link; delete it")
         _private_dir(path)
         _private_dir(_meta_dir(user_id, chat_id))
     return path
@@ -130,7 +133,11 @@ def _clean_mime(mime_type, name):
 
 
 def _save_metadata(user_id, chat_id, item):
-    path = _private_dir(_meta_dir(user_id, chat_id)) / f"{item['id']}.json"
+    _write_record(_meta_dir(user_id, chat_id), item)
+
+
+def _write_record(meta, item):
+    path = _private_dir(meta) / f"{item['id']}.json"
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps(item, ensure_ascii=False), encoding="utf-8")
     os.chmod(temp, 0o600)
@@ -143,6 +150,8 @@ def _load_metadata(path):
     except (OSError, ValueError):
         return None
     if not isinstance(item, dict) or item.get("id") != path.stem or not isinstance(item.get("path"), str):
+        return None
+    if not all(type(item.get(key, 0)) is int for key in ("created_at", "updated_at")):
         return None
     return item
 
@@ -163,37 +172,66 @@ def _content_path(user_id, chat_id, item):
 
 
 def _walk_files(directory):
-    """Regular files below `directory`: no hidden ones, no symlinks."""
-    for current, folders, files in os.walk(directory):
-        folders[:] = [name for name in folders if not name.startswith(".")]
+    """All regular files below `directory`, hidden ones included (they take
+    space too); no symlinks."""
+    for current, _folders, files in os.walk(directory):
         for name in files:
             path = Path(current) / name
-            if not name.startswith(".") and not path.is_symlink() and path.is_file():
+            if not path.is_symlink() and path.is_file():
                 yield path
 
 
-def _migrate_chat(user_id, chat_id):
-    """Convert a chat stored by mcprack < 1.14 (`<id>` next to `<id>.json`)."""
-    directory = user_dir(user_id) / chat_id
-    if _meta_dir(user_id, chat_id).is_dir() or not directory.is_dir():
+def _display_name(name):
+    """A name agents chose, made safe to show and to put into a prompt."""
+    return "".join(ch if ch.isprintable() else "_" for ch in name)[:_MAX_FILENAME]
+
+
+def _migrate_legacy(root):
+    """Convert chats stored by mcprack < 1.14 (`<id>` next to `<id>.json`).
+
+    Runs once, before any folder is handed to an agent: a `<id>.json` that
+    appears there later is an ordinary file and is never trusted."""
+    marker = root / ".meta" / ".migrated"
+    if marker.exists():
         return
-    with _locked(user_id):
-        if _meta_dir(user_id, chat_id).is_dir():
+    _private_dir(marker.parent)
+    with (marker.parent / ".migrate.lock").open("a+b") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        if marker.exists():
             return
-        _private_dir(_meta_dir(user_id, chat_id))
-        for sidecar in sorted(directory.glob("*.json")):
-            content = sidecar.with_suffix("")
-            try:
-                item = json.loads(sidecar.read_text(encoding="utf-8"))
-                if item["id"] != validate_artifact_id(content.name) or not content.is_file():
-                    continue
-                name = _free_name(directory, _safe_name(item["name"]))
-            except (OSError, ValueError, KeyError, TypeError):
+        for directory in sorted(root.glob("u*/*")):
+            user = directory.parent.name[1:]
+            if (user.isdigit() and _is_chat_id(directory.name)
+                    and not directory.parent.is_symlink() and not directory.is_symlink()):
+                _migrate_chat(directory, marker.parent / f"u{user}" / directory.name)
+        marker.touch(mode=0o600)
+
+
+def _migrate_chat(directory, meta):
+    for sidecar in sorted(directory.glob("*.json")):
+        content = sidecar.with_suffix("")
+        try:
+            old = json.loads(sidecar.read_text(encoding="utf-8"))
+            artifact_id = validate_artifact_id(content.name)
+            if old["id"] != artifact_id or content.is_symlink() or not content.is_file():
                 continue
+            name = _free_name(directory, _safe_name(old["name"]))
+            stat = content.stat()
+            item = {
+                "id": artifact_id,
+                "name": name,
+                "path": name,
+                "mime_type": _clean_mime(str(old.get("mime_type") or ""), name),
+                "size": stat.st_size,
+                "source": old["source"] if old.get("source") in ("user", "mcp", "agent") else "agent",
+                "created_at": min(int(old["created_at"]), int(time.time())),
+                "mtime_ns": stat.st_mtime_ns,
+            }
             content.rename(directory / name)
-            item.update(name=name, path=name)
-            _save_metadata(user_id, chat_id, item)
+            _write_record(meta, item)
             sidecar.unlink()
+        except (OSError, ValueError, KeyError, TypeError, OverflowError):
+            continue
 
 
 def sync_chat(user_id, chat_id):
@@ -216,6 +254,8 @@ def sync_chat(user_id, chat_id):
         if directory.is_dir() and not directory.is_symlink():
             for path in _walk_files(directory):
                 relative = path.relative_to(directory).as_posix()
+                if any(part.startswith(".") for part in relative.split("/")):
+                    continue  # counted and expired, but not offered in the chat
                 try:
                     relative.encode("utf-8")
                     stat = path.stat()
@@ -225,7 +265,7 @@ def sync_chat(user_id, chat_id):
                 if item is None:
                     item = {
                         "id": str(uuid.uuid4()),
-                        "name": path.name,
+                        "name": _display_name(path.name),
                         "path": relative,
                         "mime_type": _clean_mime(None, path.name),
                         "size": stat.st_size,
@@ -286,9 +326,6 @@ def storage_usage(user_id):
     parent = user_dir(user_id)
     if not parent.is_dir():
         return 0
-    for chat in parent.iterdir():
-        if _is_chat_id(chat.name):
-            _migrate_chat(user_id, chat.name)
     total = 0
     for path in _walk_files(parent):
         with contextlib.suppress(OSError):  # removed while we were counting
@@ -517,9 +554,6 @@ def cleanup_expired():
             user_id = int(parent.name[1:])
         except ValueError:
             continue
-        for child in parent.iterdir():
-            if _is_chat_id(child.name):
-                _migrate_chat(user_id, child.name)
         records = {}
         for record in _meta_dir(user_id).glob("*/*.json"):
             item = _load_metadata(record)

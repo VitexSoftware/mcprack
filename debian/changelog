@@ -17,6 +17,10 @@ mcprack (1.14.0-1) UNRELEASED; urgency=medium
   * `mcprack server create --default-env` presets variables without
     overriding the administrator's.
   * Deleting a user removes the user's chat files.
+  * Security: harden the chat files agents can write to. Legacy chats are
+    converted only once, hidden files count against the quota and expire,
+    file names cannot add lines to the prompt and nothing is written through
+    a linked chat folder. Refs vitex#392
 
  -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 24 Dec 2026 22:26:25 +0100
 
