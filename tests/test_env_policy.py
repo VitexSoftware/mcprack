@@ -59,6 +59,9 @@ def test_malformed_names_are_rejected(name):
 @pytest.mark.parametrize(
     "name",
     [
+        "FS_ROOT",
+        "fs_root",
+        "FS_READONLY",
         "NODE_OPTIONS",
         "NODE_PATH",
         "NODE_EXTRA_CA_CERTS",
@@ -410,3 +413,26 @@ def test_legacy_denied_keys_never_reach_the_process(app):
         env = secret_store.resolve_server_env(server, user=user)
 
     assert env == {"ADMIN_VAL": "1", "REGION": "eu"}
+
+
+def test_a_user_cannot_move_or_unlock_the_filesystem_root(app):
+    """vitex#392: FS_ROOT=/etc in a user's configuration would read any file
+    the mcprack account can. Refused on save, ignored when stored already."""
+    with app.app_context():
+        app.config["BW_SERVER"] = ""
+        server = _server()
+        server.env_config = {"FS_ROOT": "/srv/shared", "FS_READONLY": "true"}
+        db.session.commit()
+        user = _user()
+        overrides = {"FS_ROOT": "/etc", "FS_READONLY": "false"}
+
+        errors = env_policy.validate_override(server, overrides)
+        assert len(errors) == 2
+
+        row = UserServerOverride(user_id=user.id, server_id=server.id)
+        row.env_config = overrides
+        db.session.add(row)
+        db.session.commit()
+        env = secret_store.resolve_server_env(server, user=user)
+
+    assert env == {"FS_ROOT": "/srv/shared", "FS_READONLY": "true"}

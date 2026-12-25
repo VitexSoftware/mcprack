@@ -6,6 +6,8 @@ mcprack (1.14.0-1) UNRELEASED; urgency=medium
   * LLM gateway: a daily timer reprices local models that have automatic
     pricing from their measured speed (`mcprack llm calibrate --auto`).
   * Ship and enable mcprack.llm-sync.timer, which was never installed.
+  * Security: users can no longer override FS_ROOT or FS_READONLY; overrides
+    stored earlier are ignored. Refs vitex#392
 
  -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 24 Dec 2026 22:26:25 +0100
 

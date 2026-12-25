@@ -37,6 +37,8 @@ MAX_KEYS = 100
 # Exact names (compared upper-cased).
 _DENIED_EXACT = frozenset(
     {
+        # what the filesystem server may reach and change: an admin's decision
+        "FS_ROOT", "FS_READONLY",
         # lookup / shell behaviour
         "PATH", "HOME", "SHELL", "USER", "LOGNAME", "IFS", "ENV", "BASH_ENV", "CDPATH", "GLOBIGNORE",
         "PS4", "PROMPT_COMMAND", "LOCPATH", "NLSPATH", "HOSTALIASES", "RES_OPTIONS", "TMPDIR", "TMP", "TEMP",
@@ -131,8 +133,8 @@ def check_key_name(name):
         )
     if _is_denied(name):
         return (
-            f"The variable '{name}' is not allowed: it changes how the server process is started or "
-            "where it connects. Ask an administrator to set it on the server instead."
+            f"The variable '{name}' is not allowed: it changes how the server process is started, "
+            "where it connects or what it may access. Ask an administrator to set it on the server instead."
         )
     return None
 
