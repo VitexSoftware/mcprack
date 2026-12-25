@@ -77,6 +77,9 @@ BLOCKED_ENDPOINTS = frozenset(
         # the demo login is shared: saving them is not for a public demo
         "chat.presets",
         "chat.preset",
+        "api.groups_create",
+        "api.groups_update",
+        "api.groups_delete",
         "server_groups",
         "server_group",
         # the LLM price list is shared by everybody on the demo, and a minted
@@ -152,6 +155,8 @@ REVIEWED_SAFE = {
     "account.training_delete": "deletes only the caller's own training samples",
     "management_mcp.endpoint": "dispatches only through the REST API's per-operation demo protections",
     "chat.complete": "asks the advertised LLM on behalf of the caller; nothing is stored",
+    "api.chat_complete": "asks the advertised LLM on behalf of the caller; nothing is stored",
+    "api.chat_tool": "runs a tool through the caller's own chat relay; the view refuses persistent approvals in demo mode",
     "chat.context": "estimates the caller's context usage; nothing is stored",
     "chat.compact": "asks the advertised LLM to summarize the caller's own conversation; nothing is stored",
     "chat.tool": "runs a tool through the caller's own chat relay; the view refuses persistent approvals in demo mode",

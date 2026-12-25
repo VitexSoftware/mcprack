@@ -28,7 +28,7 @@ bp = Blueprint("account", __name__)
 # What a user may give a token from the web: nothing that reaches /api/v1/admin.
 WEB_SCOPES = (
     "profile:read", "servers:read", "selections:manage", "overrides:manage", "config:read", "proxy:access",
-    "llm:access",
+    "llm:access", "chat:access",
 )
 # Purposes offered as presets (id, label, scopes).
 TOKEN_PRESETS = (
@@ -40,9 +40,10 @@ TOKEN_PRESETS = (
         "tui",
         _l("Terminal application (mcprack-tui)"),
         # proxy:access: the agents mcprack-tui starts reach the relay with this token.
+        # chat:access: server groups and chat with MCP tools.
         (
             "profile:read", "servers:read", "selections:manage", "overrides:manage", "config:read", "llm:access",
-            "proxy:access",
+            "proxy:access", "chat:access",
         ),
     ),
 )

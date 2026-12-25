@@ -310,14 +310,15 @@ def _session_only():
     return None
 
 
-def _forbidden():
+def _forbidden(allow_api=False):
     """None when the caller may chat, else the error response (403).
 
-    The chat is for an interactive browser session only. api_auth's
+    The browser chat is for an interactive session only. api_auth's
     request_loader also logs in a Bearer credential (API token, OAuth token,
-    internal grant) on every route; such a caller must use the MCP relay with
-    its proper scope (proxy:access) instead of driving tools through here."""
-    if getattr(g, "api_token", None) is not None:
+    internal grant) on every route; the /api/v1 chat routes opt in with
+    `allow_api=True` and enforce the `chat:access` scope before reaching here,
+    so an ordinary proxy:access token cannot bypass its scope."""
+    if getattr(g, "api_token", None) is not None and not allow_api:
         return _error("the chat is available to signed-in browser sessions only", 403)
     if getattr(current_user, "chat_allowed", True):
         return None
@@ -940,6 +941,11 @@ def _usage_with_cost(llm, usage):
         if "cost" in usage:
             usage["cost"] = 0.0
     return usage
+
+
+def _err(message, status=400):
+    """Plain (data, status) error for helpers shared by the web and /api/v1 routes."""
+    return {"error": message}, status
 
 
 def _error(message, status=400):
@@ -1899,34 +1905,34 @@ def context():
                    tools_selected=bool(left_out))
 
 
-@bp.route("/api/complete", methods=["POST"])
-@login_required
-@limiter.limit(lambda: current_app.config.get("CHAT_RATE_LIMIT", "60 per minute"))
-def complete():
-    denied = _forbidden()
+def _complete_data(user, body, allow_api=False):
+    """One chat step, reused by the browser chat and /api/v1/chat/complete.
+    Returns (payload, status); payload has "error" on failure."""
+    denied = _forbidden(allow_api)
     if denied:
-        return denied
-    body = request.get_json(silent=True) or {}
+        response, status = denied
+        return {"error": response.get_json()["error"]}, status
     llm, failed = _requested_llm(body)
     if failed:
-        return failed
+        response, status = failed
+        return {"error": response.get_json()["error"]}, status
     try:
         messages = _clean_messages(body.get("messages"))
-        scope = _scope_servers(current_user, _requested_server_ids(body.get("servers")))
+        scope = _scope_servers(user, _requested_server_ids(body.get("servers")))
         reasoning_fields = _reasoning_payload(llm, body.get("reasoning"))
         skills_prompt = _skills_prompt(body)
     except ChatError as exc:
-        return _error(str(exc))
+        return _err(str(exc))
 
     # Talk without the unavailable servers rather than not at all; say why.
-    entries, errors, incomplete = _user_tools(current_user, scope)
+    entries, errors, incomplete = _user_tools(user, scope)
     tools_note = _tools_note(errors, incomplete)
 
     system = current_app.config.get("CHAT_SYSTEM_PROMPT") or DEFAULT_SYSTEM_PROMPT
     try:
         _chat_id, artifacts = _requested_artifacts(body)
     except (ChatError, chat_artifacts.ChatArtifactError) as exc:
-        return _error(str(exc))
+        return _err(str(exc))
     messages, image_parts = _inline_attachments(messages, llm, _chat_id)
     system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts) + _chat_files_prompt(scope, _chat_id) + skills_prompt
     payload = {"model": llm["model"], "stream": False, **reasoning_fields}
@@ -1943,7 +1949,7 @@ def complete():
             extra_tools=_llm_tools(_builtin_tools()),
         )
     except ChatError as exc:
-        return _error(str(exc))
+        return _err(str(exc))
     if tools:
         payload["tools"] = tools
     if left_out and routed is None:
@@ -2039,9 +2045,9 @@ def complete():
         if not content.strip() and not calls and reasoning.strip():
             content, reasoning = reasoning.strip(), ""
     except ContextOverflow as exc:
-        return _error(str(exc), 413)
+        return _err(str(exc), 413)
     except (ChatError, AttributeError, TypeError, IndexError) as exc:
-        return _error(str(exc) if isinstance(exc, ChatError) else "the LLM answer could not be read", 502)
+        return _err(str(exc) if isinstance(exc, ChatError) else "the LLM answer could not be read", 502)
 
     if dropped or shortened:
         parts = []
@@ -2062,9 +2068,26 @@ def complete():
         for c in calls
         if c["function"]["name"] in known
     }
-    return jsonify(message=reply, content_html=_markdown_html(content), tools=meta, note=tools_note,
-                   model=llm.get("alias") or llm["model"], reasoning=reasoning[:20_000],
-                   usage=_usage_with_cost(llm, usage), tool_servers=tool_servers)
+    return {
+        "message": reply,
+        "content_html": _markdown_html(content),
+        "tools": meta,
+        "note": tools_note,
+        "model": llm.get("alias") or llm["model"],
+        "reasoning": reasoning[:20_000],
+        "usage": _usage_with_cost(llm, usage),
+        "tool_servers": tool_servers,
+    }, 200
+
+
+@bp.route("/api/complete", methods=["POST"])
+@login_required
+@limiter.limit(lambda: current_app.config.get("CHAT_RATE_LIMIT", "60 per minute"))
+def complete():
+    data, status = _complete_data(current_user, request.get_json(silent=True) or {})
+    if "error" in data:
+        return _error(data["error"], status)
+    return jsonify(**data), status
 
 
 @bp.route("/api/compact", methods=["POST"])
@@ -2317,83 +2340,82 @@ def _resolve_tool_artifacts(arguments, user_id, chat_id, server):
     return resolve(arguments)
 
 
-@bp.route("/api/tool", methods=["POST"])
-@login_required
-@limiter.limit(lambda: current_app.config.get("CHAT_TOOL_RATE_LIMIT", "120 per minute"))
-def tool():
-    denied = _forbidden()
+def _tool_data(user, body, allow_api=False):
+    """One tool call, reused by the browser chat and /api/v1/chat/tool.
+    Returns (payload, status); payload has "error" on failure."""
+    denied = _forbidden(allow_api)
     if denied:
-        return denied
+        response, status = denied
+        return {"error": response.get_json()["error"]}, status
     if not _llm():
-        return _error("no LLM is configured for the chat", 404)
-    body = request.get_json(silent=True) or {}
+        return _err("no LLM is configured for the chat", 404)
     alias, arguments = body.get("name"), body.get("arguments", "{}")
     always_approve = body.get("always_approve", False)
     if not isinstance(always_approve, bool):
-        return _error("always_approve must be a boolean")
+        return _err("always_approve must be a boolean")
     if always_approve and current_app.config.get("DEMO_MODE"):
-        return _error("persistent tool approvals are disabled in demo mode", 403)
+        return _err("persistent tool approvals are disabled in demo mode", 403)
     if isinstance(arguments, str):
         try:
             arguments = json.loads(arguments or "{}")
         except ValueError:
-            return _error("the tool arguments are not valid JSON")
+            return _err("the tool arguments are not valid JSON")
     if not isinstance(alias, str) or not isinstance(arguments, dict):
-        return _error("malformed tool call")
+        return _err("malformed tool call")
     try:
-        scope = _scope_servers(current_user, _requested_server_ids(body.get("servers")))
+        scope = _scope_servers(user, _requested_server_ids(body.get("servers")))
     except ChatError as exc:
-        return _error(str(exc))
+        return _err(str(exc))
     # The tool limit only bounds what is offered to the model; whatever the
     # caller's scope lists may run, so a tool cut off by the limit still works.
     builtin = _builtin_tools().get(alias)
     if builtin is not None:
         entry, server = builtin, None
     else:
-        entries, _errors, _incomplete = _user_tools(current_user, scope, cap=False)
+        entries, _errors, _incomplete = _user_tools(user, scope, cap=False)
         if alias not in entries:
-            entries, errors, _incomplete = _user_tools(current_user, scope, refresh=True, cap=False)
+            entries, errors, _incomplete = _user_tools(user, scope, refresh=True, cap=False)
         if alias not in entries:
             for server in scope:
                 if server.name in errors and alias.startswith(_ALIAS_UNSAFE.sub("_", server.name) + "_"):
-                    return _error(f"MCP server '{server.label or server.name}' is not answering right now: {errors[server.name]}")
-            return _error("this tool is not available to you")
+                    return _err(f"MCP server '{server.label or server.name}' is not answering right now: {errors[server.name]}")
+            return _err("this tool is not available to you")
         entry = entries[alias]
         server = next(server for server in scope if server.id == entry["server_id"])
     try:
         chat_id, _available_artifacts = _requested_artifacts(body)
         if chat_id is not None and server is not None:
             arguments = _resolve_tool_artifacts(
-                arguments, current_user.id, chat_id, server
+                arguments, user.id, chat_id, server
             )
     except (ChatError, chat_artifacts.ChatArtifactError) as exc:
-        return _error(str(exc))
+        return _err(str(exc))
     if always_approve:
         if server is None:
-            return _error("the chat file tools cannot be approved permanently")
+            return _err("the chat file tools cannot be approved permanently")
         if entry["destructive"]:
-            return _error("a destructive tool cannot be approved permanently; approve each call")
+            return _err("a destructive tool cannot be approved permanently; approve each call")
         if len(entry["name"]) > 256:
-            return _error("the tool name is too long for a persistent approval")
-        key = (current_user.id, server.id, entry["name"])
+            return _err("the tool name is too long for a persistent approval")
+        key = (user.id, server.id, entry["name"])
         approval = db.session.get(ChatToolApproval, key)
         if approval is None:
-            approval = ChatToolApproval(user_id=current_user.id, server_id=server.id, tool_name=entry["name"])
+            approval = ChatToolApproval(user_id=user.id, server_id=server.id, tool_name=entry["name"])
             db.session.add(approval)
         approval.fingerprint = entry["fingerprint"]
         approval.created_at = datetime.now(timezone.utc)
         db.session.commit()
         audit.log_audit_event(
-            "chat_tool_approval", "success", user=current_user, server=server,
+            "chat_tool_approval", "success", user=user, server=server,
             error_message=f"always run: {entry['name']}"[:500],
         )
     watch_files = chat_id is not None and _uses_chat_files(server)
     if watch_files:
         try:
-            chat_artifacts.chat_dir(current_user.id, chat_id, create=True)
+            chat_artifacts.chat_dir(user.id, chat_id, create=True)
         except chat_artifacts.ChatArtifactError as exc:
-            return _error(str(exc))
-        chat_artifacts.sync_chat(current_user.id, chat_id)  # only what this call writes is its output
+            return _err(str(exc))
+        chat_artifacts.sync_chat(user.id, chat_id)  # only what this call writes is its output
     started = time.monotonic()
     try:
         if server is None:
@@ -2401,10 +2423,10 @@ def tool():
             is_error = False
         else:
             result = probe.rpc(
-                catalog._chat_relay_url(current_user, server.id),
+                catalog._chat_relay_url(user, server.id),
                 "tools/call",
                 {"name": entry["name"], "arguments": arguments},
-                timeout=catalog._proxy_request_timeout(server, current_user),
+                timeout=catalog._proxy_request_timeout(server, user),
                 allow_insecure=True,
             )
             is_error = result.get("isError") is True
@@ -2412,7 +2434,7 @@ def tool():
                 text = _result_text(result)
                 output_artifacts = []
             else:
-                text, output_artifacts = _result_payload(result, current_user.id, chat_id)
+                text, output_artifacts = _result_payload(result, user.id, chat_id)
     except probe.McpCallError as exc:
         is_error, text = True, f"Tool call failed: {exc}"
         output_artifacts = []
@@ -2423,14 +2445,14 @@ def tool():
         is_error, text = True, f"Tool artifact could not be stored: {exc}"
         output_artifacts = []
     if watch_files:
-        written = chat_artifacts.sync_chat(current_user.id, chat_id)  # also after a failed call
+        written = chat_artifacts.sync_chat(user.id, chat_id)  # also after a failed call
         output_artifacts = [*output_artifacts, *written]
-        if written and chat_artifacts.storage_usage(current_user.id) > chat_artifacts.quota_bytes(current_user.id):
+        if written and chat_artifacts.storage_usage(user.id) > chat_artifacts.quota_bytes(user.id):
             text += "\n\nWarning: the user's chat file quota is exceeded. Delete files that are not needed."
     audit.log_audit_event(
         "tool_call",
         "error" if is_error else "success",
-        user=current_user,
+        user=user,
         server=server,
         error_message=f"chat: {entry['name']}"[:500],
         duration_ms=int((time.monotonic() - started) * 1000),
@@ -2442,7 +2464,17 @@ def tool():
         ]
     if always_approve:
         response["always_approved"] = True
-    return jsonify(response)
+    return response, 200
+
+
+@bp.route("/api/tool", methods=["POST"])
+@login_required
+@limiter.limit(lambda: current_app.config.get("CHAT_TOOL_RATE_LIMIT", "120 per minute"))
+def tool():
+    data, status = _tool_data(current_user, request.get_json(silent=True) or {})
+    if "error" in data:
+        return _error(data["error"], status)
+    return jsonify(data), status
 
 
 @bp.route("/api/approvals")

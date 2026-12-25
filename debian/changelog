@@ -21,6 +21,9 @@ mcprack (1.14.0-1) UNRELEASED; urgency=medium
     converted only once, hidden files count against the quota and expire,
     file names cannot add lines to the prompt and nothing is written through
     a linked chat folder. Refs vitex#392
+  * API: server groups (/api/v1/groups) and chat with the MCP tools of a group
+    (/api/v1/chat/*) for tokens with the new chat:access scope, which also
+    need llm:access for a chat step. Refs vitex#402
 
  -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 24 Dec 2026 22:26:25 +0100
 

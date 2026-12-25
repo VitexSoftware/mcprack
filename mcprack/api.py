@@ -51,6 +51,7 @@ from .models import (
     ApiToken,
     AuditLogEntry,
     ChatHistory,
+    ChatPreset,
     ConfigTemplate,
     LlmModel,
     McpServer,
@@ -1489,6 +1490,171 @@ def me_llm_models():
     from . import llm_gateway
 
     return api_ok([llm_gateway.model_view(m) for m in llm_gateway.allowed_models(current_user)])
+
+
+# --- Server groups and chat with MCP tools -----------------------------------
+# The browser chat at /chat/api/* is session-only; these /api/v1 routes expose
+# the same engine to Bearer tokens carrying chat:access (e.g. mcprack-tui).
+
+def _chat_error(data, status):
+    codes = {400: "invalid_request", 401: "unauthorized", 403: "forbidden",
+             404: "not_found", 409: "conflict", 413: "context_overflow", 502: "upstream_error"}
+    return api_error(status, codes.get(status, "chat_error"), data["error"])
+
+
+def _chat_group_scope(body, user):
+    """Resolve an optional `group` id to the caller's visible preset server ids.
+
+    Returns (server_ids_or_None, error_response). A group id is authorization:
+    the chat and its tools may only reach servers of a preset the caller can
+    see, even if the request also names other `servers`."""
+    from . import chat
+
+    raw = body.get("group")
+    if raw is None or raw == "" or raw == 0 or raw == "0":
+        # A token never reaches the whole selection: it names a group.
+        if getattr(g, "api_token", None) is not None:
+            return None, api_error(400, "invalid_request", "an API token must name a group")
+        return None, None
+    try:
+        group_id = int(raw)
+    except (TypeError, ValueError):
+        return None, api_error(400, "invalid_request", "malformed group id")
+    preset = next((p for p in chat._visible_presets(user) if p.id == group_id), None)
+    if preset is None:
+        return None, api_error(404, "not_found", "no such group")
+    return list(preset.server_ids), None
+
+
+def _group_view(view):
+    """A group as the API returns it. `inactive_server_names` are servers of the
+    group which its chat leaves out (not subscribed, or over the chat's server
+    limit). Without the signed aggregate URL: that is
+    a credential of the user which outlives, and reaches further than, the API
+    token asking. Token clients send `aggregate_url` with a Bearer header."""
+    from . import chat
+
+    active = {server.id for server in chat._scope_servers(current_user, view["server_ids"])}
+    result = {key: value for key, value in view.items() if key != "aggregate_url_signed"}
+    result["inactive_server_names"] = [
+        name for server_id, name in zip(view["server_ids"], view["server_names"]) if server_id not in active
+    ]
+    return result
+
+
+@bp.route("/groups", methods=["GET"])
+@api_login_required
+@api_scope_required("chat:access")
+def groups_list():
+    from . import chat
+
+    return api_ok([_group_view(view) for view in chat._presets_payload(current_user)])
+
+
+@bp.route("/groups", methods=["POST"])
+@api_login_required
+@api_scope_required("chat:access")
+def groups_create():
+    from . import chat
+
+    if ChatPreset.query.filter_by(owner_id=current_user.id).count() >= chat.MAX_PRESETS_PER_USER:
+        return api_error(400, "invalid_request", f"you can keep at most {chat.MAX_PRESETS_PER_USER} presets")
+    try:
+        data = chat._preset_from_body(request.get_json(silent=True) or {}, current_user)
+    except chat.ChatError as exc:
+        return api_error(400, "invalid_request", str(exc))
+    if ChatPreset.query.filter_by(owner_id=current_user.id, name=data["name"]).first():
+        return api_error(409, "conflict", "you already have a preset with this name")
+    preset = ChatPreset(owner_id=current_user.id)
+    chat._apply(preset, data)
+    db.session.add(preset)
+    db.session.commit()
+    chat._audit_preset("created", preset)
+    return api_ok({"group": _group_view(chat._one_preset_view(preset, current_user))}, status=201)
+
+
+@bp.route("/groups/<int:group_id>", methods=["PUT"])
+@api_login_required
+@api_scope_required("chat:access")
+def groups_update(group_id):
+    from . import chat
+
+    item = db.session.get(ChatPreset, group_id)
+    if item is None or not chat._can_edit(item, current_user):
+        return api_error(404, "not_found", "no such group")
+    try:
+        data = chat._preset_from_body(request.get_json(silent=True) or {}, current_user, preset=item)
+    except chat.ChatError as exc:
+        return api_error(400, "invalid_request", str(exc))
+    clash = ChatPreset.query.filter(
+        ChatPreset.owner_id == item.owner_id, ChatPreset.name == data["name"], ChatPreset.id != item.id
+    ).first()
+    if clash:
+        return api_error(409, "conflict", "a preset with this name already exists")
+    chat._apply(item, data)
+    db.session.commit()
+    chat._audit_preset("updated", item)
+    return api_ok({"group": _group_view(chat._one_preset_view(item, current_user))})
+
+
+@bp.route("/groups/<int:group_id>", methods=["DELETE"])
+@api_login_required
+@api_scope_required("chat:access")
+def groups_delete(group_id):
+    from . import chat
+
+    item = db.session.get(ChatPreset, group_id)
+    if item is None or not chat._can_edit(item, current_user):
+        return api_error(404, "not_found", "no such group")
+    chat._audit_preset("deleted", item)
+    db.session.delete(item)
+    db.session.commit()
+    return api_ok({"deleted": group_id})
+
+
+@bp.route("/chat/complete", methods=["POST"])
+@api_login_required
+@api_scope_required("chat:access")
+@api_scope_required("llm:access")  # and, not or: a chat step spends LLM tokens
+@limiter.limit(lambda: current_app.config.get("CHAT_RATE_LIMIT", "60 per minute"))
+def chat_complete():
+    """One chat step with the tools of a group (a browser session may use its selection)."""
+    from . import chat
+
+    body = request.get_json(silent=True) or {}
+    servers, failed = _chat_group_scope(body, current_user)
+    if failed:
+        return failed
+    if servers is not None:
+        body["servers"] = servers
+    data, status = chat._complete_data(current_user, body, allow_api=True)
+    if "error" in data:
+        return _chat_error(data, status)
+    return api_ok(data)
+
+
+@bp.route("/chat/tool", methods=["POST"])
+@api_login_required
+@api_scope_required("chat:access")
+@limiter.limit(lambda: current_app.config.get("CHAT_TOOL_RATE_LIMIT", "120 per minute"))
+def chat_tool():
+    """Run one tool returned by /api/v1/chat/complete, in the same group scope."""
+    from . import chat
+
+    body = request.get_json(silent=True) or {}
+    # A persistent approval also lets the browser chat run the tool without
+    # asking; only the user can give it, there.
+    if body.get("always_approve", False) is not False:
+        return api_error(403, "forbidden", "persistent tool approvals can only be given in the web chat")
+    servers, failed = _chat_group_scope(body, current_user)
+    if failed:
+        return failed
+    if servers is not None:
+        body["servers"] = servers
+    data, status = chat._tool_data(current_user, body, allow_api=True)
+    if "error" in data:
+        return _chat_error(data, status)
+    return api_ok(data)
 
 
 def _usage_query_args():

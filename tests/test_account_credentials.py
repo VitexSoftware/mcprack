@@ -137,7 +137,7 @@ def test_tui_preset_reads_own_data_but_no_admin_api(app, web):
     token = _tokens("tui@laptop")[0]
     assert token.scope_list == [
         "profile:read", "servers:read", "selections:manage", "overrides:manage", "config:read", "llm:access",
-        "proxy:access",
+        "proxy:access", "chat:access",
     ]
     raw = next(w for w in resp.get_data(as_text=True).replace("<", " ").replace(">", " ").split()
                if w.startswith("mcpk_") and len(w) > 30)

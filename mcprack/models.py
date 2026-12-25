@@ -178,6 +178,7 @@ API_TOKEN_SCOPES = (
     "config:read",       # GET /api/v1/me/config/{client}
     "proxy:access",      # Authorization: Bearer on /proxy/mcp/<server_id>
     "llm:access",        # Authorization: Bearer on the LLM gateway /llm/v1/*
+    "chat:access",       # /api/v1/groups and /api/v1/chat/* (chat with MCP tools)
     "admin:read",        # every GET under /api/v1/admin/*
     "admin:write",       # every non-GET under /api/v1/admin/* (also covers GETs)
 )

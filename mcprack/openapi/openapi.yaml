@@ -867,6 +867,252 @@ paths:
         "403":
           $ref: "#/components/responses/InsufficientScope"
 
+  /groups:
+    get:
+      operationId: listServerGroups
+      tags: [chat]
+      summary: Named groups (chat presets) of MCP servers visible to the caller
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: "#/components/schemas/ServerGroup"}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+    post:
+      operationId: createServerGroup
+      tags: [chat]
+      summary: Create a named group of MCP servers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, server_ids]
+              properties:
+                name: {type: string, maxLength: 100}
+                scope: {type: string, enum: [private, users, all], default: private}
+                server_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: {type: integer}
+                share_with:
+                  type: array
+                  items: {type: string}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      group: {$ref: "#/components/schemas/ServerGroup"}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /groups/{groupId}:
+    parameters:
+      - {name: groupId, in: path, required: true, schema: {type: integer}}
+    put:
+      operationId: updateServerGroup
+      tags: [chat]
+      summary: Update an editable group of MCP servers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string, maxLength: 100}
+                scope: {type: string, enum: [private, users, all]}
+                server_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: {type: integer}
+                share_with:
+                  type: array
+                  items: {type: string}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      group: {$ref: "#/components/schemas/ServerGroup"}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: deleteServerGroup
+      tags: [chat]
+      summary: Delete an editable group of MCP servers
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      deleted: {type: integer}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /chat/complete:
+    post:
+      operationId: chatCompleteWithGroup
+      tags: [chat]
+      summary: One chat step with the MCP tools of a group (no streaming)
+      description: >
+        `group` restricts the model's tools and subsequent `tool` calls to the
+        named group. An API token must pass it (also on `/chat/tool`) and needs
+        both the `chat:access` and `llm:access` scopes; only a browser session
+        may omit it and use its own server selection.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messages]
+              properties:
+                group: {type: integer, nullable: true}
+                messages:
+                  type: array
+                  items:
+                    type: object
+                    required: [role, content]
+                    properties:
+                      role: {type: string, enum: [user, assistant, tool]}
+                      content: {type: string}
+                      tool_calls: {type: array, items: {type: object}}
+                      tool_call_id: {type: string}
+                model: {type: string}
+                servers: {type: array, items: {type: integer}, nullable: true}
+                reasoning: {type: string}
+                skills: {type: array, items: {type: string}}
+                chat_id: {type: string}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [message]
+                    properties:
+                      message:
+                        type: object
+                        properties:
+                          role: {type: string}
+                          content: {type: string}
+                          tool_calls: {type: array, items: {type: object}}
+                      tools: {type: object}
+                      note: {type: string}
+                      model: {type: string}
+                      reasoning: {type: string}
+                      tool_servers: {type: array, items: {type: integer}, nullable: true}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          description: Context overflow
+        "502":
+          description: Upstream LLM error
+
+  /chat/tool:
+    post:
+      operationId: chatCallTool
+      tags: [chat]
+      summary: Execute one tool returned by /chat/complete in the group's scope
+      description: >
+        The client asks the user before calling it. A persistent approval
+        (`always_approve`) is refused; it can only be given in the web chat.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                group: {type: integer, nullable: true}
+                name: {type: string}
+                arguments: {oneOf: [{type: object}, {type: string}]}
+                servers: {type: array, items: {type: integer}, nullable: true}
+                chat_id: {type: string}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      content: {type: string}
+                      is_error: {type: boolean}
+                      artifacts: {type: array, items: {type: object}}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /me/llm/usage:
     get:
       operationId: getMyLlmUsage
@@ -2289,6 +2535,25 @@ components:
         cacheWrite: {type: number}
         currency: {type: string, example: USD}
         unit: {type: string, example: 1M tokens}
+    ServerGroup:
+      type: object
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        scope: {type: string, enum: [private, users, all]}
+        owner: {type: string, nullable: true}
+        mine: {type: boolean}
+        editable: {type: boolean}
+        server_ids: {type: array, items: {type: integer}}
+        server_names: {type: array, items: {type: string}}
+        unavailable: {type: integer}
+        inactive_server_names:
+          type: array
+          items: {type: string}
+          description: servers of the group its chat leaves out (not subscribed, or over the chat's server limit)
+        aggregate_url: {type: string}
+        shared_with: {type: array, items: {type: string}}
+
     LlmModel:
       type: object
       properties:
