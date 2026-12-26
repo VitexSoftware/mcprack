@@ -239,7 +239,7 @@ def _lock_path(user_id, server_id):
 
 
 @contextlib.contextmanager
-def _serialized(user_id, server_id, wait_seconds=None):
+def _serialized(user_id, server_id, wait_seconds=None, shared=False):
     """Cross-process mutex around the read-decide-spawn sequence for one
     (user, server) pair.
 
@@ -262,6 +262,9 @@ def _serialized(user_id, server_id, wait_seconds=None):
     cleanup — pass a short (or zero) value instead of queueing behind a
     spawn that may legitimately hold the lock for a whole cold-start
     handshake.
+
+    `shared` takes the read side, for callers which change no instance: it
+    coexists with relays in flight and only waits for a spawn or a stop.
     """
     wait = LOCK_WAIT_TIMEOUT if wait_seconds is None else wait_seconds
     _ensure_state_dir()
@@ -269,7 +272,7 @@ def _serialized(user_id, server_id, wait_seconds=None):
     with open(_lock_path(user_id, server_id), "w") as lock_file:
         while True:
             try:
-                fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(lock_file, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
                 if time.monotonic() >= deadline:
@@ -942,6 +945,39 @@ def _expand_user_macros(env, paths, server_name, user_id):
     return config_macros.expand_user_env(env, values)
 
 
+def _reusable_port(user_id, server_id, server_name, command, args, env):
+    """(port, None) of an instance which can be handed out as it is, else
+    (None, stamp) and the caller takes the exclusive lock; `stamp` is the
+    health stamp of an instance which has just failed its probe, so that it
+    is not probed (and waited for) twice.
+
+    A relay holds the pair's lock shared for as long as it lasts, so asking
+    for it exclusively would make every new request wait for the longest tool
+    call running on the same server - and give up after LOCK_WAIT_TIMEOUT.
+    Nothing here starts, stops or reconfigures an instance."""
+    from . import config_macros
+
+    # The key may have to be minted, which needs the exclusive lock.
+    if "MCPRACK_LLM_KEY" in config_macros.user_macro_names(env):
+        return None, None
+    with _serialized(user_id, server_id, shared=True):
+        paths = _paths(user_id, server_id)
+        env = _expand_user_macros(env, paths, server_name, user_id)
+        if not _pid_running(_read_pid(paths["pid"])):
+            return None, None
+        desired = json.dumps(_desired_config(server_name, command, args, env), sort_keys=True)
+        if _read_text(paths["meta"]) != desired:
+            return None, None
+        port = _read_port(paths["port"]) or _port_for(user_id, server_id)
+        healthy_at = _read_float(paths["healthy_at"])
+        if healthy_at is None or (time.time() - healthy_at) >= HEALTH_RECHECK_INTERVAL:
+            if not _probe_upstream_health(port):
+                return None, healthy_at
+            _write_private(paths["healthy_at"], str(time.time()))
+        _write_private(paths["last_used"], str(int(time.time())))
+        return port, None
+
+
 def ensure_user_server_proxy(user_id, server_id, server_name, command, args, env, server=None):
     """Return the port of a live proxy for this (user, server), starting or
     restarting it as needed, and raise UserProxyError when it will not come
@@ -966,6 +1002,10 @@ def ensure_user_server_proxy(user_id, server_id, server_name, command, args, env
     # server.env_var_names/env_config alone would miss them.
     args = _effective_args(server, args, env_keys=(env or {}).keys())
     _reap_children()
+
+    port, dead_stamp = _reusable_port(user_id, server_id, server_name, command, args, env)
+    if port is not None:
+        return port
 
     with _serialized(user_id, server_id):
         paths = _paths(user_id, server_id)
@@ -993,7 +1033,8 @@ def ensure_user_server_proxy(user_id, server_id, server_name, command, args, env
             # before handing it out again, so an upstream that started failing
             # sometime after it was last proven to work gets caught and
             # restarted here instead of failing unpredictably per-request.
-            if _probe_upstream_health(port):
+            failed_already = dead_stamp is not None and healthy_at == dead_stamp
+            if not failed_already and _probe_upstream_health(port):
                 _write_private(paths["healthy_at"], str(time.time()))
                 _write_private(paths["last_used"], str(int(time.time())))
                 return port

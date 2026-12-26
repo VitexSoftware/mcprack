@@ -104,6 +104,28 @@ def test_reuse_reprobes_after_recheck_interval_and_restarts_on_failure(state_dir
     mock_stop.assert_called()
 
 
+def test_healthy_instance_is_reused_while_a_call_is_in_flight(state_dir, monkeypatch):
+    """A relay holds the shared guard for its whole duration (vitex#404)."""
+    kwargs = dict(user_id=1, server_id=11, server_name="busy", command="/bin/busy-mcp", args=[], env={})
+    with patch("mcprack.user_proxy.subprocess.Popen", return_value=_fake_proc()), \
+         patch("mcprack.user_proxy._probe_upstream_health", return_value=True), \
+         patch("mcprack.user_proxy._pid_running", return_value=False):
+        port = user_proxy.ensure_user_server_proxy(**kwargs)
+
+    monkeypatch.setattr(user_proxy, "LOCK_WAIT_TIMEOUT", 0.2)
+    paths = user_proxy._paths(1, 11)
+    with user_proxy.relay_guard(1, 11), \
+         patch("mcprack.user_proxy._pid_running", return_value=True), \
+         patch("mcprack.user_proxy._probe_upstream_health", return_value=True):
+        assert user_proxy.ensure_user_server_proxy(**kwargs) == port
+        # also when the health check is due
+        paths["healthy_at"].write_text("0")
+        assert user_proxy.ensure_user_server_proxy(**kwargs) == port
+        # a changed configuration needs a restart, which waits for the call
+        with pytest.raises(user_proxy.UserProxyError, match="lock wait exceeded"):
+            user_proxy.ensure_user_server_proxy(**{**kwargs, "env": {"A": "b"}})
+
+
 def test_concurrent_requests_for_same_key_only_spawn_once(state_dir):
     """Regression test for GitHub issue #1: two near-simultaneous cold
     requests for the same (user, server) pair used to race past each

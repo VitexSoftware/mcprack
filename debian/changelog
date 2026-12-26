@@ -1,5 +1,7 @@
 mcprack (1.14.0-1) UNRELEASED; urgency=medium
 
+  * A healthy MCP server is reused while a long tool call runs on it, instead
+    of the new request giving up on the lock. Refs vitex#404
   * LLM gateway: model synchronisation takes the context window of local
     models from llama.cpp (ctx-size per parallel slot) where none is set.
   * LLM gateway: vision of local models follows what llama.cpp reports.
