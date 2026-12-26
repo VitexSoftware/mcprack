@@ -2035,6 +2035,7 @@ the catalog on `apt install`.
 
 - [AbraFlexi](https://github.com/VitexSoftware/mcp-server-abraflexi) — AbraFlexi accounting: invoices, contacts, bank, price list (`mcp-server-abraflexi` + companion)
 - [Blender](https://github.com/Vitexus/mcp-server-blender) — drive Blender scenes and assets (`mcp-server-blender`)
+- [Sculta](https://github.com/Vitexus/mcp-server-sculta) — headless 3D modelling and CAD export (`mcp-server-sculta`)
 - [Casebook](https://github.com/VitexSoftware/mcp-server-casebook) — shared case memory for agents: observations, hypotheses, actions, outcomes, approved playbooks (`mcp-server-casebook` + companion; Python; SQLite or PostgreSQL; read-only by default via companion)
 - [CC Token Saver](https://github.com/Vitexus/mcp-server-cc-token-saver) — offload small tasks to a local LLM to save tokens (`mcp-server-cc-token-saver` + companion)
 - [CNB Cache](https://github.com/Spoje-NET/mcp-server-cnb-cache) — Czech National Bank exchange rates, conversions and history from a [cnb-cache](https://github.com/Spoje-NET/CNB-Cache) instance (`mcp-server-cnb-cache` + companion; Python; read-only)

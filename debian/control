@@ -88,6 +88,8 @@ Suggests:
  mcp-server-abraflexi,
  mcp-server-adb,
  mcp-server-blender,
+ mcp-server-sculta,
+ mcprack-mcp-server-sculta,
  mcp-server-casebook,
  mcp-server-cc-token-saver,
  mcp-server-cnb-cache,

@@ -39,6 +39,8 @@ _DENIED_EXACT = frozenset(
     {
         # what the filesystem server may reach and change: an admin's decision
         "FS_ROOT", "FS_READONLY",
+        # the same for the Sculta server, and the Blender program it runs
+        "SCULTA_MCP_ROOT", "SCULTA_MCP_LOG", "SCULTA_READ_ONLY", "BLENDER_BIN",
         # lookup / shell behaviour
         "PATH", "HOME", "SHELL", "USER", "LOGNAME", "IFS", "ENV", "BASH_ENV", "CDPATH", "GLOBIGNORE",
         "PS4", "PROMPT_COMMAND", "LOCPATH", "NLSPATH", "HOSTALIASES", "RES_OPTIONS", "TMPDIR", "TMP", "TEMP",
