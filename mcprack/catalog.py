@@ -2,6 +2,7 @@ import json
 import http.client
 import logging
 import math
+import os
 import re
 import socket
 import time
@@ -202,6 +203,15 @@ def _parse_composition_token(token):
 # server registration.
 _PROXY_REQUEST_TIMEOUT = 10  # seconds
 _PROXY_STREAM_IDLE_TIMEOUT = 60
+# A stream that carries nothing but keep-alive comments never trips the idle
+# timeout above, yet it holds a gunicorn thread all along (vitex#414).
+# MCP_PROXY_STREAM_SILENCE_TIMEOUT overrides it; a server's own longer request
+# timeout wins, so a slow tool call is not cut off before its answer.
+_PROXY_STREAM_SILENCE_TIMEOUT = float(os.environ.get("MCP_PROXY_STREAM_SILENCE_TIMEOUT", "300"))
+# Stateless MCP's request for a stream of change notifications. It lasts for as
+# long as the client lives, so a handful of clients would take every thread.
+_REFUSED_METHODS = frozenset({"subscriptions/listen"})
+_JSONRPC_METHOD_NOT_FOUND = -32601
 # A buffered (non-SSE) answer is read into memory before it is passed on. The
 # timeout bounds how long a backend may take, not how much it may send: without
 # a cap one hostile or broken backend could make a worker hold gigabytes
@@ -284,9 +294,9 @@ def _jsonrpc_request_id(body):
     return data.get("id") if isinstance(data, dict) else None
 
 
-def _jsonrpc_error_response(request_id, message, status=502):
+def _jsonrpc_error_response(request_id, message, status=502, code=-32000):
     payload = json.dumps(
-        {"jsonrpc": "2.0", "id": request_id, "error": {"code": -32000, "message": message}}
+        {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
     ).encode()
     return Response(payload, status=status, mimetype="application/json")
 
@@ -360,6 +370,31 @@ def _log_relay_failure(server_name, body, status=None, reason=None):
     )
 
 
+class _SseLines:
+    """Tells events from keep-alive comments in a stream cut at any byte."""
+
+    def __init__(self):
+        self._at_line_start = True
+        self._ignored = False
+
+    def carry_event(self, chunk):
+        found = False
+        for line in chunk.splitlines(keepends=True):
+            if self._at_line_start:
+                # a comment, or the blank line that ends a comment or an event
+                self._ignored = line.startswith((b":", b"\r", b"\n"))
+            found = found or not self._ignored
+            self._at_line_start = line.endswith((b"\r", b"\n"))
+        return found
+
+
+def _stream_silence_limit(conn):
+    timeout = getattr(conn, "timeout", None)
+    if not isinstance(timeout, (int, float)):
+        timeout = 0
+    return max(_PROXY_STREAM_SILENCE_TIMEOUT, timeout)
+
+
 def _relay_request(conn, path, extra_headers=None, server_name=None, transport="http"):
     """Forward the current Flask request onto an already-open http.client
     connection at `path`, and translate the upstream response (or a
@@ -371,6 +406,13 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
     server) - so both get the same timeout, header-stripping, and telemetry
     handling."""
     body = request.get_data()
+    method = _jsonrpc_method(body)
+    if method in _REFUSED_METHODS:
+        conn.close()
+        # 404 with -32601 is how the transport says "no such method here"
+        return _jsonrpc_error_response(
+            _jsonrpc_request_id(body), "Method not found", status=404, code=_JSONRPC_METHOD_NOT_FOUND
+        )
     headers = {
         key: value
         for key, value in request.headers.items()
@@ -396,13 +438,26 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
                 if conn.sock is not None:
                     conn.sock.settimeout(_PROXY_STREAM_IDLE_TIMEOUT)
 
+                silence_limit = _stream_silence_limit(conn)
+                user_id = getattr(g, "mcprack_relay_user_id", "?")  # the generator has no request context
+
                 def stream_response():
+                    lines = _SseLines()
+                    last_event = time.monotonic()
                     try:
                         while True:
                             chunk = upstream.read1(65536)
                             if not chunk:
                                 break
                             yield chunk
+                            if lines.carry_event(chunk):
+                                last_event = time.monotonic()
+                            elif time.monotonic() - last_event >= silence_limit:
+                                logger.warning(
+                                    "MCP stream for '%s' closed for user %s (%s): no event for %.0f s",
+                                    server_name, user_id, method or "?", silence_limit,
+                                )
+                                break
                     except (OSError, http.client.HTTPException):
                         logger.warning("MCP stream for '%s' disconnected", server_name)
                     finally:
@@ -1456,7 +1511,8 @@ def _serve_user_composition(user, preset=None):
     # more, instead of cutting it off at the relay's default.
     timeout = max(_composition_request_timeout(server) for server in servers) + 5
     if request.method == "GET":
-        return _forward_to_user_proxy(port, server_name="aggregate", timeout=timeout)
+        # the same endless stream a single server's GET is refused for
+        return Response(status=405, headers={"Allow": "POST, DELETE", "Cache-Control": "no-store"})
     with composition_proxy.relay_guard(user.id, preset_id):
         return _forward_to_user_proxy(port, server_name="aggregate", timeout=timeout)
 

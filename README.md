@@ -1347,6 +1347,14 @@ sync` (vitex#218).
 - Size: total threads (workers × `GUNICORN_THREADS`) ≥ concurrent aggregate
   users × (1 + 3 × their servers), plus the web UI.
 
+A relayed event stream holds its thread until it ends. mcprack therefore
+refuses `subscriptions/listen` (the notification stream of MCP 2026-07-28;
+clients do not learn of a changed tool list until they ask again) and closes a
+stream that carries nothing but keep-alive comments for
+`MCP_PROXY_STREAM_SILENCE_TIMEOUT` seconds (default 300). A tool call that runs
+longer without sending progress needs a higher request timeout on its server,
+which also extends this limit.
+
 One URL per server is still available (`/proxy/mcp/<token>/<server_id>`, or
 `/proxy/mcp/<server_id>` with a Bearer credential): add `?mode=servers` to
 `/download/<client>`, `/view/<client>` or `GET /api/v1/me/config/<client>`,

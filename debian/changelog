@@ -2,6 +2,10 @@ mcprack (1.14.0-1) UNRELEASED; urgency=medium
 
   * Security: users can no longer override SCULTA_MCP_ROOT, SCULTA_MCP_LOG,
     SCULTA_READ_ONLY and BLENDER_BIN. Refs vitex#408
+  * Endless notification streams no longer take up all gunicorn threads:
+    subscriptions/listen is refused, streams with only keep-alives are closed
+    after MCP_PROXY_STREAM_SILENCE_TIMEOUT, and GET on the aggregate answers
+    405. Refs vitex#414
   * A healthy MCP server is reused while a long tool call runs on it, instead
     of the new request giving up on the lock. Refs vitex#404
   * LLM gateway: model synchronisation takes the context window of local

@@ -179,6 +179,8 @@ def _child_environment():
     # to write.
     env.setdefault("LANG", "C.UTF-8")
     env["PYTHONIOENCODING"] = "utf-8"
+    # The relay refuses subscriptions/listen (vitex#414): do not offer it.
+    env["FASTMCP_ENABLE_SUBSCRIPTIONS_LISTEN"] = "false"
     return env
 
 
