@@ -157,6 +157,7 @@ REVIEWED_SAFE = {
     "chat.complete": "asks the advertised LLM on behalf of the caller; nothing is stored",
     "api.chat_complete": "asks the advertised LLM on behalf of the caller; nothing is stored",
     "api.chat_tool": "runs a tool through the caller's own chat relay; the view refuses persistent approvals in demo mode",
+    "api.groups_prepare": "starts the servers of a group the caller can already chat with, through their own relay",
     "chat.context": "estimates the caller's context usage; nothing is stored",
     "chat.compact": "asks the advertised LLM to summarize the caller's own conversation; nothing is stored",
     "chat.tool": "runs a tool through the caller's own chat relay; the view refuses persistent approvals in demo mode",

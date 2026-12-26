@@ -426,6 +426,8 @@ def _user_tools(user, servers, refresh=False, cap=True):
     Each server is
     listed through its own chat relay, in parallel, and cached briefly per
     (user, token version, server) so a chat turn does not cold-list them."""
+    from . import group_prepare  # imports this module
+
     now = time.monotonic()
     version = user.token_version or 0
     limit = int(current_app.config.get("CHAT_MAX_TOOLS", MAX_TOOLS))
@@ -439,7 +441,8 @@ def _user_tools(user, servers, refresh=False, cap=True):
             failed = _tools_errors.get(key)
             if hit and not refresh and hit[0] > now:
                 found[server.id] = (hit[1], hit[2])
-            elif failed and not refresh and failed[0] > now:
+            elif (failed and not refresh and failed[0] > now
+                  and not group_prepare.ready_since(user.id, server.id, failed[2])):
                 errors[server.name] = failed[1]
             else:
                 missing.append(server)
@@ -470,7 +473,8 @@ def _user_tools(user, servers, refresh=False, cap=True):
             except probe.McpCallError as exc:
                 errors[server.name] = str(exc)
                 with _tools_lock:
-                    _tools_errors[(user.id, version, server.id, limit)] = (now + TOOLS_ERROR_TTL_SECONDS, str(exc))
+                    _tools_errors[(user.id, version, server.id, limit)] = (
+                        now + TOOLS_ERROR_TTL_SECONDS, str(exc), time.time())
                 continue
             found[server.id] = (tools, incomplete)
             with _tools_lock:

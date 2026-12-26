@@ -6,6 +6,8 @@ mcprack (1.14.0-1) UNRELEASED; urgency=medium
     subscriptions/listen is refused, streams with only keep-alives are closed
     after MCP_PROXY_STREAM_SILENCE_TIMEOUT, and GET on the aggregate answers
     405. Refs vitex#414
+  * API: POST /api/v1/groups/<id>/prepare starts the servers of a group in
+    the background and reports the state of each. Refs vitex#405
   * A healthy MCP server is reused while a long tool call runs on it, instead
     of the new request giving up on the lock. Refs vitex#404
   * LLM gateway: model synchronisation takes the context window of local

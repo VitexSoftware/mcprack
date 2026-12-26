@@ -999,6 +999,48 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /groups/{groupId}/prepare:
+    post:
+      operationId: prepareGroup
+      tags: [chat]
+      summary: Start the group's MCP servers and report the state of each
+      description: >
+        Returns at once; servers start in the background. Repeat the call every
+        few seconds while `pending` is true. A server which `failed` is started
+        again by a call made a minute or more later, and an idle one may be
+        stopped, so `ready` is not permanent. Servers of the group which its
+        chat leaves out are not listed. Needs the `chat:access` scope.
+      parameters:
+        - {name: groupId, in: path, required: true, schema: {type: integer}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      pending: {type: boolean}
+                      servers:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            server_id: {type: integer}
+                            name: {type: string}
+                            label: {type: string}
+                            state: {type: string, enum: [starting, ready, failed]}
+                            error: {type: string}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /chat/complete:
     post:
       operationId: chatCompleteWithGroup

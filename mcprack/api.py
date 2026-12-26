@@ -1612,6 +1612,21 @@ def groups_delete(group_id):
     return api_ok({"deleted": group_id})
 
 
+@bp.route("/groups/<int:group_id>/prepare", methods=["POST"])
+@api_login_required
+@api_scope_required("chat:access")
+@limiter.limit(lambda: current_app.config.get("CHAT_TOOL_RATE_LIMIT", "120 per minute"))
+def groups_prepare(group_id):
+    """Start the group's servers in the background and report where each is."""
+    from . import chat, group_prepare
+
+    preset = next((p for p in chat._visible_presets(current_user) if p.id == group_id), None)
+    if preset is None:
+        return api_error(404, "not_found", "no such group")
+    servers = group_prepare.prepare(current_user, chat._scope_servers(current_user, list(preset.server_ids)))
+    return api_ok({"servers": servers, "pending": any(s["state"] == "starting" for s in servers)})
+
+
 @bp.route("/chat/complete", methods=["POST"])
 @api_login_required
 @api_scope_required("chat:access")

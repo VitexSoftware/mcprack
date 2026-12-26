@@ -5,10 +5,12 @@ The browser chat at /chat/api/* stays session-only; the /api/v1 routes require
 the chat:access scope so a proxy:access token cannot reach the chat relay."""
 
 import json
+import time
+from types import SimpleNamespace
 
 import pytest
 
-from mcprack import chat
+from mcprack import chat, group_prepare, user_proxy
 from mcprack.extensions import db
 from mcprack.models import (
     ApiToken,
@@ -228,3 +230,45 @@ def test_group_lists_the_servers_its_chat_leaves_out(app, client, erin):
     UserServerSelection.query.filter_by(user_id=erin["user"], server_id=other).delete()
     db.session.commit()
     assert inactive() == ["Netbox"]
+
+
+def test_prepare_reports_each_server_and_clears_the_cached_error(app, client, erin, tmp_path, monkeypatch):
+    monkeypatch.setattr(user_proxy, "STATE_DIR", tmp_path / "proxies")
+    monkeypatch.setattr(user_proxy, "running_proxy_port", lambda user_id, server_id: 1234)
+    jobs = []
+    monkeypatch.setattr(group_prepare, "_pool", SimpleNamespace(submit=lambda *job: jobs.append(job)))
+    sid = db.session.get(McpServer, 1).id
+    other = _second_server(app, erin["user"])
+    group_id = _group(app, erin["user"], "Ops", [sid, other])
+    headers = _token(app, erin["user"])
+    url = f"/api/v1/groups/{group_id}/prepare"
+
+    def states():
+        data = client.post(url, headers=headers).get_json()["data"]
+        return data["pending"], {s["name"]: (s["state"], s["error"]) for s in data["servers"]}
+
+    assert states() == (True, {"zabbix": ("starting", ""), "netbox": ("starting", "")})
+    assert states()[0] is True and len(jobs) == 2  # not started twice
+
+    def list_tools(url, timeout, limit):
+        if url.endswith(failing):
+            raise chat.probe.McpCallError("did not start")
+        return [], False
+
+    netbox_url = next(job[4] for job in jobs if job[2] == other)
+    failing = netbox_url
+    monkeypatch.setattr(chat, "_list_tools", list_tools)
+    before = time.time() - 1
+    for job in jobs:
+        job[0](*job[1:])
+    assert states() == (False, {"zabbix": ("ready", ""), "netbox": ("failed", "did not start")})
+    assert len(jobs) == 2  # a fresh failure is not retried at once
+    assert group_prepare.ready_since(erin["user"], sid, before)
+    assert not group_prepare.ready_since(erin["user"], other, before)
+
+    # an idle proxy which has been stopped is started again
+    monkeypatch.setattr(user_proxy, "running_proxy_port", lambda user_id, server_id: None)
+    assert states()[1]["zabbix"] == ("starting", "")
+
+    assert client.post(url, headers=_token(app, erin["user"], ["proxy:access"])).status_code == 403
+    assert client.post("/api/v1/groups/999/prepare", headers=headers).status_code == 404
