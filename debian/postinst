@@ -188,6 +188,9 @@ PROXY_TOKEN_MAX_AGE_SECONDS=7776000
 # Aggregate tool names are <tool_prefix>__<tool>; the old <name>_<id>_<tool>
 # names stay callable while this is true (vitex#218). Set false once clients moved.
 #AGGREGATE_LEGACY_TOOL_NAMES=true
+# mcprack__find_tools / call_read_tool / call_tool in every aggregate, for
+# clients that keep an old tool list.
+#AGGREGATE_STABLE_TOOLS=true
 #CHAT_TOOL_APPROVAL_DAYS=90
 
 # --- Branding ---

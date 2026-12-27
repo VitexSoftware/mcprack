@@ -1,5 +1,11 @@
 mcprack (1.14.0-1) UNRELEASED; urgency=medium
 
+  * Aggregate: every group also offers mcprack__find_tools,
+    mcprack__call_read_tool and mcprack__call_tool, so a client that keeps an
+    old tool list reaches the tools the group has now. Switch:
+    AGGREGATE_STABLE_TOOLS (default true). The tool prefix "mcprack" is
+    reserved; a server that had it is renamed. Refresh connected connectors
+    once after the upgrade.
   * A request no longer fails with "ExceptionGroup" when clients of both MCP
     eras use one server at once: the per-server proxy child is now
     mcprack.stdio_proxy (one stdio backend per era) instead of "fastmcp run".

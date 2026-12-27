@@ -372,6 +372,9 @@ class Config:
     # Seconds the per-user aggregate waits for one backend before it answers
     # without it (composition_proxy.configured_backend_timeout).
     MCPRACK_COMPOSITION_BACKEND_TIMEOUT = os.environ.get("MCPRACK_COMPOSITION_BACKEND_TIMEOUT", "")
+    # The three fixed tools mcprack__find_tools / call_read_tool / call_tool of
+    # every aggregate (stable_tools.py).
+    AGGREGATE_STABLE_TOOLS = os.environ.get("AGGREGATE_STABLE_TOOLS", "true")
     # Transition to stable aggregate tool names (vitex#218): tools/list shows
     # only `<prefix>__<tool>`, tools/call still accepts the old
     # `<name>_<id>_<tool>` while this is true. Turn off once clients moved.
