@@ -56,6 +56,13 @@ not in the composition. Consequences:
   response, so one hung server cannot stall `tools/list`. The relay in front
   of the aggregate waits that long + 5s; every other relay keeps the fixed
   `_PROXY_REQUEST_TIMEOUT` (10s);
+- every aggregate also offers the fixed tools `mcprack__find_tools`,
+  `mcprack__call_read_tool` and `mcprack__call_tool` (`stable_tools.py`, off
+  with `AGGREGATE_STABLE_TOOLS=false`, passed to the child in its config file),
+  for clients that keep an old `tools/list`. `_aggregate_guard` appends them to
+  a non-empty list only, answers `find_tools` itself and rewrites a call of the
+  other two into the direct call. `readOnlyHint` comes from the backend, so it
+  is no security boundary. `tool_prefix` `mcprack` is reserved;
 - no usable server → `403`; every backend failing → JSON-RPC error on
   `tools/list` ("None of the N MCP servers … answered"), not an empty list.
   Each backend's client is a `NamespacedClient` (`_namespaced_client`) that

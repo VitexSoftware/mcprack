@@ -136,6 +136,7 @@ def test_the_child_gets_its_timeout_in_the_config_and_writes_a_log(app, monkeypa
             7, [{"namespace": "a_1", "url": "http://127.0.0.1:9/mcp"}], "fp"
         )
 
+    assert seen["config"]["stable_tools"] is True
     paths = composition_proxy._paths(7)
     assert seen["stdout"] not in (subprocess.DEVNULL, None)
     assert seen["stderr"] == seen["stdout"]

@@ -1248,7 +1248,7 @@ theirs from their name during the upgrade (`add_server_tool_prefix`).
 
 - It is shown as `tool_prefix` in `GET /api/v1/admin/servers/<id>` and can be
   changed with `PUT` (`^[a-z][a-z0-9_]{0,23}$`, no `__`, not ending in `_`,
-  unique; `409` on a clash). Changing it renames every tool of that server for
+  unique; `409` on a clash; `mcprack` is reserved). Changing it renames every tool of that server for
   all clients - the answer carries a warning and the change is audited.
 - A tool name longer than 64 characters or with characters clients refuse
   (`^[a-zA-Z0-9_-]{1,64}$`) is listed shortened, with 6 hex characters of its
@@ -1259,6 +1259,35 @@ theirs from their name during the upgrade (`add_server_tool_prefix`).
   … used`) while `AGGREGATE_LEGACY_TOOL_NAMES=true` (default). Turn it off in
   `/etc/mcprack/env` once the clients have moved.
 - The per-server URLs (`?mode=servers`) and the web chat are unaffected.
+
+### Stable tools of the aggregate
+
+A group keeps its URL while its servers change, but some clients remember the
+`tools/list` they got first, and the aggregate cannot tell them to ask again
+(it has no notification stream). So next to the servers' tools every aggregate
+offers three that never change:
+
+| Tool | Annotations | What it does |
+|---|---|---|
+| `mcprack__find_tools` | read-only | Searches the tools the aggregate has now, by name and description (`query`, `server` = tool prefix, `limit`: default 10, at most 50). Returns name, description, `inputSchema` and annotations, how many matches were `omitted` and which servers were `unavailable`. |
+| `mcprack__call_read_tool` | read-only | Calls a tool (`name`, `arguments`) only if its server marks it `readOnlyHint: true` - a tool without the annotation counts as writing. |
+| `mcprack__call_tool` | destructive | Calls any tool of the aggregate. |
+
+There are two call tools because clients grant permissions per tool name:
+allowing reads for good must not allow changes. The annotations come from the
+MCP servers themselves, so they guide permission prompts but are **not a
+security boundary** - every call still goes through the server's own relay
+(ACL, subscription, credentials, time limit, audit), exactly as a direct call,
+and its result (images, `structuredContent`, `isError`) is passed on unchanged.
+A client that allows `mcprack__call_tool` allows every tool of the aggregate,
+whatever it decided for the single tools.
+
+After the upgrade, refresh an already connected connector **once**, so that it
+learns about these three tools. `AGGREGATE_STABLE_TOOLS=false` in
+`/etc/mcprack/env` switches them off. The `mcprack` tool prefix is reserved for
+them: a server that already had it gets another one (`mcprack_2`) when its
+aggregate is next used, which renames its tools for all clients (logged as a
+warning).
 
 ### Aggregate presets (several aggregate URLs per user)
 
@@ -1273,10 +1302,9 @@ also an aggregate endpoint of its own:
 /proxy/mcp/aggregate/<token>/p/<preset_id>  # signed path token, as the full aggregate
 ```
 
-- It serves the preset's servers **that the user may use** (ACL, enabled),
-  whether or not they are subscribed: a group is limited by the ACL, not by
-  the subscription, and never changes the subscription. No usable server in
-  it → `403`.
+- It serves the preset's servers that the user **has subscribed to** and may
+  use (ACL, enabled). A member that is not subscribed is inactive and left
+  out. A group never changes the subscription. No usable server in it → `403`.
 - A preset someone else owns is usable when it is shared with the user
   (`users`) or with everybody (`all`); otherwise `404`.
 - Tool names are the same `<tool_prefix>__<tool>` as in the full aggregate,

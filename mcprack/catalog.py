@@ -1389,15 +1389,22 @@ def _legacy_tool_names_enabled():
 
 
 def _ensure_tool_prefixes(servers):
-    """A row written straight into the database may lack its prefix."""
+    """A row written straight into the database may lack its prefix, and one
+    from before the prefix was reserved may carry the stable tools' own."""
     from . import tool_prefix as tool_prefix_rules
 
-    missing = [server for server in servers if not server.tool_prefix]
+    missing = [s for s in servers if not s.tool_prefix or s.tool_prefix in tool_prefix_rules.RESERVED]
     if not missing:
         return
     taken = {row[0] for row in db.session.query(McpServer.tool_prefix).filter(McpServer.tool_prefix.isnot(None))}
     for server in missing:
+        old = server.tool_prefix
         server.tool_prefix = tool_prefix_rules.unique(server.name, taken)
+        if old:
+            logger.warning(
+                "tool_prefix %s of MCP server %s is reserved; renamed to %s - every aggregate tool of this "
+                "server has a new name", old, server.name, server.tool_prefix,
+            )
         taken.add(server.tool_prefix)
     db.session.commit()
 
@@ -1411,6 +1418,7 @@ def _composition_fingerprint(user, servers, preset_id=None):
         "servers": [(server.id, server.name, server.tool_prefix) for server in servers],
         "request_timeouts": [(server.id, _composition_request_timeout(server)) for server in servers],
         "legacy_tool_names": _legacy_tool_names_enabled(),
+        "stable_tools": composition_proxy.configured_stable_tools(),
         "signing_keys": [hashlib.sha256(key.encode()).hexdigest() for key in _signing_keys()],
         "token_window": int(time.time() // max_age) if max_age and max_age > 0 else None,
     }
@@ -1454,12 +1462,10 @@ def _usable_preset(user, preset_id):
 
 def _serve_user_composition(user, preset=None):
     """Serve `user`'s aggregate: every server they selected or, with `preset`,
-    the servers the preset names that the user may use (enabled and permitted
-    by the ACL). A named group is a self-contained set (e.g. for a small local
-    model, one agent's task, or one an administrator predefined), so it does
-    not depend on what the user subscribed to on /servers - but it never
-    reaches a server the ACL denies, and it never changes the selection
-    (vitex#197)."""
+    those of them the preset names. A named group narrows the subscription
+    (e.g. for a small local model or one agent's task): a member the user does
+    not subscribe to is inactive and left out, as is one that is disabled or
+    that the ACL denies. A group never changes the selection (vitex#197)."""
     g.mcprack_relay_user_id = user.id
     _warn_if_single_threaded()
     try:
