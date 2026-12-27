@@ -148,7 +148,6 @@ def test_the_spawn_failure_for_a_broken_stream_reaches_the_user_as_a_class_not_a
 
     with patch("mcprack.user_proxy.subprocess.Popen", return_value=proc), \
          patch("mcprack.user_proxy.http.client.HTTPConnection") as connection, \
-         patch("mcprack.user_proxy._resolve_fastmcp_bin", return_value="/usr/bin/fastmcp"), \
          patch("mcprack.user_proxy._pid_running", return_value=False), patch("mcprack.user_proxy._stop_pid"):
         connection.return_value.getresponse.return_value = response
         with pytest.raises(user_proxy.UserProxyError) as caught:

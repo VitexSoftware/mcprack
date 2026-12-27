@@ -1,5 +1,10 @@
 mcprack (1.14.0-1) UNRELEASED; urgency=medium
 
+  * A request no longer fails with "ExceptionGroup" when clients of both MCP
+    eras use one server at once: the per-server proxy child is now
+    mcprack.stdio_proxy (one stdio backend per era) instead of "fastmcp run".
+    FASTMCP_BIN is no longer used. The aggregate reports the reason inside an
+    exception group. Refs vitex#420
   * Security: users can no longer override SCULTA_MCP_ROOT, SCULTA_MCP_LOG,
     SCULTA_READ_ONLY and BLENDER_BIN. Refs vitex#408
   * Endless notification streams no longer take up all gunicorn threads:

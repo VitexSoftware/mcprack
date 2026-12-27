@@ -248,6 +248,16 @@ the July 2026 incident (client got `ECONNREFUSED` on a dead `:3100`). Leave
 The same command-policy check runs again when a process is started, so a row
 written straight into the database cannot bypass it.
 
+## Per-server proxy child
+
+A stdio server runs behind `python -m mcprack.stdio_proxy`, not `fastmcp run`.
+FastMCP refuses to share one stdio transport between clients of different MCP
+eras while it is in use, so the child keeps one transport (one server
+subprocess) per era and closes those not used lately. It uses two private
+FastMCP helpers (`_mirror_front_era_mode`, `_create_client_factory`); run
+`tests/test_stdio_proxy.py` after a FastMCP upgrade. On a developer machine
+check `which -a fastmcp python3`: an old pipx `fastmcp` hides this behaviour.
+
 ## LLM gateway upstreams
 
 `llm_gateway.upstreams()` knows two providers: `local` (`LLM_UPSTREAM_*`) and

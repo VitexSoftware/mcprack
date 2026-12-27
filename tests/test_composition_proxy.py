@@ -430,3 +430,9 @@ def test_stateless_composition_ignores_a_stale_session_id():
     assert response.status_code == 200, response.text
     assert "Session not found" not in response.text
     assert "cnb_cache__ping" in response.text
+
+
+def test_failure_reasons_look_inside_an_exception_group():
+    inner = RuntimeError("This stdio transport has a live session")
+    group = ExceptionGroup("unhandled errors in a TaskGroup", [ExceptionGroup("nested", [inner])])
+    assert composition_proxy._failure_reason(group) == "RuntimeError: This stdio transport has a live session"

@@ -275,8 +275,7 @@ def _fail_start(state_dir, kind, detail="", popen_error=None):
     popen = patch("mcprack.user_proxy.subprocess.Popen", side_effect=popen_error) if popen_error else \
         patch("mcprack.user_proxy.subprocess.Popen", return_value=proc)
     with popen, patch("mcprack.user_proxy._probe_upstream_health", side_effect=fake_probe), \
-         patch("mcprack.user_proxy._pid_running", return_value=False), patch("mcprack.user_proxy._stop_pid"), \
-         patch("mcprack.user_proxy._resolve_fastmcp_bin", return_value="/usr/bin/fastmcp"):
+         patch("mcprack.user_proxy._pid_running", return_value=False), patch("mcprack.user_proxy._stop_pid"):
         with pytest.raises(user_proxy.UserProxyError) as caught:
             user_proxy.ensure_user_server_proxy(1, 2, "zabbix", "/bin/zbx", [], {})
     return caught.value, paths

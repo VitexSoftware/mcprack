@@ -369,7 +369,6 @@ class Config:
         "BITWARDENCLI_APPDATA_DIR", "/opt/mcprack/.bw"
     )
     BW_BIN = os.environ.get("BW_BIN", "/usr/bin/bw")
-    FASTMCP_BIN = os.environ.get("FASTMCP_BIN", "")
     # Seconds the per-user aggregate waits for one backend before it answers
     # without it (composition_proxy.configured_backend_timeout).
     MCPRACK_COMPOSITION_BACKEND_TIMEOUT = os.environ.get("MCPRACK_COMPOSITION_BACKEND_TIMEOUT", "")

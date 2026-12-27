@@ -1362,15 +1362,14 @@ or pass `--per-server` to `mcprack user config show|download`. The same
 per-server URL is shown on each subscribed server's card.
 
 The first time a user's client reaches a stdio server, mcprack spawns a
-dedicated `fastmcp` subprocess for that (user, server) pair on demand,
+dedicated proxy subprocess (`python3 -m mcprack.stdio_proxy`) for that (user, server) pair on demand,
 resolving that user's credentials at that exact moment. Each user gets their
 own isolated instance, even for a server several users have selected at once;
 idle instances are cleaned up automatically after 15 minutes. This needs
 `python3-fastmcp` installed (`apt install python3-fastmcp`) — see Admin →
-Proxy instances for a live list of what's running. The binary is located at
-spawn time from `FASTMCP_BIN`, then `PATH`, then `/usr/bin/fastmcp`; set
-`FASTMCP_BIN` in `/etc/mcprack/env` only when fastmcp lives outside the
-system path (a virtualenv, say).
+Proxy instances for a live list of what's running.
+Clients of both MCP eras may use one instance at once: each era gets its own
+server subprocess, and one not used lately is closed after a minute.
 
 Each instance listens on a loopback port derived from the (user, server)
 pair. If that port is already taken — a stale instance, or an unrelated

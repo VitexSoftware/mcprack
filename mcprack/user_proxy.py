@@ -6,10 +6,10 @@ import json
 import logging
 import os
 import re
-import shutil
 import signal
 import socket
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -57,7 +57,7 @@ HEALTH_RECHECK_INTERVAL = 30  # seconds
 # indefinitely or take an unpredictable number of seconds depending on
 # fastmcp's own internal retry timing.
 #
-# A cold `fastmcp run ... --transport http` takes several seconds just to
+# A cold proxy child (mcprack.stdio_proxy) takes several seconds just to
 # finish starting Uvicorn and bind its port before it can answer this probe
 # at all -- and a server whose own MCP implementation makes an outbound
 # call as part of its own startup (e.g. an auth handshake against a remote
@@ -469,7 +469,7 @@ def _stop_pid(pid, timeout=3.0):
 
     def _send_signal(sig):
         """Signal the whole process group, falling back to the pid alone.
-        fastmcp runs with start_new_session=True so its process group is
+        The proxy child runs with start_new_session=True so its process group is
         pid; signalling the group is what stops the stdio MCP server it
         spawned from being orphaned."""
         # killpg(pid) only means "the instance's group" when the instance leads
@@ -643,31 +643,6 @@ def _clear_state_files(paths):
             pass
 
 
-def _resolve_fastmcp_bin():
-    """Explicit FASTMCP_BIN, else PATH, else the Debian package location.
-    Tested for executability rather than mere existence, and raising instead
-    of returning a guess: Popen on a missing path raises FileNotFoundError,
-    which callers that only catch UserProxyError would turn into a 500."""
-    from flask import current_app
-    try:
-        cfg = current_app.config.get("FASTMCP_BIN")
-    except Exception:
-        cfg = None
-    if cfg:
-        if os.access(cfg, os.X_OK):
-            return cfg
-        logger.warning("FASTMCP_BIN=%s is not executable; falling back to PATH lookup", cfg)
-    found = shutil.which("fastmcp")
-    if found:
-        return found
-    if os.access("/usr/bin/fastmcp", os.X_OK):
-        return "/usr/bin/fastmcp"
-    raise UserProxyError(
-        "No usable 'fastmcp' executable found - install the python3-fastmcp package, "
-        "or point FASTMCP_BIN in /etc/mcprack/env at it."
-    )
-
-
 def _read_recent_log(log_path, max_lines=20):
     """The tail of an instance's own log, for a startup failure message.
     Never raises: a missing or unreadable log must not replace the real
@@ -772,14 +747,13 @@ def _startup_failure(kind, server_name, paths, detail=""):
 
 
 def _spawn(paths, port, server_name, desired_config, desired_json):
-    """Write the instance's config and start fastmcp on `port`. The config
+    """Write the instance's config and start the proxy child on `port`. The config
     and meta files are written first so a worker that finds the pid can
     tell whether the running instance matches the config it wants."""
     _write_private(paths["config"], json.dumps(desired_config, indent=2))
     _write_private(paths["meta"], desired_json)
     _write_private(paths["port"], str(port))
 
-    fastmcp_bin = _resolve_fastmcp_bin()
     spawn_env = _child_environment()
 
     _reap_children()
@@ -787,17 +761,13 @@ def _spawn(paths, port, server_name, desired_config, desired_json):
         with paths["log"].open("a") as log_file:
             proc = subprocess.Popen(
                 [
-                    fastmcp_bin,
-                    "run",
+                    sys.executable,
+                    "-m",
+                    "mcprack.stdio_proxy",
+                    "--config",
                     str(paths["config"]),
-                    "--transport",
-                    "http",
-                    "--host",
-                    "127.0.0.1",
                     "--port",
                     str(port),
-                    "--log-level",
-                    "INFO",
                 ],
                 stdout=log_file,
                 stderr=log_file,
@@ -809,7 +779,7 @@ def _spawn(paths, port, server_name, desired_config, desired_json):
         # so there is no log to read - the OS error is the whole story.
         _clear_state_files(paths)
         raise UserProxyError(
-            f"Could not launch fastmcp for {server_name}: {exc.strerror or exc}",
+            f"Could not launch the proxy for {server_name}: {exc.strerror or exc}",
             kind="spawn_failed",
             public=f"The MCP server '{server_name}' could not be launched on this host.{_ASK_ADMIN}",
         ) from exc

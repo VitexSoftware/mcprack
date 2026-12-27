@@ -376,6 +376,10 @@ def _failure_reason(exc, limit=300):
     current = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
+        # A task group reports only how many tasks failed; the reason is inside.
+        if isinstance(current, BaseExceptionGroup):
+            current = current.exceptions[0]
+            continue
         text = str(current).strip()
         if text:
             parts.append(f"{type(current).__name__}: {text}")

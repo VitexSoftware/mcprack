@@ -41,7 +41,6 @@ def _spawn(monkeypatch, extra_env=None, app=None, config=None):
     popen.return_value.poll.return_value = None
     popen.return_value.pid = 4242
     with patch("mcprack.user_proxy.subprocess.Popen", popen), \
-            patch("mcprack.user_proxy._resolve_fastmcp_bin", return_value="/usr/bin/fastmcp"), \
             patch("mcprack.user_proxy._probe_upstream_health", return_value=True), \
             patch("mcprack.user_proxy.time.sleep"):
         cfg = user_proxy._desired_config("svc", "/usr/bin/svc", [], {"API_TOKEN": "user-secret"})
