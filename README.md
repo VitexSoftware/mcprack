@@ -1463,6 +1463,12 @@ The relay repeats a request once only when it could not connect at all, or when
 the connection dropped and the method has no side effects (`initialize`, `ping`,
 `*/list`).
 
+The relay's value limits silence on the connection, not the total duration. A
+stdio server that streams its answer sends a keep-alive about every 15 seconds,
+so a value above that does not cut its call off on the server's own URL; there
+`MCP_PROXY_STREAM_SILENCE_TIMEOUT` ends a stream that carries nothing else.
+Through the aggregate the per-server wait of the table bounds the whole call.
+
 The aggregate reaches each of its backends through that server's own relay
 URL on `PUBLIC_BASE_URL` (the request's own address when it is unset), so
 the mcprack host has to be able to connect to its own public address. It
