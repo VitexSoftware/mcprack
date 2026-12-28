@@ -1,5 +1,9 @@
 mcprack (1.14.0-1) UNRELEASED; urgency=medium
 
+  * Management MCP server: tools mcprack_list_groups, mcprack_create_group,
+    mcprack_update_group and mcprack_delete_group. /api/v1/groups can be read
+    with servers:read and changed with selections:manage; groups shared with
+    everybody still need chat:access or admin:write.
   * Aggregate: every group also offers mcprack__find_tools,
     mcprack__call_read_tool and mcprack__call_tool, so a client that keeps an
     old tool list reaches the tools the group has now. Switch:

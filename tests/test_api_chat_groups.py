@@ -272,3 +272,80 @@ def test_prepare_reports_each_server_and_clears_the_cached_error(app, client, er
 
     assert client.post(url, headers=_token(app, erin["user"], ["proxy:access"])).status_code == 403
     assert client.post("/api/v1/groups/999/prepare", headers=headers).status_code == 404
+
+
+def _manage(app, headers, tool, **arguments):
+    with app.app_context():
+        return app.test_client().post(
+            "/mcp/management", headers=headers,
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                  "params": {"name": tool, "arguments": arguments}},
+        ).get_json()
+
+
+def test_management_tools_manage_groups_without_chat_access(app, client, erin):
+    sid = db.session.get(McpServer, 1).id
+    other = _second_server(app, erin["user"])
+    # what the management server's relay and mcprack:manage OAuth tokens grant
+    headers = _token(app, erin["user"], ["servers:read", "selections:manage"])
+
+    created = _manage(app, headers, "mcprack_create_group", name="Graphics", server_ids=[sid])["result"]
+    assert created["isError"] is False
+    group_id = created["structuredContent"]["data"]["group"]["id"]
+
+    updated = _manage(app, headers, "mcprack_update_group", group_id=group_id, server_ids=[sid, other])["result"]
+    group = updated["structuredContent"]["data"]["group"]
+    assert group["name"] == "Graphics" and sorted(group["server_ids"]) == sorted([sid, other])
+
+    listed = _manage(app, headers, "mcprack_list_groups")["result"]["structuredContent"]["data"]
+    assert [g["id"] for g in listed] == [group_id]
+    assert "aggregate_url_signed" not in listed[0]
+
+    # managing groups does not open the chat with their tools
+    assert client.post("/api/v1/chat/tool", headers=headers,
+                       json={"group": group_id, "name": "zabbix_host_get"}).status_code == 403
+    assert client.post(f"/api/v1/groups/{group_id}/prepare", headers=headers).status_code == 403
+
+    assert _manage(app, headers, "mcprack_delete_group", group_id=group_id)["result"]["isError"] is False
+    assert _manage(app, headers, "mcprack_list_groups")["result"]["structuredContent"]["data"] == []
+
+
+def test_management_group_tools_respect_scope_owner_and_subscription(app, client, erin):
+    sid = db.session.get(McpServer, 1).id
+    with app.app_context():
+        stranger = User(username="mallory", auth_type="local")
+        stranger.set_password(PW)
+        unsubscribed = McpServer(name="hidden", label="Hidden", transport="stdio",
+                                 command="/bin/true", enabled=True)
+        db.session.add_all([stranger, unsubscribed])
+        db.session.commit()
+        stranger_id, unsubscribed_id = stranger.id, unsubscribed.id
+    foreign = _group(app, stranger_id, "Foreign", [sid])
+
+    read_only = _token(app, erin["user"], ["servers:read"])
+    assert "error" in _manage(app, read_only, "mcprack_create_group", name="X", server_ids=[sid])
+
+    headers = _token(app, erin["user"], ["servers:read", "selections:manage"])
+    assert _manage(app, headers, "mcprack_update_group", group_id=foreign, name="Mine")["result"]["isError"] is True
+    assert _manage(app, headers, "mcprack_delete_group", group_id=foreign)["result"]["isError"] is True
+    assert _manage(app, headers, "mcprack_create_group", name="X",
+                   server_ids=[unsubscribed_id])["result"]["isError"] is True
+
+
+def test_group_for_everybody_needs_more_than_selections_manage(app, client, erin):
+    sid = db.session.get(McpServer, 1).id
+    with app.app_context():
+        db.session.get(User, erin["user"]).is_admin = True
+        db.session.commit()
+    group_id = _group(app, erin["user"], "Everybody", [sid], scope="all")
+    url = f"/api/v1/groups/{group_id}"
+
+    weak = _token(app, erin["user"], ["servers:read", "selections:manage"])
+    assert client.put(url, headers=weak, json={"name": "No"}).status_code == 403
+    assert client.put(url, headers=weak, json={"scope": "private"}).status_code == 403
+    assert client.delete(url, headers=weak).status_code == 403
+    assert client.post("/api/v1/groups", headers=weak,
+                       json={"name": "New", "scope": "all", "server_ids": [sid]}).status_code == 403
+
+    strong = _token(app, erin["user"], ["selections:manage", "admin:write"])
+    assert client.put(url, headers=strong, json={"name": "Yes"}).status_code == 200

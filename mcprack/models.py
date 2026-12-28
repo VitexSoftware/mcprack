@@ -172,8 +172,8 @@ class User(UserMixin, db.Model):
 API_TOKEN_SCOPES = (
     "profile:read",      # GET /api/v1/me
     "tokens:manage",     # GET/POST/DELETE /api/v1/tokens
-    "servers:read",      # GET /api/v1/servers
-    "selections:manage", # GET/PUT /api/v1/me/selections
+    "servers:read",      # GET /api/v1/servers, GET /api/v1/groups
+    "selections:manage", # GET/PUT /api/v1/me/selections, changing /api/v1/groups
     "overrides:manage",  # GET/PUT/DELETE /api/v1/me/overrides/{serverId}
     "config:read",       # GET /api/v1/me/config/{client}
     "proxy:access",      # Authorization: Bearer on /proxy/mcp/<server_id>

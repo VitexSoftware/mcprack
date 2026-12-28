@@ -1542,9 +1542,21 @@ def _group_view(view):
     return result
 
 
+def _may_change_group_for_everybody():
+    """A group with scope "all" is an administrative object. A credential that
+    only manages its user's own selection (selections:manage, e.g. the
+    management MCP server of an administrator who still owes a second factor)
+    does not reach it."""
+    token = getattr(g, "api_token", None)
+    return token is None or token.allows_any(("chat:access", "admin:write"))
+
+
+_GROUP_FOR_EVERYBODY = "changing a group shared with everybody needs the chat:access or admin:write scope"
+
+
 @bp.route("/groups", methods=["GET"])
 @api_login_required
-@api_scope_required("chat:access")
+@api_scope_required("chat:access", "servers:read")
 def groups_list():
     from . import chat
 
@@ -1553,7 +1565,7 @@ def groups_list():
 
 @bp.route("/groups", methods=["POST"])
 @api_login_required
-@api_scope_required("chat:access")
+@api_scope_required("chat:access", "selections:manage")
 def groups_create():
     from . import chat
 
@@ -1563,6 +1575,8 @@ def groups_create():
         data = chat._preset_from_body(request.get_json(silent=True) or {}, current_user)
     except chat.ChatError as exc:
         return api_error(400, "invalid_request", str(exc))
+    if data["scope"] == "all" and not _may_change_group_for_everybody():
+        return api_error(403, "insufficient_scope", _GROUP_FOR_EVERYBODY)
     if ChatPreset.query.filter_by(owner_id=current_user.id, name=data["name"]).first():
         return api_error(409, "conflict", "you already have a preset with this name")
     preset = ChatPreset(owner_id=current_user.id)
@@ -1575,7 +1589,7 @@ def groups_create():
 
 @bp.route("/groups/<int:group_id>", methods=["PUT"])
 @api_login_required
-@api_scope_required("chat:access")
+@api_scope_required("chat:access", "selections:manage")
 def groups_update(group_id):
     from . import chat
 
@@ -1586,6 +1600,8 @@ def groups_update(group_id):
         data = chat._preset_from_body(request.get_json(silent=True) or {}, current_user, preset=item)
     except chat.ChatError as exc:
         return api_error(400, "invalid_request", str(exc))
+    if "all" in (item.scope, data["scope"]) and not _may_change_group_for_everybody():
+        return api_error(403, "insufficient_scope", _GROUP_FOR_EVERYBODY)
     clash = ChatPreset.query.filter(
         ChatPreset.owner_id == item.owner_id, ChatPreset.name == data["name"], ChatPreset.id != item.id
     ).first()
@@ -1599,13 +1615,15 @@ def groups_update(group_id):
 
 @bp.route("/groups/<int:group_id>", methods=["DELETE"])
 @api_login_required
-@api_scope_required("chat:access")
+@api_scope_required("chat:access", "selections:manage")
 def groups_delete(group_id):
     from . import chat
 
     item = db.session.get(ChatPreset, group_id)
     if item is None or not chat._can_edit(item, current_user):
         return api_error(404, "not_found", "no such group")
+    if item.scope == "all" and not _may_change_group_for_everybody():
+        return api_error(403, "insufficient_scope", _GROUP_FOR_EVERYBODY)
     chat._audit_preset("deleted", item)
     db.session.delete(item)
     db.session.commit()
