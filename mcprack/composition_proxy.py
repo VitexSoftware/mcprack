@@ -421,19 +421,23 @@ def _record_backend_failure(namespace, operation, exc):
 _namespaced_client_class = None
 
 
-def _namespaced_client(url, namespace, **kwargs):
+def _namespaced_client(url, namespace, list_timeout=None, **kwargs):
     """A FastMCP Client that records its failures under `namespace`. The proxy
-    copies it per request (Client.new() keeps the subclass and attribute)."""
+    copies it per request (Client.new() keeps the subclass and attributes).
+    `list_timeout` bounds a whole listing, not the tool calls."""
     global _namespaced_client_class
     if _namespaced_client_class is None:
+        import anyio
         from fastmcp import Client
 
         def guarded(name):
             original = getattr(Client, name)
 
             async def method(self, *args, **kw):
+                limit = self.mcprack_list_timeout if name.startswith("list_") else None
                 try:
-                    return await original(self, *args, **kw)
+                    with anyio.fail_after(limit):
+                        return await original(self, *args, **kw)
                 except Exception as exc:
                     _record_backend_failure(self.mcprack_namespace, name, exc)
                     raise
@@ -441,7 +445,7 @@ def _namespaced_client(url, namespace, **kwargs):
             method.__name__ = name
             return method
 
-        attributes = {"mcprack_namespace": None}
+        attributes = {"mcprack_namespace": None, "mcprack_list_timeout": None}
 
         async def __aenter__(self):
             try:
@@ -457,6 +461,7 @@ def _namespaced_client(url, namespace, **kwargs):
         _namespaced_client_class = type("NamespacedClient", (Client,), attributes)
     client = _namespaced_client_class(url, **kwargs)
     client.mcprack_namespace = namespace
+    client.mcprack_list_timeout = list_timeout
     return client
 
 
@@ -694,11 +699,16 @@ def _aggregate_guard(server, backends, legacy=None, stable=False):
     return AggregateGuard()
 
 
-def _bounded_proxy(url, timeout=None, namespace=None):
+def _bounded_proxy(url, timeout=None, namespace=None, list_timeout=None):
     from fastmcp.server import create_proxy
 
     seconds = BACKEND_TIMEOUT if timeout is None else timeout
-    return create_proxy(_namespaced_client(url, namespace or url, timeout=seconds, init_timeout=seconds))
+    # connecting is part of every listing: a hung server must not hold the
+    # whole aggregate for as long as one of its tool calls may take
+    listing = seconds if list_timeout is None else min(seconds, list_timeout)
+    return create_proxy(_namespaced_client(
+        url, namespace or url, list_timeout=listing, timeout=seconds, init_timeout=listing,
+    ))
 
 
 def build_composition_server(config, proxy_factory=None):
@@ -713,6 +723,7 @@ def build_composition_server(config, proxy_factory=None):
                 entry["url"],
                 timeout=entry.get("timeout") or default_timeout,
                 namespace=entry["namespace"],
+                **({"list_timeout": entry["list_timeout"]} if entry.get("list_timeout") else {}),
             )
         else:
             backend = proxy_factory(entry["url"])

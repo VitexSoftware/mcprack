@@ -309,6 +309,13 @@ def _composition_request_timeout(server, user=None):
     return max(composition_proxy.configured_backend_timeout(), longer)
 
 
+def _composition_list_timeout(server, user):
+    """What the aggregate waits for one backend's listing. The server's value
+    or the default: a user's longer value is for his calls, a shorter one
+    applies here too."""
+    return min(_composition_request_timeout(server), _composition_request_timeout(server, user))
+
+
 def _composition_relay_timeout(servers, user):
     """What the relay in front of the aggregate waits. A server with a value of
     its own also gets room for a cold start before its call."""
@@ -1493,6 +1500,7 @@ def _composition_fingerprint(user, servers, preset_id=None):
         "token_version": user.token_version or 0,
         "servers": [(server.id, server.name, server.tool_prefix) for server in servers],
         "request_timeouts": [(server.id, _composition_request_timeout(server, user)) for server in servers],
+        "list_timeouts": [(server.id, _composition_list_timeout(server, user)) for server in servers],
         "legacy_tool_names": _legacy_tool_names_enabled(),
         "stable_tools": composition_proxy.configured_stable_tools(),
         "signing_keys": [hashlib.sha256(key.encode()).hexdigest() for key in _signing_keys()],
@@ -1572,6 +1580,7 @@ def _serve_user_composition(user, preset=None):
             "label": server.tool_prefix,
             "url": _signed_proxy_relay_url(user, server, aggregate=True),
             "timeout": _composition_request_timeout(server, user),
+            "list_timeout": _composition_list_timeout(server, user),
         }
         if legacy:
             connector["legacy_namespace"] = _legacy_namespace(server)

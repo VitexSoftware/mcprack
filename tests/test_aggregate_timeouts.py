@@ -2,12 +2,17 @@
 chained: the relay in front of the aggregate, the aggregate's client of one
 backend and the relay it goes through; an outer one never gives up first."""
 
+import asyncio
 import json
+import time
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import pytest
+from fastmcp import Client, FastMCP
+from fastmcp.server.middleware import Middleware
 
+from mcprack import composition_proxy
 from mcprack.extensions import db
 from mcprack.models import (
     ChatPreset,
@@ -124,3 +129,71 @@ def test_a_larger_deployment_default_is_not_cut_down_by_the_aggregate(app, clien
 
     assert (entry["timeout"], waited) == (65, 70)
     assert _inner_timeout(client, entry["url"]) == 60
+
+
+@pytest.mark.parametrize("personal, server, listing", [
+    (None, None, 25),
+    (200, None, 25),  # a patient user's calls wait, their listing does not
+    (None, 100, 105),
+    (200, 100, 105),
+    (3, None, 8),  # a shorter personal value shortens the listing too
+    (40, 100, 45),
+])
+def test_a_listing_does_not_follow_a_longer_personal_timeout(app, client, world, personal, server, listing):
+    _set_timeouts(app, world, personal=personal, server=server)
+
+    entry, _fingerprint, _waited = _aggregate(app, client, world, "patient")
+
+    assert entry["list_timeout"] == listing
+
+
+def _backend(name, list_delay=0.0, call_delay=0.0):
+    """An in-memory MCP server that takes its time."""
+    backend = FastMCP(name)
+
+    class Slow(Middleware):
+        async def on_list_tools(self, context, call_next):
+            await asyncio.sleep(list_delay)
+            return await call_next(context)
+
+    backend.add_middleware(Slow())
+
+    @backend.tool
+    async def work() -> str:
+        await asyncio.sleep(call_delay)
+        return "done"
+
+    return backend
+
+
+def _composition(*backends, **entry):
+    return composition_proxy.build_composition_server({"servers": [
+        {"url": backend, "namespace": f"{backend.name}_", "label": backend.name, **entry}
+        for backend in backends
+    ]})
+
+
+def test_a_hung_listing_is_left_out_after_its_own_timeout():
+    composed = _composition(_backend("hung", list_delay=20), _backend("quick"), timeout=30, list_timeout=0.5)
+
+    async def run():
+        async with Client(composed) as client:
+            return await client.list_tools()
+
+    started = time.monotonic()
+    tools = asyncio.run(run())
+
+    assert time.monotonic() - started < 10
+    names = [tool.name for tool in tools]
+    assert "quick__work" in names
+    assert "hung__work" not in names
+
+
+def test_a_long_call_is_not_bounded_by_the_listing_timeout():
+    composed = _composition(_backend("slow", call_delay=1.0), timeout=30, list_timeout=0.3)
+
+    async def run():
+        async with Client(composed) as client:
+            return await client.call_tool("slow__work", {})
+
+    assert asyncio.run(run()).data == "done"
