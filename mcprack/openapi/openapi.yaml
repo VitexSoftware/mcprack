@@ -379,6 +379,89 @@ paths:
         "403":
           description: Server not permitted
 
+  /me/servers/{serverId}/request-timeout:
+    get:
+      operationId: getMyRequestTimeout
+      tags: [servers]
+      summary: How long the current user's requests to a server wait
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/RequestTimeout"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Server not permitted
+        "404":
+          description: Not found
+    put:
+      operationId: setMyRequestTimeout
+      tags: [servers]
+      summary: Set the current user's own request timeout
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [request_timeout]
+              properties:
+                request_timeout:
+                  type: number
+                  minimum: 0
+                  exclusiveMinimum: true
+                  description: Seconds, at most MCP_PROXY_USER_REQUEST_TIMEOUT_MAX.
+      responses:
+        "400":
+          description: Not a positive number, or above the maximum
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/RequestTimeout"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Server not permitted
+        "404":
+          description: Not found
+    delete:
+      operationId: resetMyRequestTimeout
+      tags: [servers]
+      summary: Inherit the server's or deployment value again
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/RequestTimeout"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Server not permitted
+        "404":
+          description: Not found
+
   /me/skills:
     get:
       operationId: listMySkills
@@ -2557,6 +2640,26 @@ components:
             $ref: "#/components/schemas/ErrorEnvelope"
 
   schemas:
+    RequestTimeout:
+      type: object
+      properties:
+        server_id:
+          type: integer
+        request_timeout:
+          type: number
+          nullable: true
+          description: The user's own value, null when inherited.
+        effective:
+          type: number
+          description: >
+            Seconds a request on the server's own URL waits. Inside the aggregate a server
+            without any value of its own waits longer (the aggregate's backend timeout).
+        source:
+          type: string
+          enum: [user, server, default]
+        maximum:
+          type: number
+          description: Largest value a user may set.
     TrainingStatus:
       type: object
       properties:

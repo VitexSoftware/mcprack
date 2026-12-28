@@ -1114,6 +1114,29 @@ def me_server_icon(server_id):
     return api_ok({"server_id": server.id, "mimetype": row.mimetype, "size": len(row.data)})
 
 
+@bp.route("/me/servers/<int:server_id>/request-timeout", methods=["GET", "PUT", "DELETE"])
+@api_login_required
+@api_scope_required("selections:manage")
+def me_server_request_timeout(server_id):
+    """How long the caller's requests to one server wait."""
+    server = catalog._visible_or_404(db.session.get(McpServer, server_id))
+    if not catalog._server_permission_allowed(current_user.id, server.id):
+        return api_error(403, "forbidden", "This server is not permitted")
+    if request.method != "GET":
+        value = None
+        if request.method == "PUT":
+            data = request.get_json(silent=True)
+            try:
+                value = catalog.parse_user_request_timeout(
+                    data.get("request_timeout") if isinstance(data, dict) else None
+                )
+            except ValueError as exc:
+                return api_error(400, "invalid_request", str(exc))
+        catalog.set_user_request_timeout(current_user, server, value)
+        db.session.commit()
+    return api_ok(catalog.request_timeout_info(server, current_user))
+
+
 @bp.route("/admin/instances", methods=["GET"])
 @api_admin_required
 def admin_instances():

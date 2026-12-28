@@ -137,6 +137,7 @@ REVIEWED_SAFE = {
     "catalog.request_server_access": "records an access request for administrator review",
     "catalog.server_subscription": "adds or removes the caller's own selection of a permitted server",
     "catalog.server_timeout": "the caller's own request timeout for a permitted server, capped by MCP_PROXY_USER_REQUEST_TIMEOUT_MAX",
+    "api.me_server_request_timeout": "the caller's own request timeout for a permitted server, capped by MCP_PROXY_USER_REQUEST_TIMEOUT_MAX",
     "api.me_access_request": "records an access request for administrator review",
     "catalog.user_proxy_mcp": "MCP relay (path token)",
     "catalog.user_proxy_mcp_oauth": "MCP relay (bearer)",

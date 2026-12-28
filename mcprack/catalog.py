@@ -247,6 +247,56 @@ def user_request_timeout(server, user):
     return min(value, user_request_timeout_max())
 
 
+def parse_user_request_timeout(raw):
+    """A user's timeout as typed or sent: seconds above 0 and at most
+    user_request_timeout_max(). ValueError otherwise - never silently cut."""
+    if isinstance(raw, str):
+        raw = raw.strip().replace(",", ".")
+    try:
+        value = None if isinstance(raw, bool) else _finite_positive(raw)
+    except OverflowError:
+        value = None
+    limit = user_request_timeout_max()
+    if value is None or value > limit:
+        raise ValueError(
+            _("Request timeout must be a number of seconds greater than 0 and at most %(max)s.", max=f"{limit:g}")
+        )
+    return value
+
+
+def set_user_request_timeout(user, server, value):
+    """Store `value` (parse_user_request_timeout) as the user's own timeout for
+    `server`; None inherits again. The caller commits."""
+    row = db.session.get(UserServerPreference, (user.id, server.id))
+    if value is None:
+        if row is not None:
+            db.session.delete(row)
+        return
+    if row is None:
+        row = UserServerPreference(user_id=user.id, server_id=server.id)
+        db.session.add(row)
+    row.request_timeout = value
+
+
+def request_timeout_info(server, user):
+    """The user's value, what applies to their requests to `server`, where
+    that comes from and how high they may go."""
+    row = db.session.get(UserServerPreference, (user.id, server.id))
+    if user_request_timeout(server, user) is not None:
+        source = "user"
+    elif _finite_positive(server.request_timeout) is not None:
+        source = "server"
+    else:
+        source = "default"
+    return {
+        "server_id": server.id,
+        "request_timeout": row.request_timeout if row is not None else None,
+        "effective": _proxy_request_timeout(server, user),
+        "source": source,
+        "maximum": user_request_timeout_max(),
+    }
+
+
 def _proxy_request_timeout(server=None, user=None):
     """Effective MCP request timeout for one server.
 
@@ -909,25 +959,16 @@ def server_timeout(server_uuid):
     server = _visible_or_404(McpServer.query.filter_by(uuid=str(server_uuid)).first())
     if not _server_permission_allowed(current_user.id, server.id):
         abort(403)
-    row = db.session.get(UserServerPreference, (current_user.id, server.id))
-    limit = user_request_timeout_max()
     if request.form.get("action") == "reset":
-        if row is not None:
-            db.session.delete(row)
+        set_user_request_timeout(current_user, server, None)
         flash(_("The request timeout for %(server)s is inherited again.", server=server.label), "success")
     else:
-        raw = (request.form.get("request_timeout") or "").strip()
-        value = _finite_positive(raw.replace(",", ".")) if raw else None
-        if value is None or value > limit:
-            flash(
-                _("Request timeout must be a number of seconds greater than 0 and at most %(max)s.", max=f"{limit:g}"),
-                "error",
-            )
+        try:
+            value = parse_user_request_timeout(request.form.get("request_timeout") or "")
+        except ValueError as exc:
+            flash(str(exc), "error")
             return redirect(url_for("catalog.server_page", server_uuid=server.uuid))
-        if row is None:
-            row = UserServerPreference(user_id=current_user.id, server_id=server.id)
-            db.session.add(row)
-        row.request_timeout = value
+        set_user_request_timeout(current_user, server, value)
         flash(
             _("Requests to %(server)s will wait up to %(seconds)s s.", server=server.label, seconds=f"{value:g}"),
             "success",
