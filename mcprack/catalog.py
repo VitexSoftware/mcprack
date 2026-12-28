@@ -131,13 +131,16 @@ def _proxy_serializer():
     return URLSafeTimedSerializer(_signing_keys(), salt=PROXY_TOKEN_SALT)
 
 
-def _make_proxy_token(user, server_id):
+def _make_proxy_token(user, server_id, aggregate=False):
     """Signed relay token for (user, server). `user` is a User or a user id;
     the token carries the user's current token_version so that
     accounts.revoke_tokens() invalidates it."""
     if not hasattr(user, "id"):
         user = db.session.get(User, user)
-    return _proxy_serializer().dumps({"u": user.id, "s": server_id, "v": user.token_version or 0})
+    claims = {"u": user.id, "s": server_id, "v": user.token_version or 0}
+    if aggregate:
+        claims["a"] = 1  # the URL the user's aggregate calls, see _relay_timeout
+    return _proxy_serializer().dumps(claims)
 
 
 def _parse_proxy_token(token):
@@ -273,12 +276,46 @@ def _proxy_request_timeout(server=None, user=None):
         return _PROXY_REQUEST_TIMEOUT
 
 
-def _composition_request_timeout(server):
-    """Per-server timeout for a backend inside the aggregate."""
+# Seconds by which each of the waits chained behind the aggregate outlasts
+# the one inside it
+_AGGREGATE_MARGIN = 5
+
+
+def _has_own_timeout(server, user):
+    """Whether a value set for this server (by an administrator or by the
+    user) replaces the deployment default."""
     return (
-        _proxy_request_timeout(server)
-        if server.request_timeout is not None
-        else composition_proxy.configured_backend_timeout()
+        _finite_positive(getattr(server, "request_timeout", None)) is not None
+        or user_request_timeout(server, user) is not None
+    )
+
+
+def _relay_timeout(server, user, aggregate=False):
+    """What the single-server relay waits. Called by the aggregate and with no
+    value of its own it waits nearly as long as the aggregate does, not the
+    shorter default of a direct client."""
+    timeout = _proxy_request_timeout(server, user)
+    if aggregate and not _has_own_timeout(server, user):
+        return max(timeout, composition_proxy.configured_backend_timeout() - _AGGREGATE_MARGIN)
+    return timeout
+
+
+def _composition_request_timeout(server, user=None):
+    """What the aggregate waits for one backend: always longer than the relay
+    it calls it through."""
+    longer = _relay_timeout(server, user, aggregate=True) + _AGGREGATE_MARGIN
+    if _has_own_timeout(server, user):
+        return longer
+    return max(composition_proxy.configured_backend_timeout(), longer)
+
+
+def _composition_relay_timeout(servers, user):
+    """What the relay in front of the aggregate waits. A server with a value of
+    its own also gets room for a cold start before its call."""
+    return max(
+        _composition_request_timeout(server, user)
+        + (composition_proxy.configured_backend_timeout() if _has_own_timeout(server, user) else _AGGREGATE_MARGIN)
+        for server in servers
     )
 
 
@@ -555,7 +592,8 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
             )
             if current_span is not None:
                 current_span.set_attribute("mcp.result", "error")
-            if isinstance(exc, TimeoutError):
+            # socket.timeout is not yet TimeoutError on Python 3.9
+            if isinstance(exc, (socket.timeout, TimeoutError)):
                 reason = _TIMED_OUT
             else:
                 reason = _DROPPED if connected else _NOT_CONNECTED
@@ -582,7 +620,7 @@ def _forward_to_user_proxy(port, server_name=None, timeout=None):
     return _relay_request(conn, "/mcp", server_name=server_name, transport="stdio")
 
 
-def _forward_to_backend_url(url, env, server, user=None):
+def _forward_to_backend_url(url, env, server, user=None, aggregate=False):
     """Relay to a server that already has a fixed network `url` of its own -
     either a genuinely network-native MCP server, or one of mcp_rack's
     shared fastmcp proxies (see spojeitisac/roles/mcp_rack), which is very
@@ -618,7 +656,7 @@ def _forward_to_backend_url(url, env, server, user=None):
         extra_headers[header_name] = env[auth_key]
 
     conn_cls = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
-    conn = conn_cls(host, port, timeout=_proxy_request_timeout(server, user))
+    conn = conn_cls(host, port, timeout=_relay_timeout(server, user, aggregate))
     return _relay_request(
         conn, path, extra_headers=extra_headers, server_name=server.name, transport=server.transport
     )
@@ -1174,8 +1212,8 @@ def _proxy_relay_url(user, server):
     )
 
 
-def _signed_proxy_relay_url(user, server):
-    token = _make_proxy_token(user, server.id)
+def _signed_proxy_relay_url(user, server, aggregate=False):
+    token = _make_proxy_token(user, server.id, aggregate=aggregate)
     return _external_proxy_url("catalog.user_proxy_mcp", token=token, server_id=server.id)
 
 
@@ -1232,10 +1270,11 @@ def _redact_env_values(text, env):
     return _TOKEN_SHAPE.sub("***", text)
 
 
-def _serve_user_proxy_mcp(user, server_id, require_selection=True):
+def _serve_user_proxy_mcp(user, server_id, require_selection=True, aggregate=False):
     """Shared relay body after the caller has authenticated `user` for
     `server_id` (path token or Bearer). `require_selection=False` only for
-    the chat-only route: enabled + ACL + credentials still apply."""
+    the chat-only route: enabled + ACL + credentials still apply.
+    `aggregate` marks the call of the user's own aggregate (_relay_timeout)."""
     g.mcprack_relay_user_id = user.id
     # Housekeeping only — a cleanup failure must never take the user's
     # actual proxy request down with it. (It used to: a lock-wait timeout
@@ -1316,8 +1355,8 @@ def _serve_user_proxy_mcp(user, server_id, require_selection=True):
                 return _jsonrpc_error_response(request_id, public)
 
             forward_kwargs = {"server_name": server.name}
-            if server.request_timeout is not None or user_request_timeout(server, user) is not None:
-                forward_kwargs["timeout"] = _proxy_request_timeout(server, user)
+            if aggregate or _has_own_timeout(server, user):
+                forward_kwargs["timeout"] = _relay_timeout(server, user, aggregate)
             if request.method == "GET":
                 # A GET relay carries a long-lived SSE stream — holding
                 # the pair lock for its whole lifetime would block reaping
@@ -1351,7 +1390,8 @@ def _serve_user_proxy_mcp(user, server_id, require_selection=True):
     # (a genuinely network-native MCP server, or one of mcp_rack's shared
     # fastmcp proxies, possibly on a different host entirely). Relay
     # straight to it instead of spawning anything.
-    return _forward_to_backend_url(server.url, env, server, user)
+    backend_kwargs = {"aggregate": True} if aggregate else {}
+    return _forward_to_backend_url(server.url, env, server, user, **backend_kwargs)
 
 
 @bp.route("/proxy/mcp/<token>/<int:server_id>", methods=["GET", "POST", "DELETE", "OPTIONS"])
@@ -1369,7 +1409,7 @@ def user_proxy_mcp(token, server_id):
     # versions existed carry no "v" and count as 0.
     if not user.is_active or data.get("v", 0) != (user.token_version or 0):
         abort(403)
-    return _serve_user_proxy_mcp(user, server_id)
+    return _serve_user_proxy_mcp(user, server_id, aggregate=bool(data.get("a")))
 
 
 @bp.route("/proxy/mcp/chat/<token>/<int:server_id>", methods=["POST", "DELETE"])
@@ -1452,7 +1492,7 @@ def _composition_fingerprint(user, servers, preset_id=None):
         "preset_id": preset_id,
         "token_version": user.token_version or 0,
         "servers": [(server.id, server.name, server.tool_prefix) for server in servers],
-        "request_timeouts": [(server.id, _composition_request_timeout(server)) for server in servers],
+        "request_timeouts": [(server.id, _composition_request_timeout(server, user)) for server in servers],
         "legacy_tool_names": _legacy_tool_names_enabled(),
         "stable_tools": composition_proxy.configured_stable_tools(),
         "signing_keys": [hashlib.sha256(key.encode()).hexdigest() for key in _signing_keys()],
@@ -1530,8 +1570,8 @@ def _serve_user_composition(user, preset=None):
             # stable "<prefix>__<tool>" (vitex#218).
             "namespace": f"{server.tool_prefix}_",
             "label": server.tool_prefix,
-            "url": _signed_proxy_relay_url(user, server),
-            "timeout": _composition_request_timeout(server),
+            "url": _signed_proxy_relay_url(user, server, aggregate=True),
+            "timeout": _composition_request_timeout(server, user),
         }
         if legacy:
             connector["legacy_namespace"] = _legacy_namespace(server)
@@ -1548,10 +1588,10 @@ def _serve_user_composition(user, preset=None):
         logger.error("Composition proxy failed for user %s: %s", user.id, exc)
         return _jsonrpc_error_response(_jsonrpc_request_id(request.get_data()), exc.public_message)
 
-    # The aggregate waits up to its backend timeout for a slow backend (a cold
-    # start) before it answers without it; give it that long, and a little
-    # more, instead of cutting it off at the relay's default.
-    timeout = max(_composition_request_timeout(server) for server in servers) + 5
+    # The aggregate waits for a slow backend before it answers without it;
+    # give it that long and more instead of cutting it off at the relay's
+    # default.
+    timeout = _composition_relay_timeout(servers, user)
     if request.method == "GET":
         # the same endless stream a single server's GET is refused for
         return Response(status=405, headers={"Allow": "POST, DELETE", "Cache-Control": "no-store"})
