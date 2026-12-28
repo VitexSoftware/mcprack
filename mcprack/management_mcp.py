@@ -501,6 +501,11 @@ TOOLS = [
                 "category": {"type": ["string", "null"]},
                 "env": {"type": "object", "additionalProperties": True},
                 "secrets": {"type": "object", "additionalProperties": True},
+                "request_timeout": {
+                    "type": ["number", "null"],
+                    "exclusiveMinimum": 0,
+                    "description": "Seconds a request to this server waits; null = deployment default.",
+                },
             },
             ("name", "transport"),
         ),
@@ -511,6 +516,7 @@ TOOLS = [
         "body": (
             "name", "label", "description", "transport", "command", "args",
             "url", "enabled", "allow_user_override", "category", "env", "secrets",
+            "request_timeout",
         ),
     },
     {
@@ -535,6 +541,11 @@ TOOLS = [
                     "type": "string",
                     "description": "Aggregate tool prefix; changing it renames every tool of the server for all clients.",
                 },
+                "request_timeout": {
+                    "type": ["number", "null"],
+                    "exclusiveMinimum": 0,
+                    "description": "Seconds a request to this server waits; null = deployment default.",
+                },
             },
             ("server_id",),
         ),
@@ -545,6 +556,7 @@ TOOLS = [
         "body": (
             "label", "description", "transport", "command", "args", "url",
             "enabled", "allow_user_override", "category", "env", "secrets", "tool_prefix",
+            "request_timeout",
         ),
     },
     {

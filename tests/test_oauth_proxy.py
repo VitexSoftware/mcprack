@@ -609,3 +609,23 @@ def test_management_reads_sets_and_resets_the_request_timeout(oauth_app):
     assert call("mcprack_set_request_timeout", request_timeout=601)["isError"] is True
     reset = call("mcprack_reset_request_timeout")
     assert reset["structuredContent"]["data"]["source"] == "default"
+
+
+def test_management_sets_the_server_request_timeout(oauth_app):
+    setup = _subscribe_to_management(oauth_app)
+    with oauth_app.app_context():
+        db.session.get(User, setup["user_id"]).is_admin = True
+        db.session.commit()
+
+    def call(tool, **arguments):
+        result = _relay_rpc(oauth_app, setup["path"], "tools/call", {"name": tool, "arguments": arguments})["result"]
+        assert result["isError"] is False, result["content"]
+        return result["structuredContent"]["data"]
+
+    created = call("mcprack_admin_create_server", name="slow", transport="stdio", command="/bin/true",
+                   request_timeout=300)
+    assert created["request_timeout"] == 300
+    updated = call("mcprack_admin_update_server", server_id=created["id"], request_timeout=45.5)
+    assert updated["request_timeout"] == 45.5
+    inherited = call("mcprack_admin_update_server", server_id=created["id"], request_timeout=None)
+    assert inherited["request_timeout"] is None
