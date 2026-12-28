@@ -19,7 +19,6 @@ Prioritized suggestions (not committed roadmap). Highest leverage first.
 
 8. **Shared rate-limit / secret-cache backend (Redis)** — login throttling is now database-backed (shared by all workers); the other Flask-Limiter budgets, the BW lock and the secret cache are still per-worker.
 9. **Warm/pool proxies for heavy servers** — cold spawn (15s+) is a recurring pain.
-10. **Per-server relay timeout** — global 10s `_PROXY_REQUEST_TIMEOUT` is wrong for slow tools (IMAP, etc.).
 
 ## Product
 
