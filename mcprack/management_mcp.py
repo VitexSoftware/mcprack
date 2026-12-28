@@ -247,6 +247,75 @@ TOOLS = [
         "path": "/api/v1/me/selections/{server_id}",
     },
     {
+        "name": "mcprack_list_groups",
+        "title": "List Server Groups",
+        "description": (
+            "List the server groups you can use. A group is a named set of MCP servers behind one "
+            "connector URL (aggregate_url), so it decides which tools a client connected to it sees. "
+            "Only groups with editable=true can be changed."
+        ),
+        "inputSchema": _schema(),
+        "annotations": READ_ONLY,
+        "method": "GET",
+        "path": "/api/v1/groups",
+    },
+    {
+        "name": "mcprack_create_group",
+        "title": "Create Server Group",
+        "description": "Create a private server group from servers you are subscribed to (see mcprack_list_subscriptions).",
+        "inputSchema": _schema(
+            {
+                "name": {"type": "string", "minLength": 1, "maxLength": 100, "description": "Unique name of the group."},
+                "server_ids": {
+                    "type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 50,
+                    "description": "Ids of the MCP servers in the group.",
+                },
+            },
+            ("name", "server_ids"),
+        ),
+        "annotations": CREATE,
+        "method": "POST",
+        "path": "/api/v1/groups",
+        "body": ("name", "server_ids"),
+    },
+    {
+        "name": "mcprack_update_group",
+        "title": "Update Server Group",
+        "description": (
+            "Rename a server group or replace its servers. server_ids is the complete new list: to add "
+            "a server, send the current server_ids from mcprack_list_groups plus the new id. Servers "
+            "left out are removed. The group's URL stays the same; a connected client may have to "
+            "refresh its tool list."
+        ),
+        "inputSchema": _schema(
+            {
+                "group_id": {"type": "integer", "description": "Server group id."},
+                "name": {"type": "string", "minLength": 1, "maxLength": 100, "description": "New name of the group."},
+                "server_ids": {
+                    "type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 50,
+                    "description": "Complete list of server ids; omit to keep the current servers.",
+                },
+            },
+            ("group_id",),
+        ),
+        "annotations": DESTRUCTIVE,
+        "method": "PUT",
+        "path": "/api/v1/groups/{group_id}",
+        "body": ("name", "server_ids"),
+    },
+    {
+        "name": "mcprack_delete_group",
+        "title": "Delete Server Group",
+        "description": "Delete a server group. Clients connected to its URL stop working; the servers and their configuration stay.",
+        "inputSchema": _schema(
+            {"group_id": {"type": "integer", "description": "Server group id."}},
+            ("group_id",),
+        ),
+        "annotations": DESTRUCTIVE,
+        "method": "DELETE",
+        "path": "/api/v1/groups/{group_id}",
+    },
+    {
         "name": "mcprack_request_access",
         "title": "Request Server Access",
         "description": "Ask an administrator to grant access to a denied MCP server.",
@@ -948,6 +1017,8 @@ def _tool_scopes(tool):
         return ("overrides:manage",)
     if ("/instances" in path or path.endswith("/icon")) and tool["method"] != "GET":
         return ("selections:manage",)
+    if path.startswith("/api/v1/groups"):
+        return ("chat:access", "servers:read" if tool["method"] == "GET" else "selections:manage")
     if "/selections" in path or "/access-requests/" in path and tool["method"] != "GET":
         return ("selections:manage",)
     if "/config/" in path or path == "/api/v1/me/agent":

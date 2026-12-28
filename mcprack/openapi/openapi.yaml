@@ -872,6 +872,8 @@ paths:
       operationId: listServerGroups
       tags: [chat]
       summary: Named groups (chat presets) of MCP servers visible to the caller
+      description: >
+        Needs the `chat:access` or `servers:read` scope.
       responses:
         "200":
           description: OK
@@ -891,6 +893,9 @@ paths:
       operationId: createServerGroup
       tags: [chat]
       summary: Create a named group of MCP servers
+      description: >
+        Needs `chat:access` or `selections:manage`; a group shared with everybody
+        needs `chat:access` or `admin:write`.
       requestBody:
         required: true
         content:
@@ -937,6 +942,9 @@ paths:
       operationId: updateServerGroup
       tags: [chat]
       summary: Update an editable group of MCP servers
+      description: >
+        Needs `chat:access` or `selections:manage`; a group shared with everybody
+        needs `chat:access` or `admin:write`.
       requestBody:
         required: true
         content:
@@ -980,6 +988,9 @@ paths:
       operationId: deleteServerGroup
       tags: [chat]
       summary: Delete an editable group of MCP servers
+      description: >
+        Needs `chat:access` or `selections:manage`; a group shared with everybody
+        needs `chat:access` or `admin:write`.
       responses:
         "200":
           description: OK
