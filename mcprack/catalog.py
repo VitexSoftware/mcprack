@@ -395,6 +395,35 @@ def _stream_silence_limit(conn):
     return max(_PROXY_STREAM_SILENCE_TIMEOUT, timeout)
 
 
+# Why the relay has no answer from a backend. An attribute of the Response
+# object only: it is never a header or part of the body.
+_RELAY_FAILURE = "mcprack_relay_failure"
+_NOT_CONNECTED = "not_connected"  # nothing was sent
+_TIMED_OUT = "timed_out"
+_DROPPED = "dropped"  # the request, or part of it, may have arrived
+_TOO_LARGE = "too_large"
+_ANSWERED = "answered"  # the backend's own response, whatever its status
+
+# Methods a backend may get twice without changing anything
+_REPEATABLE_METHODS = frozenset({
+    "initialize", "ping", "tools/list", "prompts/list", "resources/list", "resources/templates/list",
+})
+
+
+def _relay_failure(response, reason):
+    setattr(response, _RELAY_FAILURE, reason)
+    return response
+
+
+def _may_repeat_relay(response, body):
+    """Whether a 502 of the relay allows sending the request again. A response
+    without a reason counts as dropped: what arrived is unknown."""
+    reason = getattr(response, _RELAY_FAILURE, _DROPPED)
+    if reason == _NOT_CONNECTED:
+        return True
+    return reason == _DROPPED and request.method == "POST" and _jsonrpc_method(body) in _REPEATABLE_METHODS
+
+
 def _relay_request(conn, path, extra_headers=None, server_name=None, transport="http"):
     """Forward the current Flask request onto an already-open http.client
     connection at `path`, and translate the upstream response (or a
@@ -426,10 +455,15 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
 
     start_time = time.monotonic()
     streaming = False
+    connected = False
     with telemetry.span(
         "mcp.server.call", {"server_name": server_name, "transport": transport}
     ) as current_span:
         try:
+            # apart from the request, so a refused connection is told apart
+            # from one that broke with the request on its way
+            conn.connect()
+            connected = True
             conn.request(request.method, path, body=body, headers=headers)
             upstream = conn.getresponse()
             content_type = upstream.getheader("Content-Type")
@@ -502,7 +536,7 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
             )
             if current_span is not None:
                 current_span.set_attribute("mcp.result", result)
-            return response
+            return _relay_failure(response, _ANSWERED)
         except _UpstreamTooLarge:
             telemetry.record_mcp_server_call(
                 server_name, transport, "error", time.monotonic() - start_time
@@ -510,10 +544,10 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
             if current_span is not None:
                 current_span.set_attribute("mcp.result", "error")
             logger.warning("MCP server '%s' answered with more than the relay's size limit", server_name)
-            return _jsonrpc_error_response(
+            return _relay_failure(_jsonrpc_error_response(
                 _jsonrpc_request_id(body),
                 "Upstream MCP server's answer is larger than this relay will pass on.",
-            )
+            ), _TOO_LARGE)
         except (socket.timeout, OSError, http.client.HTTPException) as exc:
             _log_relay_failure(server_name, body, reason=f"no answer within {_seconds(conn)}: {type(exc).__name__}: {exc}")
             telemetry.record_mcp_server_call(
@@ -521,10 +555,14 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
             )
             if current_span is not None:
                 current_span.set_attribute("mcp.result", "error")
-            return _jsonrpc_error_response(
+            if isinstance(exc, TimeoutError):
+                reason = _TIMED_OUT
+            else:
+                reason = _DROPPED if connected else _NOT_CONNECTED
+            return _relay_failure(_jsonrpc_error_response(
                 _jsonrpc_request_id(body),
                 f"Upstream MCP server did not respond within {_seconds(conn)}: {exc}",
-            )
+            ), reason)
         finally:
             if not streaming:
                 conn.close()
@@ -1293,16 +1331,14 @@ def _serve_user_proxy_mcp(user, server_id, require_selection=True):
                 # exclusive lock.
                 with user_proxy.relay_guard(user.id, server.id):
                     response = _forward_to_user_proxy(port, **forward_kwargs)
-            if response.status_code != 502:
+            if response.status_code != 502 or not _may_repeat_relay(response, request.get_data()):
                 return response
             if attempt == 1:
-                # A 502 from _forward_to_user_proxy is mcprack's own
-                # relay-failure response: the per-user proxy died between
-                # ensure and relay (a cross-worker race with the health
-                # re-probe or idle reaper, or a fastmcp crash), not an
-                # upstream answer. Re-ensure — respawning the proxy if it
-                # is gone — and retry the relay once. Clients retry failed
-                # requests anyway; doing it here just hides the crash.
+                # The per-user proxy died between ensure and relay (a
+                # cross-worker race with the health re-probe or idle reaper,
+                # or a fastmcp crash). Re-ensure — respawning it if it is
+                # gone — and send once more. Only what cannot run twice: a
+                # request never sent, or a method without side effects.
                 logger.warning(
                     "Relay to user proxy for server '%s' (user %s) failed; "
                     "re-ensuring the proxy and retrying once",
