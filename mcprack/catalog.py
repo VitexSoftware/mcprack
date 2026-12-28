@@ -743,8 +743,11 @@ def groups():
         members = [available[server_id] for server_id in group["server_ids"] if server_id in available]
         overview.append({**group, "members": members,
                          "inactive_ids": [s.id for s in members if s.id not in subscribed]})
+    grouped = {server_id for group in overview for server_id in group["server_ids"]}
     return render_template(
         "groups.html",
+        unassigned=[s for s in available.values() if s.id in subscribed and s.id not in grouped],
+        has_subscriptions=bool(subscribed),
         groups=overview,
         groups_data=chat._presets_payload(current_user),
         servers=[

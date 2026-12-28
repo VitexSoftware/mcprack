@@ -2779,15 +2779,20 @@ def _apply(preset, data):
         preset.shares.append(ChatPresetShare(user_id=user_id))
 
 
+def _preset_audit_message(verb, preset):
+    return (
+        f"{verb} chat preset '{preset.name}' ({preset.scope}, {len(preset.entries)} servers"
+        + (f", shared with {len(preset.shares)} users" if preset.scope == "users" else "")
+        + ")"
+    )[:500]
+
+
+def _log_preset_change(message):
+    audit.log_audit_event("chat_preset_change", "success", user=current_user, error_message=message)
+
+
 def _audit_preset(verb, preset):
-    audit.log_audit_event(
-        "chat_preset_change", "success", user=current_user,
-        error_message=(
-            f"{verb} chat preset '{preset.name}' ({preset.scope}, {len(preset.entries)} servers"
-            + (f", shared with {len(preset.shares)} users" if preset.scope == "users" else "")
-            + ")"
-        )[:500],
-    )
+    _log_preset_change(_preset_audit_message(verb, preset))
 
 
 @bp.route("/api/presets", methods=["GET", "POST"])
@@ -2844,3 +2849,87 @@ def preset(preset_id):
     db.session.commit()
     _audit_preset("updated", item)
     return jsonify(preset=_one_preset_view(item, current_user))
+
+
+def _editable_preset(ref):
+    """The group `ref` when the current user may edit it, else None."""
+    item = db.session.get(ChatPreset, ref) if type(ref) is int else None
+    return item if item is not None and _can_edit(item, current_user) else None
+
+
+@login_required
+def preset_move():
+    """Move or copy one server between groups (drag & drop on /groups).
+
+    Body: `server_id`, `from` (group id or null), `to` (group id or null) or
+    `new_name` (a new private group), `copy` and `delete_empty`. It works on
+    the stored member lists, so servers of a group the viewer cannot see stay
+    in it, and it changes both groups in one transaction or neither."""
+    denied = _session_only()
+    if denied:
+        return denied
+    body = request.get_json(silent=True) or {}
+    server_id, new_name = body.get("server_id"), body.get("new_name")
+    source_ref, target_ref = body.get("from"), body.get("to")
+    if type(server_id) is not int:
+        return _error("malformed server id")
+    if target_ref is not None and new_name is not None:
+        return _error("name either a target group or a new one")
+    if body.get("copy"):
+        source_ref = None  # copying leaves the source alone, also a read-only one
+    if source_ref is None and target_ref is None and new_name is None:
+        return _error("nothing to do")
+    if source_ref == target_ref and source_ref is not None:
+        return _error("the server is in this group already")
+
+    source = target = data = None
+    if source_ref is not None:
+        source = _editable_preset(source_ref)
+        if source is None:
+            return _error("no such preset", 404)
+        if server_id not in source.server_ids:
+            return _error("the server is not in this group")
+    emptied = source is not None and len(source.server_ids) == 1
+
+    # validate everything before the first change
+    try:
+        if target_ref is not None:
+            target = _editable_preset(target_ref)
+            if target is None:
+                return _error("no such preset", 404)
+            if server_id not in target.server_ids:
+                data = _preset_from_body(
+                    {"server_ids": target.server_ids + [server_id]}, current_user, preset=target
+                )
+        elif new_name is not None:
+            if ChatPreset.query.filter_by(owner_id=current_user.id).count() >= MAX_PRESETS_PER_USER:
+                return _error(f"you can keep at most {MAX_PRESETS_PER_USER} presets")
+            data = _preset_from_body({"name": new_name, "server_ids": [server_id]}, current_user)
+            if ChatPreset.query.filter_by(owner_id=current_user.id, name=data["name"]).first():
+                return _error("you already have a preset with this name", 409)
+    except ChatError as exc:
+        return _error(str(exc))
+    if emptied and not body.get("delete_empty"):
+        return jsonify(error="this is the last server of the group", empty=True), 409
+
+    messages = []
+    if new_name is not None:
+        target = ChatPreset(owner_id=current_user.id)
+        _apply(target, data)
+        db.session.add(target)
+        messages.append(_preset_audit_message("created", target))
+    elif data is not None:
+        _apply(target, data)
+        messages.append(_preset_audit_message("updated", target))
+    if emptied:
+        messages.append(_preset_audit_message("deleted", source))
+        db.session.delete(source)
+    elif source is not None:
+        for entry in [e for e in source.entries if e.server_id == server_id]:
+            source.entries.remove(entry)
+        messages.append(_preset_audit_message("updated", source))
+    db.session.commit()
+    for message in messages:
+        _log_preset_change(message)
+    return jsonify(group=target.id if target is not None else None,
+                   deleted=source_ref if emptied else None)

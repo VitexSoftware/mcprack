@@ -5530,6 +5530,27 @@ msgstr ""
 "Obe akcie vyžadujú, aby bol <code>BW_SERVER</code> nakonfigurovaný a "
 "dostupný."
 
+#: mcprack/templates/groups.html
+msgid "The server could not be moved:"
+msgstr "Server sa nepodarilo presunúť:"
+
+#: mcprack/templates/groups.html
+#, python-format
+msgid "This is the last server of the group “%(name)s”. Delete the group together with its aggregate URL?"
+msgstr "Toto je posledný server skupiny „%(name)s“. Zmazať skupinu aj s jej agregačnou URL?"
+
+#: mcprack/templates/groups.html
+msgid "Drag a server icon to another group to move it there; hold Ctrl to copy it. Drop it on New group to start a group with it."
+msgstr "Potiahnutím ikonky servera do inej skupiny ho tam presuniete, s klávesou Ctrl skopírujete. Pustením na Nová skupina s ním založíte skupinu."
+
+#: mcprack/templates/groups.html
+msgid "Not in any group"
+msgstr "Nezaradené do žiadnej skupiny"
+
+#: mcprack/templates/groups.html
+msgid "Every server you subscribe to is in a group. Drop a server here to take it out of a group."
+msgstr "Všetky odoberané servery sú v skupinách. Potiahnutím servera sem ho zo skupiny vyjmete."
+
 #~ msgid "Install"
 #~ msgstr "Inštalácia"
 

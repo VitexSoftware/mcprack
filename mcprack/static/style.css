@@ -3466,6 +3466,19 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 .group-member:hover, .group-member:focus-visible { transform: scale(1.2); box-shadow: var(--shadow-md, var(--shadow-sm)); outline: 2px solid var(--color-accent); }
 .group-actions { display: flex; gap: var(--space-sm); flex-wrap: wrap; }
 
+/* Drag & drop of server icons on /groups */
+.group-member[draggable="true"] { cursor: grab; }
+.group-member-dragged { opacity: 0.4; }
+.drop-target { outline: 2px dashed var(--color-accent); outline-offset: 2px; }
+.group-unassigned {
+  display: grid; gap: var(--space-sm); padding: var(--space-md); margin-bottom: var(--space-md);
+  border: 1px dashed var(--color-border); border-radius: var(--border-radius-md);
+}
+.group-unassigned h2 { margin: 0; font-size: var(--fs-md, 1rem); }
+.group-drag-error { color: var(--color-error); }
+.group-drag-error[hidden] { display: none; }
+#group-name-dialog { margin: auto; width: min(420px, calc(100% - 2rem)); }
+
 /* Inline member editor on /groups */
 .group-editor { display: grid; gap: var(--space-sm); }
 .group-editor[hidden], .group-members[hidden] { display: none; }

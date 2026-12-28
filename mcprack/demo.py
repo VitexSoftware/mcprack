@@ -82,6 +82,7 @@ BLOCKED_ENDPOINTS = frozenset(
         "api.groups_delete",
         "server_groups",
         "server_group",
+        "server_group_move",
         # the LLM price list is shared by everybody on the demo, and a minted
         # gateway key outlives the visit
         "api.admin_llm_model_create",

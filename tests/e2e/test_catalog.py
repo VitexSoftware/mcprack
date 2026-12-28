@@ -74,3 +74,56 @@ def test_servers_switch_saves_subscription_without_button(browser):
     browser.driver.refresh()
     radio = browser.css(".segmented input[value='subscribe']:not(:disabled)")[0]
     assert radio.is_selected() != state_before
+
+
+# Selenium cannot drive the native HTML5 drag and drop in Firefox, so the
+# events are dispatched in the page with one shared DataTransfer.
+_DRAG = """
+const [source, target] = arguments, data = new DataTransfer();
+const fire = (node, type) => node.dispatchEvent(
+  new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer: data}));
+fire(source, 'dragstart'); fire(target, 'dragover'); fire(target, 'drop'); fire(source, 'dragend');
+"""
+
+
+def test_groups_drag_and_drop(browser):
+    from selenium.webdriver.support.ui import WebDriverWait
+
+    def card(name):
+        return next((c for c in browser.css(".group-card") if c.find_element("css selector", "h2").text == name), None)
+
+    def drag(source, target):
+        browser.driver.execute_script(_DRAG, source, target)
+
+    def unassigned():
+        return browser.css("#group-unassigned .group-member")
+
+    def wait(condition):
+        WebDriverWait(browser.driver, 10, ignored_exceptions=(Exception,)).until(lambda _d: condition())
+
+    def create(name):
+        drag(unassigned()[0], browser.css("#group-new")[0])
+        browser.css("#group-name-dialog input")[0].send_keys(name)
+        browser.css("#group-name-dialog button[type=submit]")[0].click()
+        wait(lambda: card(name))
+
+    browser.login(USER)
+    browser.open("/groups")
+    total = len(unassigned())
+    assert total >= 2
+    try:
+        create("E2E first")
+        create("E2E second")
+        assert len(unassigned()) == total - 2
+        drag(unassigned()[0], card("E2E first"))
+        wait(lambda: len(unassigned()) == total - 3)
+        drag(card("E2E first").find_element("css selector", ".group-member"), card("E2E second"))
+        wait(lambda: len(card("E2E second").find_elements("css selector", ".group-member")) == 2)
+        assert len(card("E2E first").find_elements("css selector", ".group-member")) == 1
+    finally:
+        browser.driver.execute_async_script("""
+          const done = arguments[arguments.length - 1], page = document.getElementById('groups-page');
+          const own = JSON.parse(page.dataset.groups).filter(g => g.name.startsWith('E2E '));
+          Promise.all(own.map(g => fetch(page.dataset.groupsUrl + '/' + g.id,
+            {method: 'DELETE', headers: {'X-CSRFToken': page.dataset.csrf}}))).then(() => done());
+        """)

@@ -2,7 +2,8 @@
 edit the group in place (pillbox editor; /servers?group=ID redirects here) and to chat with it (/chat/?group=ID)."""
 
 from mcprack.extensions import db
-from mcprack.models import ChatPreset, ChatPresetServer, ChatPresetShare, McpServer, User, UserServerPermission
+from mcprack.models import (
+    ChatPreset, ChatPresetServer, ChatPresetShare, McpServer, User, UserServerPermission, UserServerSelection)
 
 from test_chat import PW, _login, erin  # noqa: F401 - fixture
 
@@ -140,3 +141,142 @@ def test_unsubscribed_member_of_predefined_group_is_shown_inactive(client, app, 
     _login(client)
     html = client.get("/groups").get_data(as_text=True)
     assert "group-member-inactive" in html and "not subscribed, inactive" in html
+
+
+# --- drag & drop: POST /servers/groups/move ---------------------------------
+
+
+def _subscribed_server(user_id, name):
+    server = _unsubscribed_server(name)
+    db.session.add(UserServerSelection(user_id=user_id, server_id=server.id))
+    db.session.commit()
+    return server
+
+
+def _members(app, group_id):
+    with app.app_context():
+        group = db.session.get(ChatPreset, group_id)
+        return None if group is None else set(group.server_ids)
+
+
+def _two_groups(app, erin):  # noqa: F811
+    """Source holds zabbix + netbox, Target holds redmine."""
+    with app.app_context():
+        zabbix = McpServer.query.filter_by(name="zabbix").one()
+        netbox = _subscribed_server(erin["user"], "netbox")
+        redmine = _subscribed_server(erin["user"], "redmine")
+        return {
+            "zabbix": zabbix.id, "netbox": netbox.id, "redmine": redmine.id,
+            "source": _group(erin["user"], "Source", [zabbix, netbox]),
+            "target": _group(erin["user"], "Target", [redmine]),
+        }
+
+
+def _move(client, **body):
+    body = {"from": body.pop("source", None), "to": body.pop("target", None), **body}
+    return client.post("/servers/groups/move", json=body)
+
+
+def test_unassigned_lists_only_subscribed_servers_outside_groups(client, app, erin):  # noqa: F811
+    with app.app_context():
+        zabbix = McpServer.query.filter_by(name="zabbix").one()
+        _group(erin["user"], "Monitoring", [zabbix])
+        free = _subscribed_server(erin["user"], "free").id
+        other = _unsubscribed_server("other").id
+        grouped = zabbix.id
+    _login(client)
+    html = client.get("/groups").get_data(as_text=True)
+    section = html.split('id="group-unassigned"')[1].split("</section>")[0]
+    assert f'data-server-id="{free}"' in section
+    assert f'data-server-id="{grouped}"' not in section and f'data-server-id="{other}"' not in section
+
+
+def test_move_between_groups(client, app, erin):  # noqa: F811
+    ids = _two_groups(app, erin)
+    _login(client)
+    assert _move(client, server_id=ids["zabbix"], source=ids["source"], target=ids["target"]).status_code == 200
+    assert _members(app, ids["source"]) == {ids["netbox"]}
+    assert _members(app, ids["target"]) == {ids["redmine"], ids["zabbix"]}
+
+
+def test_copy_keeps_the_source_and_removal_needs_no_target(client, app, erin):  # noqa: F811
+    ids = _two_groups(app, erin)
+    _login(client)
+    response = _move(client, server_id=ids["zabbix"], source=ids["source"], target=ids["target"], copy=True)
+    assert response.status_code == 200
+    assert ids["zabbix"] in _members(app, ids["source"]) and ids["zabbix"] in _members(app, ids["target"])
+    assert _move(client, server_id=ids["zabbix"], source=ids["source"]).status_code == 200
+    assert _members(app, ids["source"]) == {ids["netbox"]}
+
+
+def test_move_to_a_new_group(client, app, erin):  # noqa: F811
+    ids = _two_groups(app, erin)
+    _login(client)
+    response = _move(client, server_id=ids["zabbix"], source=ids["source"], new_name="Fresh")
+    assert response.status_code == 200
+    assert _members(app, response.get_json()["group"]) == {ids["zabbix"]}
+    assert _members(app, ids["source"]) == {ids["netbox"]}
+
+
+def test_taken_name_changes_nothing(client, app, erin):  # noqa: F811
+    ids = _two_groups(app, erin)
+    _login(client)
+    response = _move(client, server_id=ids["zabbix"], source=ids["source"], new_name="Target")
+    assert response.status_code == 409 and "empty" not in response.get_json()
+    assert _members(app, ids["source"]) == {ids["zabbix"], ids["netbox"]}
+
+
+def test_last_server_needs_delete_empty(client, app, erin):  # noqa: F811
+    ids = _two_groups(app, erin)
+    _login(client)
+    refused = _move(client, server_id=ids["redmine"], source=ids["target"], target=ids["source"])
+    assert refused.status_code == 409 and refused.get_json()["empty"] is True
+    assert _members(app, ids["source"]) == {ids["zabbix"], ids["netbox"]}
+    assert _members(app, ids["target"]) == {ids["redmine"]}
+    done = _move(client, server_id=ids["redmine"], source=ids["target"], target=ids["source"], delete_empty=True)
+    assert done.status_code == 200 and done.get_json()["deleted"] == ids["target"]
+    assert _members(app, ids["target"]) is None
+    assert ids["redmine"] in _members(app, ids["source"])
+
+
+def test_hidden_member_survives_a_move(client, app, erin):  # noqa: F811
+    ids = _two_groups(app, erin)
+    with app.app_context():
+        hidden = _unsubscribed_server("hidden").id
+        source = db.session.get(ChatPreset, ids["source"])
+        source.entries.append(ChatPresetServer(server_id=hidden))
+        for server_id in (ids["zabbix"], ids["netbox"], ids["redmine"]):
+            db.session.add(UserServerPermission(user_id=erin["user"], server_id=server_id, is_allowed=True))
+        db.session.add(UserServerPermission(user_id=erin["user"], server_id=hidden, is_allowed=False))
+        db.session.commit()
+    _login(client)
+    assert _move(client, server_id=ids["zabbix"], source=ids["source"], target=ids["target"]).status_code == 200
+    assert _members(app, ids["source"]) == {ids["netbox"], hidden}
+
+
+def test_move_refusals_change_nothing(client, app, erin):  # noqa: F811
+    ids = _two_groups(app, erin)
+    with app.app_context():
+        redmine = db.session.get(McpServer, ids["redmine"])
+        extra = _unsubscribed_server()
+        bob = _other()
+        readonly = _group(bob.id, "Predefined", [redmine, extra], scope="all")
+        private = _group(bob.id, "Secret", [redmine])
+        extra_id = extra.id
+    _login(client)
+    for status, body in [
+        (404, {"server_id": ids["zabbix"], "source": ids["source"], "target": readonly}),
+        (404, {"server_id": ids["zabbix"], "source": ids["source"], "target": private}),
+        (404, {"server_id": ids["redmine"], "source": readonly, "target": ids["source"]}),
+        (400, {"server_id": extra_id, "target": ids["target"]}),
+        (400, {"server_id": extra_id, "new_name": "Extra"}),
+        (400, {"server_id": ids["redmine"], "source": ids["source"], "target": ids["target"]}),
+        (400, {"server_id": ids["zabbix"], "source": ids["source"], "target": ids["source"]}),
+        (400, {"server_id": ids["zabbix"]}),
+    ]:
+        assert _move(client, **body).status_code == status, body
+    assert _members(app, ids["source"]) == {ids["zabbix"], ids["netbox"]}
+    assert _members(app, ids["target"]) == {ids["redmine"]}
+    # copying out of a read-only group is fine
+    assert _move(client, server_id=ids["redmine"], source=readonly, target=ids["source"], copy=True).status_code == 200
+    assert _members(app, readonly) == {ids["redmine"], extra_id}

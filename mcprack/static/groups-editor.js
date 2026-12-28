@@ -1,6 +1,7 @@
 /* Group editor on /groups: a pillbox of member servers (icon + name + remove),
  * a searchable combobox to add more, create / save / delete through
- * /servers/groups. Also the "copy aggregate URL" buttons of the cards. */
+ * /servers/groups. Also the "copy aggregate URL" buttons of the cards, and
+ * drag & drop of server icons between groups (/servers/groups/move). */
 (function () {
   document.addEventListener('DOMContentLoaded', function () {
     var page = document.getElementById('groups-page');
@@ -31,7 +32,11 @@
         body: body ? JSON.stringify(body) : undefined
       }).then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (data) {
-          if (!r.ok) { throw new Error(data.error || String(r.status)); }
+          if (!r.ok) {
+            var error = new Error(data.error || String(r.status));
+            error.data = data;
+            throw error;
+          }
           return data;
         });
       });
@@ -233,6 +238,130 @@
         if (navigator.clipboard) { navigator.clipboard.writeText(input.value); } else { document.execCommand('copy'); }
       });
     });
+
+    dragAndDrop();
+
+    /* ---- drag & drop of server icons ---------------------------------- */
+    function dragAndDrop() {
+      var drag = null; // {sid, from: group or null}
+      var busy = false;
+      var dialog = document.getElementById('group-name-dialog');
+      var dialogInput = dialog.querySelector('input');
+      var dialogError = dialog.querySelector('[role="alert"]');
+      var pageError = document.getElementById('group-drag-error');
+      var pending = null; // the move waiting for the new group's name
+
+      function groupById(id) {
+        return groups.filter(function (g) { return g.id === id; })[0] || null;
+      }
+      function report(node, text) { node.textContent = text; node.hidden = !text; }
+
+      // the request body for dropping the dragged icon on `target`, or null
+      function plan(target, ctrl) {
+        if (!drag || busy || page.querySelector('.groups-grid .group-editor')) { return null; }
+        var from = drag.from;
+        var server = byId[drag.sid];
+        var copy = !!from && (ctrl || !from.editable);
+        var body = { server_id: drag.sid, from: from ? from.id : null, to: null, copy: copy };
+        if (target.id === 'group-new') {
+          return server.subscribed ? body : null;
+        }
+        if (target.id === 'group-unassigned') {
+          if (!from || !from.editable) { return null; }
+          body.copy = false;
+          return body;
+        }
+        var to = groupById(parseInt(target.dataset.groupId, 10));
+        if (!to || !to.editable || (from && from.id === to.id)) { return null; }
+        var has = to.server_ids.indexOf(drag.sid) >= 0;
+        if (has && (copy || !from)) { return null; }
+        if (!has && !server.subscribed && to.scope !== 'all') { return null; }
+        body.to = to.id;
+        return body;
+      }
+
+      // `fail` shows the message of a refused move
+      function move(body, fail) {
+        busy = true;
+        request('POST', d.groupsUrl + '/move', body)
+          .then(function () { window.location.reload(); })
+          .catch(function (e) {
+            busy = false;
+            if (e.data && e.data.empty) {
+              if (window.confirm(tr('tConfirmEmpty', { name: groupById(body.from).name }))) {
+                body.delete_empty = true;
+                move(body, fail);
+              } else if (dialog.open) {
+                dialog.close();
+              }
+              return;
+            }
+            fail(tr('tMoveFailed') + ' ' + e.message);
+          });
+      }
+
+      page.addEventListener('dragstart', function (e) {
+        var chip = e.target.closest ? e.target.closest('[data-server-id]') : null;
+        if (!chip) { return; }
+        var sid = parseInt(chip.dataset.serverId, 10);
+        var card = chip.closest('.group-card[data-group-id]');
+        if (!byId[sid]) { return; }
+        drag = { sid: sid, from: card ? groupById(parseInt(card.dataset.groupId, 10)) : null };
+        e.dataTransfer.clearData(); // not the link's URL
+        e.dataTransfer.setData('text/plain', byId[sid].name);
+        e.dataTransfer.effectAllowed = 'copyMove';
+        chip.classList.add('group-member-dragged');
+        report(pageError, '');
+      });
+      page.addEventListener('dragend', function () {
+        drag = null;
+        Array.prototype.forEach.call(page.querySelectorAll('.drop-target, .group-member-dragged'), function (n) {
+          n.classList.remove('drop-target', 'group-member-dragged');
+        });
+      });
+
+      var targets = page.querySelectorAll('.group-card[data-group-id], #group-unassigned, #group-new');
+      Array.prototype.forEach.call(targets, function (target) {
+        function over(e) {
+          var body = plan(target, e.ctrlKey || e.metaKey);
+          target.classList.toggle('drop-target', !!body);
+          if (!body) { return; }
+          e.preventDefault();
+          var keeps = body.copy || !drag.from;
+          e.dataTransfer.dropEffect = keeps ? 'copy' : 'move';
+        }
+        target.addEventListener('dragenter', over);
+        target.addEventListener('dragover', over);
+        target.addEventListener('dragleave', function (e) {
+          if (!target.contains(e.relatedTarget)) { target.classList.remove('drop-target'); }
+        });
+        target.addEventListener('drop', function (e) {
+          e.preventDefault();
+          var body = plan(target, e.ctrlKey || e.metaKey);
+          target.classList.remove('drop-target');
+          if (!body) { return; }
+          if (target.id === 'group-new') {
+            pending = body;
+            dialogInput.value = '';
+            report(dialogError, '');
+            dialog.showModal();
+            dialogInput.focus();
+            return;
+          }
+          move(body, function (text) { report(pageError, text); });
+        });
+      });
+
+      dialog.querySelector('form').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var name = dialogInput.value.trim();
+        if (!name) { report(dialogError, tr('tNeedName')); return; }
+        if (busy) { return; }
+        pending.new_name = name;
+        move(pending, function (text) { report(dialogError, text); });
+      });
+      dialog.querySelector('.group-name-cancel').addEventListener('click', function () { dialog.close(); });
+    }
 
     // /groups?group=ID (the old /servers?group=ID link) opens that group
     var wanted = parseInt(new URLSearchParams(window.location.search).get('group'), 10);

@@ -1,5 +1,8 @@
 mcprack (1.14.0-1) UNRELEASED; urgency=medium
 
+  * Server groups page: drag server icons between groups (Ctrl copies), from
+    the new "Not in any group" area, or onto New group to create a group with
+    the server. Refs vitex#423
   * Management MCP server: tools mcprack_list_groups, mcprack_create_group,
     mcprack_update_group and mcprack_delete_group. /api/v1/groups can be read
     with servers:read and changed with selections:manage; groups shared with

@@ -377,6 +377,9 @@ def create_app(config_object=Config):
                      methods=["GET", "POST"])
     app.add_url_rule("/servers/groups/<int:preset_id>", endpoint="server_group", view_func=chat_module.preset,
                      methods=["PUT", "DELETE"])
+    # drag & drop on /groups: one server between groups, in one transaction
+    app.add_url_rule("/servers/groups/move", endpoint="server_group_move",
+                     view_func=chat_module.preset_move, methods=["POST"])
     # Bearer-token requests carry no ambient cookie for a forged cross-site
     # request to exploit, and no browser JS calls into /api/v1/* exist today
     # - see api.py's module docstring for the full rationale.

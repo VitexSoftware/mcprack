@@ -5140,3 +5140,24 @@ msgid ""
 "Desktop. Check the result with mcprack-sync-claude status --claude-code, "
 "and preview changes with sync --claude-code --dry-run."
 msgstr ""
+
+#: mcprack/templates/groups.html
+msgid "The server could not be moved:"
+msgstr ""
+
+#: mcprack/templates/groups.html
+#, python-format
+msgid "This is the last server of the group “%(name)s”. Delete the group together with its aggregate URL?"
+msgstr ""
+
+#: mcprack/templates/groups.html
+msgid "Drag a server icon to another group to move it there; hold Ctrl to copy it. Drop it on New group to start a group with it."
+msgstr ""
+
+#: mcprack/templates/groups.html
+msgid "Not in any group"
+msgstr ""
+
+#: mcprack/templates/groups.html
+msgid "Every server you subscribe to is in a group. Drop a server here to take it out of a group."
+msgstr ""

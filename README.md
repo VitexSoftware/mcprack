@@ -1326,8 +1326,12 @@ also an aggregate endpoint of its own:
   chosen one switched on, plus the prices for Cline's `models.json`.
 - **/groups** is the overview of every group the user can see, with the member
   servers as round icons (servers the user may not use are only counted) and
-  links to edit the group (`/servers?group=<id>`, only for groups the user may
+  links to edit the group (`/groups?group=<id>`, only for groups the user may
   edit) and to chat with it (`/chat/?group=<id>`, when chat is available).
+  Server icons can be dragged with the mouse: from one group to another (move;
+  Ctrl copies, and a read-only group is always copied from), from **Not in any
+  group** (subscribed servers without a group) into a group and back, and onto
+  **New group**, which asks for the name. Emptying a group offers to delete it.
 
 ```bash
 mcprack user preset set vitex "Ranni prehled" --server mcp-server-redmine --server mcp-server-zabbix

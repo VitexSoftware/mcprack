@@ -1,6 +1,11 @@
 {% extends "base.html" %}
 {% block title %}{{ _('Server groups') }}{% endblock %}
 {% from "_mascot.html" import empty_state %}
+{% macro server_chip(server, inactive=false) %}
+<a class="group-member{% if inactive %} group-member-inactive{% endif %}" href="{{ url_for('catalog.server_page', server_uuid=server.uuid) }}" title="{{ server.label or server.name }}{% if inactive %} — {{ _('not subscribed, inactive') }}{% endif %}" draggable="true" data-server-id="{{ server.id }}">
+  <img src="{{ server_icon_url(server) }}" alt="{{ server.label or server.name }}" loading="lazy" width="28" height="28" draggable="false">
+</a>
+{% endmacro %}
 {% block content %}
 <div class="section" id="groups-page"
      data-groups-url="{{ url_for('server_groups') }}"
@@ -20,12 +25,38 @@
      data-t-confirm-delete="{{ _('Delete the group “%(name)s”?', name='{name}') }}"
      data-t-need-name="{{ _('Give the group a name.') }}"
      data-t-need-server="{{ _('A group needs at least one server.') }}"
-     data-t-failed="{{ _('The group could not be saved:') }}">
+     data-t-failed="{{ _('The group could not be saved:') }}"
+     data-t-move-failed="{{ _('The server could not be moved:') }}"
+     data-t-confirm-empty="{{ _('This is the last server of the group “%(name)s”. Delete the group together with its aggregate URL?', name='{name}') }}">
   <div class="group-card-head">
     <h1>{{ _('Server groups') }}</h1>
     <button type="button" id="group-new" class="btn btn-primary">{{ _('New group') }}</button>
   </div>
   <p class="text-muted text-sm">{{ _('A group is a named set of servers with its own aggregate URL. Use a small group for one kind of task, so the AI client starts with plenty of free context. Your own groups can only contain servers you subscribe to; a group from an administrator may also contain others, shown as inactive. Groups do not change your subscriptions.') }}</p>
+  <p id="group-drag-error" class="group-drag-error" role="alert" hidden></p>
+  {% if groups or has_subscriptions %}
+  <p class="text-muted text-sm">{{ _('Drag a server icon to another group to move it there; hold Ctrl to copy it. Drop it on New group to start a group with it.') }}</p>
+  <section id="group-unassigned" class="group-unassigned" aria-labelledby="group-unassigned-title">
+    <h2 id="group-unassigned-title">{{ _('Not in any group') }}</h2>
+    <div class="group-members">
+      {% for server in unassigned %}{{ server_chip(server) }}{% endfor %}
+    </div>
+    {% if not unassigned %}
+    <div class="text-muted text-sm">{{ _('Every server you subscribe to is in a group. Drop a server here to take it out of a group.') }}</div>
+    {% endif %}
+  </section>
+  {% endif %}
+  <dialog id="group-name-dialog" class="dialog-card" aria-labelledby="group-name-title">
+    <form class="group-editor" novalidate>
+      <h2 id="group-name-title">{{ _('New group') }}</h2>
+      <input type="text" class="form-control" maxlength="100" aria-label="{{ _('Name') }}" placeholder="{{ _('Name') }}">
+      <p class="group-drag-error" role="alert" hidden></p>
+      <div class="group-actions">
+        <button type="submit" class="btn btn-primary">{{ _('Save group') }}</button>
+        <button type="button" class="btn btn-secondary group-name-cancel">{{ _('Cancel') }}</button>
+      </div>
+    </form>
+  </dialog>
   {% if groups %}
   <div class="groups-grid">
     {% for group in groups %}
@@ -39,9 +70,7 @@
       {% if not group.mine and group.owner %}<div class="text-muted group-view">{{ group.owner }}</div>{% endif %}
       <div class="group-members group-view">
         {% for server in group.members %}
-        <a class="group-member{% if server.id in group.inactive_ids %} group-member-inactive{% endif %}" href="{{ url_for('catalog.server_page', server_uuid=server.uuid) }}" title="{{ server.label or server.name }}{% if server.id in group.inactive_ids %} — {{ _('not subscribed, inactive') }}{% endif %}">
-          <img src="{{ server_icon_url(server) }}" alt="{{ server.label or server.name }}" loading="lazy" width="28" height="28">
-        </a>
+        {{ server_chip(server, server.id in group.inactive_ids) }}
         {% endfor %}
       </div>
       {% if group.unavailable %}
