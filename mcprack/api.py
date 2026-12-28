@@ -1122,7 +1122,7 @@ def me_server_request_timeout(server_id):
     server = catalog._visible_or_404(db.session.get(McpServer, server_id))
     if not catalog._server_permission_allowed(current_user.id, server.id):
         return api_error(403, "forbidden", "This server is not permitted")
-    if request.method != "GET":
+    if request.method in ("PUT", "DELETE"):
         value = None
         if request.method == "PUT":
             data = request.get_json(silent=True)

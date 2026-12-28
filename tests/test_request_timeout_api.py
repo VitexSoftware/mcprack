@@ -81,3 +81,13 @@ def test_a_server_that_is_not_permitted_is_refused(app, client, server_id, metho
     assert response.status_code == 403
     with app.app_context():
         assert UserServerPreference.query.count() == 0
+
+
+def test_head_leaves_the_saved_timeout_alone(app, client, server_id):
+    """Flask adds HEAD to a GET route and no CSRF check covers it."""
+    url = _url(server_id)
+    client.put(url, json={"request_timeout": 200})
+
+    assert client.head(url).status_code == 200
+
+    assert client.get(url).get_json()["data"]["request_timeout"] == 200
