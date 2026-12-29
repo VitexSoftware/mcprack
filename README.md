@@ -1091,8 +1091,16 @@ otherwise mark every credential-backed server broken at once).
 curl -H "Authorization: Bearer $MONITORING_TOKEN" https://mcprack.example.org/health/servers
 ```
 
+The same report has an `llm` list with every configured LLM engine: each
+enabled backend, OpenRouter, and the recommended LLM when it is a different
+server (a loopback address is skipped, it means the client's machine). Each
+is checked with `GET <base_url>/models` and reported with `ok`, `models`,
+`latency_ms` and `error`, never with a key. An engine stopped on purpose
+should be disabled in mcprack, otherwise it is reported as down.
+
 The package ships a Zabbix 7.4 template in `/usr/share/doc/mcprack/zabbix/template_mcprack.yaml`:
 **MCPrack by HTTP** (health, per-server discovery with status/tools/latency/last error,
+LLM engine discovery with an engine-unavailable trigger,
 stale-report and endpoint-down triggers; set `{$MCPRACK.URL}` and the secret macro
 `{$MCPRACK.MONITOR_TOKEN}` on the host) and **MCPrack service by Zabbix agent**
 (systemd unit state, TLS certificate expiry; Zabbix agent 2). `mcprack-mcp-probe --tools URL` also exits non-zero when a

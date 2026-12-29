@@ -1,10 +1,11 @@
-"""End-to-end server checks for external monitoring (Zabbix).
+"""End-to-end server and LLM checks for external monitoring (Zabbix).
 
 `/health` only proves the app and its database are up. That said nothing
 when a registered MCP server's backend crashed: the relay still answered
 `initialize` and returned an empty `tools/list`. `check_servers()` runs the
 same handshake a real client does against every enabled server and reports
-per-server results.
+per-server results. `check_llm()` does the same for every configured LLM
+engine (`GET <base_url>/models`), so a stopped llama-server is reported too.
 
 Probing spawns backends (cold starts take seconds), so it never runs inside
 a request: `get_snapshot()` returns the last result immediately and, when it
@@ -263,6 +264,64 @@ def check_servers(app):
     }
 
 
+def _public_url(url):
+    """The address without credentials and query string, safe to report."""
+    parts = urlsplit(url or "")
+    return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}{parts.path}".rstrip("/")
+
+
+def _is_loopback(url):
+    host = (urlsplit(url).hostname or "").lower()
+    return host == "localhost" or host == "::1" or host.startswith("127.")
+
+
+def _llm_result(engine_id, check):
+    return {
+        "id": engine_id,
+        "name": check["name"],
+        "base_url": _public_url(check["base_url"]),
+        "ok": bool(check["ok"]),
+        "models": len(check.get("models") or []),
+        "latency_ms": check.get("latency_ms"),
+        "error": str(check["error"])[:_ERROR_MAX] if check.get("error") else None,
+    }
+
+
+def check_llm(app):
+    """One result per configured LLM engine: every enabled local backend,
+    OpenRouter, and the RECOMMENDED_LLM_* one when it is a different server.
+    A backend the administrator disabled is not reported."""
+    from . import llm_backends, llm_gateway
+
+    with app.app_context():
+        cfg = app.config
+        results, seen = [], set()
+        for check in llm_gateway.diagnose(cfg):
+            # only local backends carry "inflight"; a backend may be named "openrouter" too
+            engine_id = f"backend-{check['name']}" if "inflight" in check else "openrouter"
+            results.append(_llm_result(engine_id, check))
+            seen.add(_public_url(check["base_url"]))
+
+        # targets() silently leaves out a backend whose key cannot be decrypted.
+        usable = {t.name for t in llm_backends.targets(cfg)}
+        for row in llm_backends.all_rows():
+            if row.enabled and not row.from_env and row.name not in usable:
+                results.append(_llm_result(f"backend-{row.name}", {
+                    "name": row.name, "base_url": row.base_url, "ok": False,
+                    "error": "the stored API key cannot be read",
+                }))
+                seen.add(_public_url(row.base_url))
+
+        base_url = (cfg.get("RECOMMENDED_LLM_BASE_URL") or "").strip().rstrip("/")
+        model = (cfg.get("RECOMMENDED_LLM_MODEL") or "").strip()
+        # A loopback address there means the client's own machine, not this one.
+        if base_url and model and not _is_loopback(base_url) and _public_url(base_url) not in seen:
+            key = (cfg.get("RECOMMENDED_LLM_API_KEY") or "").strip()
+            up = {"base_url": base_url, "api_key": "" if key == "none" else key, "timeout": 10.0, "headers": {}}
+            results.append(_llm_result("recommended", llm_gateway._check_upstream("recommended", up)))
+    return results
+
+
 def _snapshot_paths():
     # Next to the per-user proxy state (isolated per test via STATE_DIR).
     base = user_proxy.STATE_DIR.parent
@@ -346,6 +405,14 @@ def _refresh(app, lock_file):
                 "failed": 0,
                 "error": str(exc)[:_ERROR_MAX],
             }
+        # Independent of the server probes: neither failure hides the other.
+        try:
+            snapshot["llm"] = check_llm(app)
+        except Exception as exc:
+            logger.exception("monitoring LLM check failed")
+            snapshot["llm"] = []
+            snapshot["llm_error"] = str(exc)[:_ERROR_MAX]
+        snapshot["llm_failed"] = sum(1 for r in snapshot["llm"] if not r["ok"])
         path, _ = _snapshot_paths()
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(snapshot))
@@ -382,7 +449,8 @@ def get_snapshot(app):
                 ).start()
 
     if snapshot is None:
-        return {"pending": True, "servers": [], "total": 0, "failed": 0, "age_seconds": None}
+        return {"pending": True, "servers": [], "total": 0, "failed": 0,
+                "llm": [], "llm_failed": 0, "age_seconds": None}
     result = dict(snapshot)
     result["age_seconds"] = int(time.time() - snapshot["generated_at"])
     return result

@@ -1,5 +1,7 @@
 mcprack (1.14.0-1) UNRELEASED; urgency=medium
 
+  * /health/servers reports every configured LLM engine and the Zabbix
+    template raises a trigger when one is unavailable. Refs vitex#428
   * Skills page: the same On/Off switch as on the other pages, saved at once
     (also fixes the selection lost on other table pages).
   * Server groups page: drag server icons between groups (Ctrl copies), from

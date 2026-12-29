@@ -499,9 +499,10 @@ def register_static_routes(app):
 
     @app.route("/health/servers")
     def health_servers():
-        """Per-server end-to-end status for Zabbix (see monitoring.py).
+        """Per-server and per-LLM-engine status for Zabbix (see monitoring.py).
         Bearer-token protected and disabled unless MONITORING_TOKEN is set;
-        reports names, booleans, tool counts and short error strings only."""
+        reports names, booleans, counts, LLM addresses (without credentials)
+        and short error strings - never a key."""
         import hmac
 
         from flask import abort, jsonify
