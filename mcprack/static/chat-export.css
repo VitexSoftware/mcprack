@@ -82,7 +82,7 @@ pre {
 .json-tree .jt-leaf { margin-left: 1rem; overflow-wrap: anywhere; }
 .json-tree .jt-hint { color: var(--muted); }
 .json-toggle { font: inherit; font-size: .72rem; margin-top: .3rem; cursor: pointer;
-  border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--muted); }
+  border: 1px solid var(--border); border-radius: 4px; background: transparent; color: var(--muted); }
 @media print {
   body { background: #fff; color: #000; }
   .export-actions, .json-toggle { display: none; }

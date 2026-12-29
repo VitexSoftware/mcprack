@@ -87,7 +87,6 @@
                 {{ _('Custom credentials') if server.id in override_ids else _('Set my credentials') }}
               </a>
               {% endif %}
-              <a href="{{ url_for('catalog.server_page', server_uuid=server.uuid) }}" class="btn btn-sm btn-secondary">{{ _('Details') }}</a>
             </td>
           </tr>
           {% endfor %}

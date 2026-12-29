@@ -98,7 +98,8 @@
 
   /* Sizing */
   --border-radius-sm: 4px;
-  --border-radius-md: 6px;
+  --border-radius-md: 5px;
+  --border-radius-control: 4px; /* buttons and switches: never fully round */
   --border-radius-lg: 10px;
   --border-radius-xl: 10px;
   --border-radius-full: 9999px;
@@ -276,7 +277,7 @@ header {
   justify-content: center;
   width: 36px;
   height: 36px;
-  border-radius: var(--border-radius-full);
+  border-radius: var(--border-radius-control);
   color: var(--color-text-secondary);
   transition: color var(--transition-fast), background-color var(--transition-fast);
 }
@@ -449,7 +450,7 @@ header {
   background: none;
   cursor: pointer;
   font-size: 0.9rem;
-  border-radius: 8px;
+  border-radius: var(--border-radius-control);
   transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
@@ -588,7 +589,7 @@ input[type="reset"],
   gap: var(--space-xs);
   padding: 0.4rem 0.85rem;
   border: none;
-  border-radius: var(--border-radius-full);
+  border-radius: var(--border-radius-control);
   font-family: var(--font-body);
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
@@ -2379,7 +2380,7 @@ ol.wizard {
   gap: var(--space-md);
   height: 32px;
   padding: 0 var(--space-md);
-  border-radius: 8px;
+  border-radius: var(--border-radius-control);
   color: var(--color-text-secondary);
   font-size: var(--fs-sm);
   text-decoration: none;
@@ -2411,7 +2412,7 @@ ol.wizard {
 .nav-subitem {
   display: block;
   padding: 4px var(--space-md);
-  border-radius: 8px;
+  border-radius: var(--border-radius-control);
   color: var(--color-text-tertiary);
   font-size: var(--fs-xs);
   text-decoration: none;
@@ -2429,7 +2430,7 @@ ol.wizard {
   padding: 0;
   flex-shrink: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--border-radius-control);
   background: transparent;
   color: var(--color-text-secondary);
   display: inline-flex;
@@ -2516,7 +2517,7 @@ ol.wizard {
   margin-left: 2px;
   padding: var(--space-xs) var(--space-md);
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--border-radius-control);
   color: var(--color-text-secondary);
   text-align: center;
   cursor: pointer;
@@ -2580,7 +2581,7 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 .segmented {
   display: inline-flex;
   border: 1px solid var(--color-border);
-  border-radius: 999px;
+  border-radius: var(--border-radius-control);
   overflow: hidden;
   background: var(--color-bg-secondary);
 }
@@ -3487,7 +3488,7 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 .group-editor-members li span { flex: 1; overflow-wrap: anywhere; }
 .group-editor-members img { border-radius: 50%; object-fit: contain; }
 .group-editor-remove {
-  border: 1px solid var(--color-border); border-radius: 50%; width: 1.8rem; height: 1.8rem;
+  border: 1px solid var(--color-border); border-radius: var(--border-radius-control); width: 1.8rem; height: 1.8rem;
   background: var(--color-surface); color: var(--color-error); cursor: pointer;
 }
 .group-editor-remove:hover, .group-editor-remove:focus-visible { outline: 2px solid var(--color-error); }
@@ -3510,7 +3511,7 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 .pill img { border-radius: 50%; object-fit: contain; background: var(--color-surface); }
 .pill-name { overflow-wrap: anywhere; }
 .pill-remove {
-  border: 0; border-radius: 50%; width: 1.4rem; height: 1.4rem; line-height: 1;
+  border: 0; border-radius: var(--border-radius-control); width: 1.4rem; height: 1.4rem; line-height: 1;
   background: transparent; color: var(--color-text-muted, inherit); cursor: pointer; font-size: 1.1rem;
 }
 .pill-remove:hover, .pill-remove:focus-visible { color: var(--color-error); outline: 2px solid var(--color-error); }
@@ -3858,7 +3859,7 @@ input[type="submit"]:active:not(:disabled) {
 .client-search-list li { padding: 0.6rem 0.75rem; border-radius: var(--border-radius-md); cursor: pointer; }
 .client-search-list li:hover, .client-search-list li[aria-selected="true"] { background: var(--color-bg-tertiary); }
 .client-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: var(--space-md); }
-.client-chip { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.9rem; border: 1px solid var(--color-border); border-radius: var(--border-radius-full); color: var(--color-text); }
+.client-chip { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.9rem; border: 1px solid var(--color-border); border-radius: var(--border-radius-control); color: var(--color-text); }
 .client-chip[aria-current="true"] { border-color: var(--color-accent); background: var(--color-accent-soft); }
 .client-detail { min-width: 0; }
 .client-logo { flex: none; border-radius: var(--border-radius-md); }
@@ -3925,14 +3926,14 @@ input[type="submit"]:active:not(:disabled) {
 .chat-toolbar .chat-field { display: flex; align-items: center; min-width: 0; }
 .chat-toolbar .chat-field > label:not(.chat-switch) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .chat-toolbar .form-control, .chat-toolbar .chat-model-select.form-control {
-  width: auto; min-width: 0; max-width: 12rem; padding: 0.2rem 0.5rem; border-radius: 999px; font-size: var(--fs-sm, 0.85rem);
+  width: auto; min-width: 0; max-width: 12rem; padding: 0.2rem 0.5rem; border-radius: var(--border-radius-control); font-size: var(--fs-sm, 0.85rem);
 }
 .chat-toolbar .chat-model-fixed { padding: 0; }
 .chat-toolbar .chat-form-actions { flex: 0 0 auto; margin-left: auto; }
-.chat-toolbar #chat-send { display: inline-flex; align-items: center; justify-content: center; width: 2.2rem; height: 2.2rem; padding: 0; border-radius: 50%; }
+.chat-toolbar #chat-send { display: inline-flex; align-items: center; justify-content: center; width: 2.2rem; height: 2.2rem; padding: 0; border-radius: var(--border-radius-control); }
 .chat-attach, .chat-toolbar .chat-skill-picker > summary {
   display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 2rem; padding: 0.2rem 0.6rem;
-  border: 1px solid var(--color-border); border-radius: 999px; list-style: none; cursor: pointer; font-size: var(--fs-sm, 0.85rem);
+  border: 1px solid var(--color-border); border-radius: var(--border-radius-control); list-style: none; cursor: pointer; font-size: var(--fs-sm, 0.85rem);
 }
 .chat-attach:hover, .chat-attach:focus-within, .chat-toolbar .chat-skill-picker > summary:hover { border-color: var(--color-primary); }
 .chat-toolbar .chat-skill-picker { align-self: center; padding: 0; }
