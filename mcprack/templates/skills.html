@@ -5,26 +5,37 @@
   <h1>{{ _('Skills') }}</h1>
   <p class="text-muted">{{ _('Agent Skills you select here are written to your AI client by mcprack-sync, next to your MCP servers. Scripts that belong to a skill are only synced to machines where you allow them.') }}</p>
   {% if skills %}
-  <form method="post" action="{{ url_for('catalog.skills') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="table-scroll">
-      <table class="datatable">
-        <thead><tr><th>{{ _('Selected') }}</th><th>{{ _('Skill') }}</th><th>{{ _('Description') }}</th></tr></thead>
-        <tbody>
-          {% for skill in skills %}
-          <tr>
-            <td><input type="checkbox" name="skill_id" value="{{ skill.id }}" id="skill-{{ skill.id }}"{% if skill.selected %} checked{% endif %}></td>
-            <td><label for="skill-{{ skill.id }}">{{ skill.name }}</label></td>
-            <td>{{ skill.description }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    <button type="submit" class="btn btn-primary">{{ _('Save selection') }}</button>
-  </form>
+  <div class="table-scroll">
+    <table class="datatable" id="skill-selection-table" data-csrf="{{ csrf_token() }}">
+      <thead><tr><th data-orderable="false" data-searchable="false">{{ _('Selected') }}</th><th>{{ _('Skill') }}</th><th>{{ _('Description') }}</th></tr></thead>
+      <tbody>
+        {% for skill in skills %}
+        <tr>
+          <td>
+            <div class="segmented" role="radiogroup" aria-label="{{ skill.name }}"
+                 data-url="{{ url_for('catalog.skill_selection', skill_id=skill.id) }}">
+              <label class="segmented-option segmented-allow">
+                <input type="radio" name="skill_state_{{ skill.id }}" value="on"{% if skill.selected %} checked{% endif %}>
+                <span>{{ _('On') }}</span>
+              </label>
+              <label class="segmented-option segmented-deny">
+                <input type="radio" name="skill_state_{{ skill.id }}" value="off"{% if not skill.selected %} checked{% endif %}>
+                <span>{{ _('Off') }}</span>
+              </label>
+            </div>
+          </td>
+          <td>{{ skill.name }}</td>
+          <td>{{ skill.description }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p id="skill-selection-status" class="text-sm text-muted" role="status" aria-live="polite"
+     data-saved="{{ _('Saved.') }}" data-error="{{ _('Saving failed.') }}"></p>
   {% else %}
   <p class="text-muted">{{ _('No skills are available. An administrator enables them on the Agent Skills page.') }}</p>
   {% endif %}
 </section>
+<script src="{{ url_for('static', filename='skill-selection.js') }}"></script>
 {% endblock %}

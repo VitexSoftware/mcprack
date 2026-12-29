@@ -1,5 +1,7 @@
 mcprack (1.14.0-1) UNRELEASED; urgency=medium
 
+  * Skills page: the same On/Off switch as on the other pages, saved at once
+    (also fixes the selection lost on other table pages).
   * Server groups page: drag server icons between groups (Ctrl copies), from
     the new "Not in any group" area, or onto New group to create a group with
     the server. Refs vitex#423

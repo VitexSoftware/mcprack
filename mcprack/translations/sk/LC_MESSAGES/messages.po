@@ -2370,6 +2370,10 @@ msgstr "Skupina serverov zmenená na „{name}“."
 msgid "All my servers"
 msgstr "Všetky moje servery"
 
+#: mcprack/templates/skills.html
+msgid "On"
+msgstr "Zapnuté"
+
 #: mcprack/templates/chat.html:182
 msgid "Off"
 msgstr "Vypnuté"

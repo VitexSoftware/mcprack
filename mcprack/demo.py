@@ -131,7 +131,7 @@ REVIEWED_SAFE = {
     # per-user catalog state - overrides are constrained by env_policy
     # (DEMO_MODE additionally limits them to keys the server declares)
     "catalog.selection": "chooses among already registered servers",
-    "catalog.skills": "chooses among skills an administrator already enabled",
+    "catalog.skill_selection": "chooses among skills an administrator already enabled",
     "api.me_skill_selections_set": "chooses among skills an administrator already enabled",
     "api.me_skill_selection_change": "chooses among skills an administrator already enabled",
     "catalog.override": "per-user env values, validated by env_policy",

@@ -1738,20 +1738,34 @@ def set_user_selection(user_id, submitted_ids):
     return submitted_ids
 
 
-@bp.route("/skills", methods=["GET", "POST"])
+@bp.route("/skills")
 @login_required
 def skills():
     """The user's choice of Agent Skills, synced to their clients."""
-    if request.method == "POST":
-        skills_catalog.set_user_skill_selection(current_user.id, request.form.getlist("skill_id"))
-        db.session.commit()
-        flash(_("Selection saved."), "success")
-        return redirect(url_for("catalog.skills"))
     selected = skills_catalog.selected_slugs(current_user.id)
     return render_template(
         "skills.html",
         skills=[{**s, "selected": s["id"] in selected} for s in skills_catalog.available_skills()],
     )
+
+
+@bp.route("/skills/<skill_id>/selection", methods=["POST"])
+@login_required
+def skill_selection(skill_id):
+    """Switch one skill on or off; the skills page saves each switch at once."""
+    if skill_id not in {skill["id"] for skill in skills_catalog.available_skills()}:
+        abort(403)
+    state = request.form.get("state")
+    if state not in ("on", "off"):
+        abort(400)
+    selected = skills_catalog.selected_slugs(current_user.id)
+    if state == "on":
+        selected.add(skill_id)
+    else:
+        selected.discard(skill_id)
+    skills_catalog.set_user_skill_selection(current_user.id, selected)
+    db.session.commit()
+    return jsonify({"skill_id": skill_id, "selected": state == "on"})
 
 
 @bp.route("/selection", methods=["POST"])

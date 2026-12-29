@@ -131,7 +131,8 @@ def test_web_pages_and_admin_enable(app, client, tmp_path):
     assert "alpha" in client.get("/admin/skills").get_data(as_text=True)
     assert client.post("/admin/skills", data={"skill_state_alpha": "on"}).status_code == 302
     assert "alpha" in client.get("/skills").get_data(as_text=True)
-    assert client.post("/skills", data={"skill_id": ["alpha"]}).status_code == 302
+    assert client.post("/skills/alpha/selection", data={"state": "on"}).status_code == 200
+    assert client.post("/skills/unknown/selection", data={"state": "on"}).status_code == 403
     with app.app_context():
         assert UserSkillSelection.query.filter_by(user_id=admin_id).count() == 1
         db.session.delete(db.session.get(User, admin_id))
