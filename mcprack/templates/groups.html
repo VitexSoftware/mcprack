@@ -33,10 +33,15 @@
     <button type="button" id="group-new" class="btn btn-primary">{{ _('New group') }}</button>
   </div>
   <p class="text-muted text-sm">{{ _('A group is a named set of servers with its own aggregate URL. Use a small group for one kind of task, so the AI client starts with plenty of free context. Your own groups can only contain servers you subscribe to; a group from an administrator may also contain others, shown as inactive. Groups do not change your subscriptions.') }}</p>
+  {% for group in groups if group.members and group.aggregate_url_signed and group.aggregate_url_signed != group.aggregate_url %}
+  {% if loop.first %}
+  <p class="text-muted text-sm">{{ _('The group URLs carry your personal access token - do not share them.') }}</p>
+  {% endif %}
+  {% endfor %}
   <p id="group-drag-error" class="group-drag-error" role="alert" hidden></p>
   {% if groups or has_subscriptions %}
   <p class="text-muted text-sm">{{ _('Drag a server icon to another group to move it there; hold Ctrl to copy it. Drop it on New group to start a group with it.') }}</p>
-  <section id="group-unassigned" class="group-unassigned" aria-labelledby="group-unassigned-title">
+  <section id="group-unassigned" class="group-unassigned{% if not unassigned %} group-unassigned-empty{% endif %}" aria-labelledby="group-unassigned-title">
     <h2 id="group-unassigned-title">{{ _('Not in any group') }}</h2>
     <div class="group-members">
       {% for server in unassigned %}{{ server_chip(server) }}{% endfor %}
@@ -76,17 +81,12 @@
       {% if group.unavailable %}
       <div class="text-muted group-view">{{ _('%(count)s not available to you', count=group.unavailable) }}</div>
       {% endif %}
-      {% if group.members %}
-      <div class="group-url-row group-view">
-        <input type="text" class="form-control" readonly aria-label="{{ _('Aggregate URL of the group') }}"
-               value="{{ group.aggregate_url_signed if group.aggregate_url_signed and group.aggregate_url_signed != group.aggregate_url else group.aggregate_url }}">
-        <button type="button" class="btn btn-secondary group-url-copy">{{ _('Copy URL') }}</button>
-        {% if group.aggregate_url_signed and group.aggregate_url_signed != group.aggregate_url %}
-        <small class="text-muted">{{ _('The URL carries your personal access token - do not share it.') }}</small>
-        {% endif %}
-      </div>
-      {% endif %}
       <div class="group-actions group-view">
+        {% if group.members %}
+        {% set url = group.aggregate_url_signed or group.aggregate_url %}
+        <code class="group-url-short">…/{{ url.split('/')[-2:] | join('/') }}</code>
+        <button type="button" class="btn btn-secondary group-url-copy" data-url="{{ url }}" data-t-copied="{{ _('Copied') }} ✓" aria-live="polite">{{ _('Copy URL') }}</button>
+        {% endif %}
         {% if group.editable %}
         <button type="button" class="btn btn-secondary group-edit-open" data-group-id="{{ group.id }}">{{ _('Edit') }}</button>
         {% endif %}

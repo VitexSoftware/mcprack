@@ -3465,7 +3465,9 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 }
 .group-member img { display: block; width: 28px; height: 28px; border-radius: 50%; object-fit: contain; }
 .group-member:hover, .group-member:focus-visible { transform: scale(1.2); box-shadow: var(--shadow-md, var(--shadow-sm)); outline: 2px solid var(--color-accent); }
-.group-actions { display: flex; gap: var(--space-sm); flex-wrap: wrap; }
+.group-actions { display: flex; gap: var(--space-sm); flex-wrap: wrap; align-items: center; }
+.group-url-short { overflow-wrap: anywhere; }
+.group-url-copy { min-width: 8.5rem; justify-content: center; }
 
 /* Drag & drop of server icons on /groups */
 .group-member[draggable="true"] { cursor: grab; }
@@ -3482,6 +3484,10 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 /* room for the hover zoom of the icons inside the scrolling palette */
 .group-unassigned .group-members { padding: var(--space-xs); }
 .group-unassigned h2 { margin: 0; font-size: var(--fs-md, 1rem); }
+/* nothing left to sort: one thin strip that is still a drop target */
+.group-unassigned-empty { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs) var(--space-md); padding-block: var(--space-xs); }
+.group-unassigned-empty h2 { border: 0; padding: 0; }
+.group-unassigned-empty .group-members { display: none; }
 .group-drag-error { color: var(--color-error); }
 .group-drag-error[hidden] { display: none; }
 #group-name-dialog { margin: auto; width: min(420px, calc(100% - 2rem)); }

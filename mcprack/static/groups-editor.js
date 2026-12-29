@@ -232,10 +232,25 @@
     }
 
     document.querySelectorAll('.group-url-copy').forEach(function (btn) {
+      var label = btn.textContent;
+      var timer = null;
+      function copied() {
+        btn.textContent = btn.dataset.tCopied;
+        clearTimeout(timer);
+        timer = setTimeout(function () { btn.textContent = label; }, 2000);
+      }
+      // plain http (intranet) has no clipboard API; show the address if nothing works
+      function fallback() {
+        var area = el('textarea', {});
+        area.value = btn.dataset.url;
+        document.body.appendChild(area);
+        area.select();
+        var ok = document.execCommand('copy');
+        area.remove();
+        if (ok) { copied(); } else { window.prompt(label, btn.dataset.url); }
+      }
       btn.addEventListener('click', function () {
-        var input = btn.parentNode.querySelector('input');
-        input.select();
-        if (navigator.clipboard) { navigator.clipboard.writeText(input.value); } else { document.execCommand('copy'); }
+        if (navigator.clipboard) { navigator.clipboard.writeText(btn.dataset.url).then(copied, fallback); } else { fallback(); }
       });
     });
 
