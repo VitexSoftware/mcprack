@@ -1,3 +1,5 @@
+import os
+
 from e2e_seed import ADMIN, SERVERS, USER
 
 
@@ -108,7 +110,14 @@ def test_groups_drag_and_drop(browser):
         wait(lambda: card(name))
 
     browser.login(USER)
+    # the steps below need three subscribed servers: subscribe all that are allowed
+    browser.open("/servers")
+    browser.driver.execute_script(
+        "document.querySelectorAll(\".segmented input[value='subscribe']:not(:disabled):not(:checked)\")"
+        ".forEach(radio => radio.click());")
+    wait(lambda: browser.css("#subscription-status")[0].text)
     browser.open("/groups")
+    size = browser.driver.get_window_size()["width"], browser.driver.get_window_size()["height"]
     total = len(unassigned())
     assert total >= 2
     try:
@@ -120,6 +129,19 @@ def test_groups_drag_and_drop(browser):
         drag(card("E2E first").find_element("css selector", ".group-member"), card("E2E second"))
         wait(lambda: len(card("E2E second").find_elements("css selector", ".group-member")) == 2)
         assert len(card("E2E first").find_elements("css selector", ".group-member")) == 1
+        # the palette stays in view, below the header, when the page is scrolled
+        browser.driver.set_window_size(1000, 400)
+        scrolled, top, header = browser.driver.execute_script("""
+          window.scrollTo({top: document.body.scrollHeight, behavior: 'instant'});
+          return [window.scrollY,
+                  document.getElementById('group-unassigned').getBoundingClientRect().top,
+                  document.querySelector('header').getBoundingClientRect().bottom];
+        """)
+        assert scrolled > 0
+        assert header <= top < header + 40
+        if os.environ.get("SCREENSHOTS_DIR"):
+            browser.driver.save_screenshot(os.environ["SCREENSHOTS_DIR"] + "/groups-scrolled.png")
+        browser.driver.set_window_size(*size)
     finally:
         browser.driver.execute_async_script("""
           const done = arguments[arguments.length - 1], page = document.getElementById('groups-page');

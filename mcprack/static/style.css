@@ -3474,7 +3474,13 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 .group-unassigned {
   display: grid; gap: var(--space-sm); padding: var(--space-md); margin-bottom: var(--space-md);
   border: 1px dashed var(--color-border); border-radius: var(--border-radius-md);
+  /* the palette stays below the header however far the groups are scrolled */
+  position: sticky; top: calc(var(--header-h) + var(--space-sm)); z-index: 10;
+  max-height: 35vh; overflow-y: auto;
+  background: var(--color-surface); box-shadow: var(--shadow-md);
 }
+/* room for the hover zoom of the icons inside the scrolling palette */
+.group-unassigned .group-members { padding: var(--space-xs); }
 .group-unassigned h2 { margin: 0; font-size: var(--fs-md, 1rem); }
 .group-drag-error { color: var(--color-error); }
 .group-drag-error[hidden] { display: none; }
