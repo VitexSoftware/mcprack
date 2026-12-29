@@ -170,7 +170,12 @@ def _check_upstream(name, up, timeout=10.0):
         payload = _upstream_get({**up, "timeout": min(float(up["timeout"]), max(1.0, float(timeout)))}, "models")
     except urllib.error.HTTPError as exc:
         check["error"] = f"HTTP {exc.code} {exc.reason or exc.msg}"
-    except (OSError, ValueError, http.client.HTTPException) as exc:
+    except json.JSONDecodeError as exc:
+        check["error"] = str(exc)
+    except (ValueError, http.client.InvalidURL):
+        # The text of these quotes the rejected URL or header, secrets included.
+        check["error"] = "invalid URL or API key format"
+    except (OSError, http.client.HTTPException) as exc:
         check["error"] = str(exc) or exc.__class__.__name__
     else:
         entries = payload.get("data") if isinstance(payload, dict) else None

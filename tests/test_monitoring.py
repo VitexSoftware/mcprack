@@ -455,3 +455,16 @@ def test_zabbix_template_is_consistent():
     keys = set(re.findall(r"key: '?([^'\n]+?)'?\n", text))
     for key in re.findall(r"/MCPrack by HTTP/(mcprack\.[^,)]+)", text):
         assert key in keys
+
+
+@pytest.mark.parametrize("base_url, api_key, secret", [
+    ("http://bob:s3cretpw@127.0.0.1/v1", "", "s3cretpw"),
+    ("http://127.0.0.1:9/v1", "sk-secret\nkey", "sk-secret"),
+])
+def test_llm_check_error_never_quotes_a_secret(app, base_url, api_key, secret):
+    up = {"base_url": base_url, "api_key": api_key, "timeout": 2.0, "headers": {}}
+    with app.app_context():
+        check = llm_gateway._check_upstream("x", up)
+    assert check["ok"] is False
+    assert check["error"] == "invalid URL or API key format"
+    assert secret not in check["error"]
