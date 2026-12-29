@@ -198,6 +198,46 @@ TOOLS = [
         "path": "/api/v1/me/servers/{server_id}/icon",
     },
     {
+        "name": "mcprack_get_request_timeout",
+        "title": "Get My Request Timeout",
+        "description": (
+            "How long your requests to a server wait: your own value, the effective one, where it "
+            "comes from (user, server, default) and the maximum you may set."
+        ),
+        "inputSchema": _schema({"server_id": {"type": "integer", "description": "MCP server id."}}, ("server_id",)),
+        "annotations": READ_ONLY,
+        "method": "GET",
+        "path": "/api/v1/me/servers/{server_id}/request-timeout",
+    },
+    {
+        "name": "mcprack_set_request_timeout",
+        "title": "Set My Request Timeout",
+        "description": (
+            "Let your own requests to a slow server wait longer (seconds). A call that times out is "
+            "not repeated; a value above the maximum is refused."
+        ),
+        "inputSchema": _schema(
+            {
+                "server_id": {"type": "integer", "description": "MCP server id."},
+                "request_timeout": {"type": "number", "exclusiveMinimum": 0, "description": "Seconds."},
+            },
+            ("server_id", "request_timeout"),
+        ),
+        "annotations": ASSIGN,
+        "method": "PUT",
+        "path": "/api/v1/me/servers/{server_id}/request-timeout",
+        "body": ("request_timeout",),
+    },
+    {
+        "name": "mcprack_reset_request_timeout",
+        "title": "Reset My Request Timeout",
+        "description": "Remove your own request timeout of a server and inherit its value again.",
+        "inputSchema": _schema({"server_id": {"type": "integer", "description": "MCP server id."}}, ("server_id",)),
+        "annotations": DESTRUCTIVE,
+        "method": "DELETE",
+        "path": "/api/v1/me/servers/{server_id}/request-timeout",
+    },
+    {
         "name": "mcprack_admin_list_instances",
         "title": "List All Server Instances",
         "description": (
@@ -347,7 +387,7 @@ TOOLS = [
             "and whether the server is ready. Never returns values. Ask the user for each "
             "missing_required key (and any optional one they want to change), then store them with "
             "mcprack_set_configuration, listing sensitive keys in secret_keys. A key left out uses "
-            "its default."
+            "its default. If calls to the server time out, see mcprack_set_request_timeout."
         ),
         "inputSchema": _schema(
             {"server_id": {"type": "integer", "description": "MCP server id."}},
@@ -530,6 +570,11 @@ TOOLS = [
                 "category": {"type": ["string", "null"]},
                 "env": {"type": "object", "additionalProperties": True},
                 "secrets": {"type": "object", "additionalProperties": True},
+                "request_timeout": {
+                    "type": ["number", "null"],
+                    "exclusiveMinimum": 0,
+                    "description": "Seconds a request to this server waits; null = deployment default.",
+                },
             },
             ("name", "transport"),
         ),
@@ -540,6 +585,7 @@ TOOLS = [
         "body": (
             "name", "label", "description", "transport", "command", "args",
             "url", "enabled", "allow_user_override", "category", "env", "secrets",
+            "request_timeout",
         ),
     },
     {
@@ -564,6 +610,11 @@ TOOLS = [
                     "type": "string",
                     "description": "Aggregate tool prefix; changing it renames every tool of the server for all clients.",
                 },
+                "request_timeout": {
+                    "type": ["number", "null"],
+                    "exclusiveMinimum": 0,
+                    "description": "Seconds a request to this server waits; null = deployment default.",
+                },
             },
             ("server_id",),
         ),
@@ -574,6 +625,7 @@ TOOLS = [
         "body": (
             "label", "description", "transport", "command", "args", "url",
             "enabled", "allow_user_override", "category", "env", "secrets", "tool_prefix",
+            "request_timeout",
         ),
     },
     {
@@ -1011,6 +1063,8 @@ def _tool_scopes(tool):
             else ("admin:read", "admin:write")
         )
     path = tool["path"]
+    if path.endswith("/request-timeout"):
+        return ("selections:manage",)
     if "/configuration-schema" in path:
         return ("servers:read",)
     if "/overrides/" in path:

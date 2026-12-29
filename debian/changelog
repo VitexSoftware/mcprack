@@ -7,6 +7,19 @@ mcprack (1.14.0-1) UNRELEASED; urgency=medium
     mcprack_update_group and mcprack_delete_group. /api/v1/groups can be read
     with servers:read and changed with selections:manage; groups shared with
     everybody still need chat:access or admin:write.
+  * A relayed request that timed out is never sent again, so a tool call cannot
+    run twice. It is repeated once only when the relay could not connect, or
+    the connection dropped and the method has no side effects. Refs vitex#422
+  * A user's own request timeout applies through the aggregate endpoint too.
+    Without any setting a server waits 20 s inside the aggregate (was 10 s);
+    direct server URLs keep 10 s. Refs vitex#422
+  * A hung server with a long user timeout no longer delays the aggregate's
+    tools/list. Refs vitex#422
+  * The own request timeout can be read, set and reset over
+    /api/v1/me/servers/<id>/request-timeout and the MCP tools
+    mcprack_{get,set,reset}_request_timeout. Refs vitex#422
+  * MCP: mcprack_admin_create_server and mcprack_admin_update_server accept
+    request_timeout. Refs vitex#422
   * Aggregate: every group also offers mcprack__find_tools,
     mcprack__call_read_tool and mcprack__call_tool, so a client that keeps an
     old tool list reaches the tools the group has now. Switch:

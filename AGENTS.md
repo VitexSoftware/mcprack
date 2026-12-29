@@ -51,11 +51,17 @@ not in the composition. Consequences:
   so that restart - e.g. after `management__mcprack_subscribe` - and the idle
   reap are invisible to clients. A stateful composition answered every later
   request with "Session not found", and Cline 3.0.x never re-initializes;
-- a backend that does not answer within `MCPRACK_COMPOSITION_BACKEND_TIMEOUT`
+- a backend that does not list within `MCPRACK_COMPOSITION_BACKEND_TIMEOUT`
   (default 25s - above a cold start, measured at 19s) is left out of that
-  response, so one hung server cannot stall `tools/list`. The relay in front
-  of the aggregate waits that long + 5s; every other relay keeps the fixed
-  `_PROXY_REQUEST_TIMEOUT` (10s);
+  response, so one hung server cannot stall `tools/list`. Every outer wait is
+  longer than the inner one (`_relay_timeout`, `_composition_request_timeout`,
+  `_composition_list_timeout`, `_composition_relay_timeout` in `catalog.py`):
+  the relay URL the aggregate calls carries the signed claim `a`, so without a
+  server or user value it waits 20s instead of `MCP_PROXY_REQUEST_TIMEOUT`
+  (10s). A user's longer value lengthens tool calls, not listings;
+- the relay never repeats a request that timed out. It repeats once only when
+  it could not connect, or the connection dropped and the method is in
+  `_REPEATABLE_METHODS`; keep `tools/call` out of it;
 - every aggregate also offers the fixed tools `mcprack__find_tools`,
   `mcprack__call_read_tool` and `mcprack__call_tool` (`stable_tools.py`, off
   with `AGGREGATE_STABLE_TOOLS=false`, passed to the child in its config file),

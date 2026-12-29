@@ -108,6 +108,13 @@ Any user allowed to use a server can also set **Your request timeout
 `MCP_PROXY_USER_REQUEST_TIMEOUT_MAX` (default 900 s) and is removed with *Use
 default timeout*. The reverse proxy must allow requests at least that long.
 
+The same value can be read, set and reset with
+`/api/v1/me/servers/<id>/request-timeout` and the management MCP tools
+`mcprack_get_request_timeout`, `mcprack_set_request_timeout` and
+`mcprack_reset_request_timeout`; a value above the maximum is refused. It also
+applies inside the aggregate endpoint, where it lengthens tool calls but not the
+listing of tools. A call that times out is not repeated.
+
 The server strip under the chat shows only the servers the user subscribed to.
 
 ### Chat files, quotas and saved chats

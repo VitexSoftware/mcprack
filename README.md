@@ -1202,9 +1202,10 @@ with a Bearer credential when [Optional MCP OAuth](#optional-mcp-oauth) is
 on). Behind it mcprack runs a per-user FastMCP composition that mounts each
 subscribed, enabled and permitted server under its own namespace, so the
 client sees all their tools, resources and prompts through a single
-connection; a backend that does not answer within 25 seconds — long enough
+connection; a backend that does not list within 25 seconds — long enough
 for a cold start, which takes 15–20 s for a typical stdio server
-(`MCPRACK_COMPOSITION_BACKEND_TIMEOUT` in `/etc/mcprack/env`) — is left out of
+(`MCPRACK_COMPOSITION_BACKEND_TIMEOUT` in `/etc/mcprack/env`; a server with its
+own [request timeout](#request-timeouts) gets that plus 5 s) — is left out of
 that response instead of holding up the others. Failures are logged by name:
 
 - the relay logs every failed backend request in mcprack's error log —
@@ -1424,7 +1425,9 @@ don't fit your hardware:
   under gunicorn's own 30s worker timeout (`--timeout 30` in
   `debian/mcprack.service`).
 
-Normal MCP calls use `MCP_PROXY_REQUEST_TIMEOUT` (default `10` seconds).
+#### Request timeouts
+
+A request on a server's own URL uses `MCP_PROXY_REQUEST_TIMEOUT` (default `10` seconds).
 Administrators can override that deployment default for an individual server
 under **Admin → Servers → edit → Request timeout (seconds)**. The value applies
 to direct, aggregate, stdio and network-backed relays; leave it empty to inherit
@@ -1437,6 +1440,38 @@ the administrator's and the deployment value for that user only, is capped by
 to the inherited value. Keep the reverse proxy's timeout (Apache
 `ProxyTimeout`, nginx `proxy_read_timeout`) at least as high as the longest
 timeout you allow, otherwise the proxy ends the request first.
+
+The same personal value is available as `GET`/`PUT`/`DELETE
+/api/v1/me/servers/<id>/request-timeout` (scope `selections:manage`) and as the
+management MCP tools `mcprack_get_request_timeout`,
+`mcprack_set_request_timeout` and `mcprack_reset_request_timeout`. Administrators
+set a server's value also with `request_timeout` of
+`mcprack_admin_create_server` / `mcprack_admin_update_server`.
+
+Behind the aggregate every outer wait is longer than the one inside it
+(seconds; T = the server's or the user's own value, B =
+`MCPRACK_COMPOSITION_BACKEND_TIMEOUT`, default 25):
+
+| Value | Server relay | Aggregate, per server | Relay in front of the aggregate |
+| --- | --- | --- | --- |
+| none | B − 5 = 20 (or the deployment default if larger) | B = 25 (at least relay + 5) | 30 |
+| T | T | T + 5 | T + 5 + B |
+
+Listing tools, prompts and resources does not wait for a user's longer value:
+it is bounded by the server's value (+5) or B, and by the user's value when that
+is shorter, so one hung server does not delay the whole list.
+
+A request that timed out is **never sent again**: the server may still be
+working on it, and a repeated `tools/call` could, say, publish a post twice.
+The relay repeats a request once only when it could not connect at all, or when
+the connection dropped and the method has no side effects (`initialize`, `ping`,
+`*/list`).
+
+The relay's value limits silence on the connection, not the total duration. A
+stdio server that streams its answer sends a keep-alive about every 15 seconds,
+so a value above that does not cut its call off on the server's own URL; there
+`MCP_PROXY_STREAM_SILENCE_TIMEOUT` ends a stream that carries nothing else.
+Through the aggregate the per-server wait of the table bounds the whole call.
 
 The aggregate reaches each of its backends through that server's own relay
 URL on `PUBLIC_BASE_URL` (the request's own address when it is unset), so
@@ -1519,15 +1554,10 @@ way, so existing configs do not break when you flip the flag.
 Requires HTTPS in production (authlib enforces it). `PUBLIC_BASE_URL` must
 match what clients see, or discovery metadata advertises the wrong issuer.
 
-Separately from the two cold-spawn timeouts above, each
-*already-established* request forwarded to a
-running proxy instance has a fixed 10s ceiling (`_PROXY_REQUEST_TIMEOUT` in
-`mcprack/catalog.py`), so one slow backend can't tie up a gunicorn worker.
-(The relay in front of the aggregate waits the aggregate's backend timeout
-plus 5 seconds instead.) It is not currently configurable, which is worth knowing when a backend does
-genuinely slow work per call (a large IMAP mailbox scan, say): the client
-sees `Upstream MCP server did not respond within 10s` even though the
-backend would have answered, which can mask the backend's own error.
+A request to a running proxy instance waits as long as
+[Request timeouts](#request-timeouts) says, so one slow backend cannot hold a
+gunicorn thread forever. The error then reads `Upstream MCP server did not
+respond within <n>s`.
 
 See `debian/README.Debian` for more detail.
 
@@ -1752,7 +1782,7 @@ the favicon, the AppStream icon and `social-preview.png`).
 | `CHAT_SYSTEM_PROMPT` | built in | System prompt sent with every request |
 | `SKILLS_DIR` | `/usr/share/agent-skills` | Root directory containing Agent Skills under `skills/<name>/SKILL.md` |
 | `CHAT_LLM_TIMEOUT` / `MCP_PROXY_REQUEST_TIMEOUT` | `100` / `10` s | LLM wait; default MCP request timeout (servers may override it) |
-| `MCP_PROXY_USER_REQUEST_TIMEOUT_MAX` | `900` s | Upper bound for the request timeout a user sets on a server page |
+| `MCP_PROXY_USER_REQUEST_TIMEOUT_MAX` | `900` s | Upper bound for the request timeout a user sets (page, API, MCP) |
 | `CHAT_MAX_TOOLS` | `128` | Maximum tools sent to the model (does not stop an approved call to a tool in the chat scope); set a positive value supported by the LLM provider |
 | `CHAT_TOOLS_LIST_TIMEOUT` | `30` s | Wait for one server's tool list (a cold stdio proxy needs 10-15 s to start) |
 | `CHAT_TOOLS_LIST_CONCURRENCY` | `3` | Servers whose tools the chat lists at the same time; more cold starts at once miss their startup handshake |

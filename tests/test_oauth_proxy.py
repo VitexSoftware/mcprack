@@ -587,3 +587,45 @@ def test_management_manages_private_instances_and_icons(oauth_app):
     call("mcprack_delete_instance", {"instance_id": instance_id})
     with oauth_app.app_context():
         assert db.session.get(McpServer, instance_id) is None
+
+
+def test_management_reads_sets_and_resets_the_request_timeout(oauth_app):
+    setup = _subscribe_to_management(oauth_app)
+    target, server_id = setup["path"], setup["other_id"]
+    oauth_app.config["MCP_PROXY_USER_REQUEST_TIMEOUT_MAX"] = 600
+
+    def call(name, **arguments):
+        return _relay_rpc(oauth_app, target, "tools/call", {
+            "name": name, "arguments": {"server_id": server_id, **arguments}})["result"]
+
+    tools = {t["name"]: t["annotations"] for t in _relay_rpc(oauth_app, target, "tools/list")["result"]["tools"]}
+    assert tools["mcprack_get_request_timeout"]["readOnlyHint"] is True
+    assert tools["mcprack_set_request_timeout"]["readOnlyHint"] is False
+    assert tools["mcprack_reset_request_timeout"]["destructiveHint"] is True
+
+    saved = call("mcprack_set_request_timeout", request_timeout=200)
+    assert saved["isError"] is False, saved["content"]
+    assert call("mcprack_get_request_timeout")["structuredContent"]["data"]["source"] == "user"
+    assert call("mcprack_set_request_timeout", request_timeout=601)["isError"] is True
+    reset = call("mcprack_reset_request_timeout")
+    assert reset["structuredContent"]["data"]["source"] == "default"
+
+
+def test_management_sets_the_server_request_timeout(oauth_app):
+    setup = _subscribe_to_management(oauth_app)
+    with oauth_app.app_context():
+        db.session.get(User, setup["user_id"]).is_admin = True
+        db.session.commit()
+
+    def call(tool, **arguments):
+        result = _relay_rpc(oauth_app, setup["path"], "tools/call", {"name": tool, "arguments": arguments})["result"]
+        assert result["isError"] is False, result["content"]
+        return result["structuredContent"]["data"]
+
+    created = call("mcprack_admin_create_server", name="slow", transport="stdio", command="/bin/true",
+                   request_timeout=300)
+    assert created["request_timeout"] == 300
+    updated = call("mcprack_admin_update_server", server_id=created["id"], request_timeout=45.5)
+    assert updated["request_timeout"] == 45.5
+    inherited = call("mcprack_admin_update_server", server_id=created["id"], request_timeout=None)
+    assert inherited["request_timeout"] is None
