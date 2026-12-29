@@ -2103,6 +2103,7 @@ Those with a `mcprack-mcp-server-<name>` companion self-register into
 the catalog on `apt install`.
 
 - [AbraFlexi](https://github.com/VitexSoftware/mcp-server-abraflexi) — AbraFlexi accounting: invoices, contacts, bank, price list (`mcp-server-abraflexi` + companion)
+- [Background Music](https://github.com/VitexSoftware/mcp-server-bgmusic) — compose instrumental background music and lay it under videos (`mcp-server-bgmusic` + companion; Python; NumPy synthesis, offline)
 - [Blender](https://github.com/Vitexus/mcp-server-blender) — drive Blender scenes and assets (`mcp-server-blender`)
 - [Sculta](https://github.com/Vitexus/mcp-server-sculta) — headless 3D modelling and CAD export (`mcp-server-sculta`)
 - [Casebook](https://github.com/VitexSoftware/mcp-server-casebook) — shared case memory for agents: observations, hypotheses, actions, outcomes, approved playbooks (`mcp-server-casebook` + companion; Python; SQLite or PostgreSQL; read-only by default via companion)

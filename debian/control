@@ -88,6 +88,8 @@ Suggests:
  mcprack-sync-cline,
  mcp-server-abraflexi,
  mcp-server-adb,
+ mcp-server-bgmusic,
+ mcprack-mcp-server-bgmusic,
  mcp-server-blender,
  mcp-server-sculta,
  mcprack-mcp-server-sculta,
