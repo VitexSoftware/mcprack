@@ -365,6 +365,7 @@ def server_new():
         server = McpServer(name=request.form["name"])
         _apply_server_form(server, request.form)
         db.session.add(server)
+        grant_new_server(server)
         db.session.commit()
         _invalidate_health_cache()
         audit.log_audit_event(
@@ -788,6 +789,7 @@ def servers_autodetect():
         server.env_var_names = entry.get("env_var_names", [])
 
         db.session.add(server)
+        grant_new_server(server)
         created.append(server.name)
         existing_names.add(server.name)
 
@@ -797,7 +799,7 @@ def servers_autodetect():
     if created:
         flash(
             f"Autodetected and registered {len(created)} server(s): {', '.join(created)}. "
-            "Set default credentials for each before enabling for wider use.",
+            "All users may use them now; set default credentials for each.",
             "success",
         )
     else:
@@ -973,6 +975,7 @@ def _create_install_server(form, install_method):
     server.required_env_keys = list(required_keys)
 
     db.session.add(server)
+    grant_new_server(server)
     db.session.commit()
 
     if secret_values:
@@ -1929,6 +1932,23 @@ def set_user_server_permissions(user, available_servers, permission_overrides):
                 is_allowed=bool(is_allowed),
             )
         )
+
+
+def grant_new_server(server):
+    """A newly registered server is usable by everybody who has an account at
+    that moment (vitex#427); accounts created later are granted as before, and
+    nobody is subscribed. Call once, for a new row only, so that a later
+    update never overrides a deny. Caller commits."""
+    db.session.flush()
+    strict = current_app.config["STRICT_SERVER_PERMISSIONS"]
+    with_acl = {row[0] for row in db.session.query(UserServerPermission.user_id).distinct()}
+    for user in User.query.all():
+        # Without STRICT_SERVER_PERMISSIONS a user with no rows already sees
+        # every server, and a first row would hide all the others.
+        if strict or user.id in with_acl:
+            db.session.add(
+                UserServerPermission(user_id=user.id, server_id=server.id, is_allowed=True)
+            )
 
 
 def _selected_instance_ids(user):

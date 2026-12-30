@@ -1008,6 +1008,8 @@ def server_create(
                     env_config[key] = value
             s.env_config = env_config
 
+    if created:
+        admin.grant_new_server(s)
     db.session.commit()
     click.echo(f"Server '{name}' {'created' if created else 'updated'}.")
 

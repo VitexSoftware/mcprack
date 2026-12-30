@@ -126,9 +126,10 @@ def _meta(server):
     return manifest_mod.normalise(load_manifest(server), load_plugin(server))
 
 
-def topics(server):
-    """Functional topics from installed metadata, without probing a backend."""
-    values = _meta(server).get("topics", [])
+def topics(server, meta=None):
+    """Functional topics from installed metadata, without probing a backend.
+    Pass `meta` (from `_meta()`) to avoid reading the manifest again."""
+    values = (_meta(server) if meta is None else meta).get("topics", [])
     if not isinstance(values, list) or any(
         not isinstance(value, str)
         or len(value) > 64
@@ -154,6 +155,16 @@ def _named_items(items, limit=200):
         if len(out) >= limit:
             break
     return out
+
+
+def purpose(server, meta=None):
+    """What `server` is for, in a sentence, or None: the administrator's text,
+    else the project's, else the AppStream summary. The last one is looked up
+    only when needed, as it may run `dpkg-query`."""
+    text = server.description or _text((_meta(server) if meta is None else meta).get("description"))
+    if text:
+        return text
+    return (appstream_icons.resolve_server_metadata(server) or {}).get("summary")
 
 
 def sync_uuid(server):
@@ -211,7 +222,7 @@ def describe(server):
     if not repository and homepage and "github.com" in homepage:
         repository = homepage
 
-    summary = _text(meta.get("description"))
+    summary = purpose(server, meta)
     author_name = _text(meta.get("author"), 200) or appstream.get("developer")
     parameters, parameters_source = _parameters(server, manifest)
     category = _text(meta.get("category"), 100)
@@ -227,7 +238,7 @@ def describe(server):
         "name": server.name,
         "label": server.label,
         "title": _text(meta.get("title"), 200) or appstream.get("name") or server.label,
-        "summary": server.description or summary or appstream.get("summary"),
+        "summary": summary,
         "description": long_description or appstream.get("description") or [],
         "author": {"name": author_name, "url": _http_url(meta.get("author_url"))},
         "homepage": homepage,
@@ -252,7 +263,7 @@ def describe(server):
             for label, present in (
                 ("server.json", meta.get("format") == "server.json"),
                 ("uuid", uuid_declared),
-                ("description", bool(summary or appstream.get("summary") or server.description)),
+                ("description", bool(summary)),
                 ("author", bool(author_name)),
                 ("repository", bool(repository)),
                 ("parameters", bool(parameters)),

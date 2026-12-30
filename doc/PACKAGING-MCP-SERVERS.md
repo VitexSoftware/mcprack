@@ -45,6 +45,13 @@ them together.
   proxied), and sharing a name means whichever mechanism runs last silently
   overwrites the other's `transport`/`command`.
 
+## What the server is for
+
+The `/servers` catalog shows the `description` of `server.json` under each
+server's label, in place of its technical name, unless the administrator wrote
+their own. Make it one sentence saying what the server does for the user, such
+as "Compose background music in NumPy and put it under videos."
+
 ## Functional topics in server metadata
 
 Ship `server.json` at `/usr/share/mcp-server-<name>/server.json` as specified

@@ -786,6 +786,7 @@ def admin_servers():
             return api_error(400, "invalid_request", str(exc))
 
         db.session.add(server)
+        admin.grant_new_server(server)
         db.session.commit()
         secrets_error = admin._apply_server_secrets(server, data.get("env", {}), data.get("secrets", {}))
         db.session.commit()

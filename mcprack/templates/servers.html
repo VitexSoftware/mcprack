@@ -49,15 +49,15 @@
                 </label>
               </div>
             </td>
-            <td>
+            {% set purpose = server_purposes[server.id] %}
+            <td data-search="{{ server.label }} {{ server.name }} {{ purpose or '' }}">
               <div class="flex-gap-sm flex-center">
                 <a href="{{ url_for('catalog.server_page', server_uuid=server.uuid) }}" class="icon-link" title="{{ _('Server details') }}">
                   <img src="{{ server_icon_url(server) }}" alt="" class="server-icon" loading="lazy" width="24" height="24">
                 </a>
                 <div>
-                  <a href="{{ url_for('catalog.server_page', server_uuid=server.uuid) }}">{{ server.label }}</a>
-                  <br><code>{{ server.name }}</code>
-                  {% if server.description %}<br><small class="text-muted">{{ server.description }}</small>{% endif %}
+                  <a href="{{ url_for('catalog.server_page', server_uuid=server.uuid) }}" title="{{ server.name }}">{{ server.label }}</a>
+                  <br>{% if purpose %}<small class="text-muted">{{ purpose }}</small>{% else %}<code>{{ server.name }}</code>{% endif %}
                 </div>
               </div>
             </td>

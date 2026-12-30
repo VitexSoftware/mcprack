@@ -53,10 +53,14 @@ mcprack provides:
 
 1. **Admin** registers a new server (e.g., `mastodon-mcp`) with its command,
   required environment variables, and defaults in a Vaultwarden secure note.
+  Every existing user may use the new server right away.
 2. **User** logs into mcprack (local account or Active Directory) and sees the
   aggregate MCP URL with the servers currently available through it.
 3. The user opens **MCP servers** to browse the registry and subscribe to
-  permitted servers with the **Subscribe / Unsubscribe** switch in each row;
+  permitted servers with the **Subscribe / Unsubscribe** switch in each row.
+  Under each label the list says what the server is for (the administrator's
+  description, else the one from `server.json` or AppStream), and the technical
+  name is shown on hover and found by the table search;
   a change is saved immediately (no save button). A user can request administrator approval for a server
   that is not permitted. The name filter suggests technical and display names;
   the topics pillbox narrows the list to servers matching **all** selected
@@ -610,8 +614,9 @@ then on it is an ordinary catalog entry:
 - an administrator can disable it or restrict it per user like any other
   server (with `STRICT_SERVER_PERMISSIONS` a non-admin needs an allow row,
   or asks for access from the server card);
-- nobody gets it automatically — a permitted user subscribes to it under
-  **MCP servers**;
+- nobody is subscribed to it automatically, and (unlike a server an
+  administrator registers) nobody is granted it — a permitted user subscribes
+  to it under **MCP servers**;
 - once subscribed, it is reached the same way as every other subscribed
   server: through the user's aggregate endpoint, or through its own relay
   URL shown on the server card. Generated client configurations contain no

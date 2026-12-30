@@ -228,6 +228,10 @@ explicit `ON` clause. Icons: `user_icons.py`, `server_icon_url()` in templates.
 
 - Non-admins: need an allow row when any ACL rows exist; with
   `STRICT_SERVER_PERMISSIONS` and no rows they see nothing.
+- A **newly registered** server is allowed for every user existing at that
+  moment (`admin.grant_new_server()`, vitex#427): call it in every path that
+  inserts a catalog row, never on update. Accounts created later and the
+  built-in `mcprack-management` row get nothing.
 - **Admins** may use every **enabled** server without an explicit allow row;
   an explicit **deny** still wins (so a server registered after their ACL was
   written is usable without requesting access).

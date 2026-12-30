@@ -900,7 +900,11 @@ def servers():
         # old link: groups are edited on /groups now
         return redirect(url_for("catalog.groups", group=group_ref))
     available_servers = visible_servers_query(current_user.id).order_by(McpServer.category, McpServer.name).all()
-    server_topics = {server.id: server_info.topics(server) for server in available_servers}
+    server_topics, server_purposes = {}, {}
+    for server in available_servers:
+        meta = server_info._meta(server)  # the manifest is read once per server
+        server_topics[server.id] = server_info.topics(server, meta)
+        server_purposes[server.id] = server_info.purpose(server, meta)
     available_topics = sorted({topic for topics in server_topics.values() for topic in topics})
     allowed_ids = _allowed_enabled_server_ids(current_user.id)
     # Raw selection (not intersected with allowed_ids): a stale subscription to
@@ -917,6 +921,7 @@ def servers():
         "servers.html",
         servers=available_servers,
         server_topics=server_topics,
+        server_purposes=server_purposes,
         available_topics=available_topics,
         allowed_ids=allowed_ids,
         selected_ids=selected_ids,
