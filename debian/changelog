@@ -1,5 +1,9 @@
 mcprack (1.14.0-1) UNRELEASED; urgency=medium
 
+  * Send Bitwarden-Client-Version from the native Vaultwarden API client.
+    Vaultwarden 1.38 refused the login without it (HTTP 400), so reads fell
+    back to the slow bw CLI and other requests failed as "Vaultwarden is
+    busy". Refs vitex#429
   * /health/servers reports every configured LLM engine and the Zabbix
     template raises a trigger when one is unavailable. Refs vitex#428
   * Skills page: the same On/Off switch as on the other pages, saved at once

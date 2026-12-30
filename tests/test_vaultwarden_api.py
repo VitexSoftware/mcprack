@@ -136,6 +136,25 @@ def test_token_and_account_key_are_reused(server):
     assert server.requests.count("/api/sync") == 2
 
 
+def test_every_request_names_the_client_version(server):
+    """Vaultwarden 1.38 refuses a login without the header."""
+    versions = {}
+
+    def handle(request):
+        versions[request.url.path] = request.headers.get("Bitwarden-Client-Version")
+        return server.handle(request)
+
+    api.Client(
+        SERVER, "user.id", "client-secret", PASSWORD,
+        transport=httpx2.MockTransport(handle),
+    ).fetch_notes()
+
+    assert versions == dict.fromkeys(
+        ("/identity/connect/token", "/api/sync", "/identity/accounts/prelogin"),
+        "2026.10.1",
+    )
+
+
 def test_logs_in_again_once_after_401(server):
     server.unauthorized = 1
 

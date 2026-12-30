@@ -30,6 +30,9 @@ SECURE_NOTE = 2
 # Bitwarden's device type for a Linux CLI client.
 _DEVICE_TYPE = 25
 _DEVICE_NAME = "mcprack"
+# Vaultwarden 1.38 refuses a login without this header; 2026.10.1 is the oldest
+# version it accepts for accounts with v2 encryption.
+_CLIENT_VERSION = "2026.10.1"
 # Renew the access token this long before it expires.
 _TOKEN_MARGIN_SECONDS = 60
 
@@ -198,7 +201,10 @@ class Client:
         self._client_id = client_id
         self._client_secret = client_secret
         self._password = password
-        self._http = httpx2.Client(timeout=timeout, transport=transport)
+        self._http = httpx2.Client(
+            timeout=timeout, transport=transport,
+            headers={"Bitwarden-Client-Version": _CLIENT_VERSION},
+        )
         self._lock = threading.Lock()
         self._token = None
         self._token_expires = 0.0
