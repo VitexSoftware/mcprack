@@ -80,7 +80,11 @@ def test_token_scope_and_browser_chat_guard(app, client, erin):
     group_id = _group(app, erin["user"], "Private", [sid])
     for scopes in (["config:read"], ["proxy:access"]):
         headers = _token(app, erin["user"], scopes)
-        assert client.get("/api/v1/groups", headers=headers).status_code == 403
+        listed = client.get("/api/v1/groups", headers=headers)
+        if scopes == ["config:read"]:  # sync tools: names to choose from, nothing else
+            assert listed.get_json()["data"] == [{"id": group_id, "name": "Private"}]
+        else:
+            assert listed.status_code == 403
         assert client.post("/api/v1/groups", headers=headers,
                            json={"name": "Nope", "server_ids": [sid]}).status_code == 403
         resp = client.post("/api/v1/chat/complete", headers=headers,

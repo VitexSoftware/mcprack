@@ -234,6 +234,28 @@ def test_cline_config_has_one_entry_per_group_and_one_is_on(app, client, dana):
     assert 'id="cline-preset"' in html and "Síť &amp; Monitoring" in html
 
 
+def test_sync_token_lists_groups_and_gets_exactly_one(app, client, dana):
+    """mcprack-sync-* (config:read) offers the groups and registers only those."""
+    from mcprack.models import ChatPreset, ChatPresetServer
+
+    with app.app_context():
+        group = ChatPreset(owner_id=dana["user"], name="Ops", scope="private")
+        group.entries = [ChatPresetServer(server_id=dana["server"])]
+        db.session.add(group)
+        db.session.commit()
+        group_id = group.id
+    headers = {"Authorization": f"Bearer {_token(app, ['config:read'])}"}
+
+    listed = client.get("/api/v1/groups", headers=headers).get_json()["data"]
+    assert listed == [{"id": group_id, "name": "Ops"}]
+
+    data = client.get(f"/api/v1/me/config/claude?preset={group_id}", headers=headers).get_json()["data"]
+    assert data["group"] == group_id
+    assert list(data["config"]["mcpServers"]) == ["mcprack-ops"]
+    # An unknown group is never answered with every selected server.
+    assert client.get("/api/v1/me/config/claude?preset=999999", headers=headers).status_code == 404
+
+
 def test_cline_model_info_carries_the_price():
     llm = {"provider": "p", "model": "m", "context_window": 1000, "max_input_tokens": 500, "max_output_tokens": 100,
            "pricing": {"input": 1.0, "output": 2.0}}

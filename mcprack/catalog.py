@@ -2242,6 +2242,9 @@ def _build_client_config_json(client, user=None, auth=None, mode="aggregate", pr
         return None, filename, "You haven't selected any MCP servers yet."
 
     chosen = _resolve_preset(user, preset)
+    if chosen is None and preset not in (None, ""):
+        # Never answer for an unknown group with every selected server.
+        return None, filename, "No such server group."
     if chosen is not None:
         # A specific server group: one aggregate URL for that group only.
         slug = re.sub(r"[^a-z0-9]+", "-", chosen.name.lower()).strip("-") or f"group-{chosen.id}"

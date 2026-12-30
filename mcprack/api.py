@@ -1446,7 +1446,12 @@ def me_config(client):
         return api_error(404, "no_config", error_message)
 
     audit.log_audit_event("config_download", "success", user=current_user)
-    return api_ok(_client_config_payload(client, filename, config_json))
+    payload = _client_config_payload(client, filename, config_json)
+    group = catalog._resolve_preset(current_user, request.args.get("preset"))
+    if group is not None:
+        # Tells mcprack-sync-* that the answer covers this group only.
+        payload["group"] = group.id
+    return api_ok(payload)
 
 
 @bp.route("/me/agent", methods=["GET"])
@@ -1580,11 +1585,16 @@ _GROUP_FOR_EVERYBODY = "changing a group shared with everybody needs the chat:ac
 
 @bp.route("/groups", methods=["GET"])
 @api_login_required
-@api_scope_required("chat:access", "servers:read")
+@api_scope_required("chat:access", "servers:read", "config:read")
 def groups_list():
     from . import chat
 
-    return api_ok([_group_view(view) for view in chat._presets_payload(current_user)])
+    views = chat._presets_payload(current_user)
+    token = getattr(g, "api_token", None)
+    if token is not None and not token.allows_any(("chat:access", "servers:read")):
+        # config:read alone: mcprack-sync-* only needs to offer the groups.
+        return api_ok([{"id": view["id"], "name": view["name"]} for view in views])
+    return api_ok([_group_view(view) for view in views])
 
 
 @bp.route("/groups", methods=["POST"])
