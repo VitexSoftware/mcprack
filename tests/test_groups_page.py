@@ -280,3 +280,22 @@ def test_move_refusals_change_nothing(client, app, erin):  # noqa: F811
     # copying out of a read-only group is fine
     assert _move(client, server_id=ids["redmine"], source=readonly, target=ids["source"], copy=True).status_code == 200
     assert _members(app, readonly) == {ids["redmine"], extra_id}
+
+
+def test_member_names_counts_sections_and_controls(client, app, erin):  # noqa: F811
+    with app.app_context():
+        server = McpServer.query.filter_by(name="zabbix").one()
+        _group(erin["user"], "mine", [server])
+        _group(_other().id, "theirs", [server], scope="all")
+    _login(client)
+
+    html = client.get("/groups").get_data(as_text=True)
+
+    mine, others = html.split('id="groups-mine-title"')[1].split('id="groups-others-title"')
+    others = others.split("</section>")[0]
+    assert "<h3>mine</h3>" in mine and "<h3>theirs</h3>" in others
+    for part in (mine, others):
+        assert 'class="group-member-name">' in part
+        assert "Servers in this group (1)" in part
+    assert "group-member-remove" in mine and "group-add" in mine
+    assert "group-member-remove" not in others and "group-add" not in others

@@ -5161,3 +5161,51 @@ msgstr ""
 #: mcprack/templates/groups.html
 msgid "Every server you subscribe to is in a group. Drop a server here to take it out of a group."
 msgstr ""
+
+#: mcprack/templates/groups.html
+msgid "inactive"
+msgstr ""
+
+#: mcprack/templates/groups.html
+msgid "Servers in this group"
+msgstr ""
+
+#: mcprack/templates/groups.html
+msgid "Add server"
+msgstr ""
+
+#: mcprack/templates/groups.html
+msgid "Save or cancel the open group editor first."
+msgstr ""
+
+#: mcprack/templates/groups.html
+msgid "Build groups of MCP servers and choose which servers belong to each one. Every group has its own URL for your AI client."
+msgstr ""
+
+#: mcprack/templates/groups.html
+msgid "How groups work"
+msgstr ""
+
+#: mcprack/templates/groups.html
+msgid "The group URLs carry your personal access token - do not share them."
+msgstr ""
+
+#: mcprack/templates/groups.html
+msgid "You can also drag servers with the mouse: to another group to move them, with Ctrl to copy, or onto New group to start one."
+msgstr ""
+
+#: mcprack/templates/groups.html
+msgid "My groups"
+msgstr ""
+
+#: mcprack/templates/groups.html
+msgid "You have no group of your own yet."
+msgstr ""
+
+#: mcprack/templates/groups.html
+msgid "Predefined and shared"
+msgstr ""
+
+#: mcprack/templates/groups.html
+msgid "Drag a server into a group."
+msgstr ""

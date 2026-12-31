@@ -3459,7 +3459,7 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 .group-card[hidden], .group-edit-bar[hidden], .group-panel [hidden] { display: none; }
 
 /* Server groups overview (/groups) */
-.groups-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: var(--space-md); }
+.groups-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: var(--space-md); }
 .groups-grid .group-card { align-content: start; }
 .group-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-sm); }
 .group-card-head h2 { margin: 0; font-size: var(--fs-lg, 1.1rem); overflow-wrap: anywhere; }
@@ -3473,7 +3473,6 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 .group-member img { display: block; width: 28px; height: 28px; border-radius: 50%; object-fit: contain; }
 .group-member:hover, .group-member:focus-visible { transform: scale(1.2); box-shadow: var(--shadow-md, var(--shadow-sm)); outline: 2px solid var(--color-accent); }
 .group-actions { display: flex; gap: var(--space-sm); flex-wrap: wrap; align-items: center; }
-.group-url-short { overflow-wrap: anywhere; }
 .group-url-copy { min-width: 8.5rem; justify-content: center; }
 
 /* Drag & drop of server icons on /groups */
@@ -3481,19 +3480,13 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 .group-member-dragged { opacity: 0.4; }
 .drop-target { outline: 2px dashed var(--color-accent); outline-offset: 2px; }
 .group-unassigned {
-  display: grid; gap: var(--space-sm); padding: var(--space-md); margin-bottom: var(--space-md);
+  display: grid; gap: var(--space-sm); padding: var(--space-md); align-content: start;
   border: 1px dashed var(--color-border); border-radius: var(--border-radius-md);
-  /* the palette stays below the header however far the groups are scrolled */
-  position: sticky; top: calc(var(--header-h) + var(--space-sm)); z-index: 10;
-  max-height: 35vh; overflow-y: auto;
+  max-height: inherit; overflow-y: auto;
   background: var(--color-surface); box-shadow: var(--shadow-md);
 }
-/* room for the hover zoom of the icons inside the scrolling palette */
-.group-unassigned .group-members { padding: var(--space-xs); }
 .group-unassigned h2 { margin: 0; font-size: var(--fs-md, 1rem); }
-/* nothing left to sort: one thin strip that is still a drop target */
-.group-unassigned-empty { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs) var(--space-md); padding-block: var(--space-xs); }
-.group-unassigned-empty h2 { border: 0; padding: 0; }
+.group-unassigned p { margin: 0; }
 .group-unassigned-empty .group-members { display: none; }
 .group-drag-error { color: var(--color-error); }
 .group-drag-error[hidden] { display: none; }
@@ -3502,16 +3495,6 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 /* Inline member editor on /groups */
 .group-editor { display: grid; gap: var(--space-sm); }
 .group-editor[hidden], .group-members[hidden] { display: none; }
-.group-editor-members { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs); }
-.group-editor-members li { display: flex; align-items: center; gap: var(--space-sm); }
-.group-editor-members li span { flex: 1; overflow-wrap: anywhere; }
-.group-editor-members img { border-radius: 50%; object-fit: contain; }
-.group-editor-remove {
-  border: 1px solid var(--color-border); border-radius: var(--border-radius-control); width: 1.8rem; height: 1.8rem;
-  background: var(--color-surface); color: var(--color-error); cursor: pointer;
-}
-.group-editor-remove:hover, .group-editor-remove:focus-visible { outline: 2px solid var(--color-error); }
-
 /* Pillbox member editor on /groups */
 .pillbox {
   position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs);
@@ -3550,6 +3533,51 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 .pillbox-list li[aria-selected="true"] { background: var(--color-bg-secondary); outline: 1px solid var(--color-accent); }
 .pillbox-list .pillbox-empty { cursor: default; color: var(--color-text-muted, inherit); }
 .group-view[hidden] { display: none; }
+
+/* /groups layout: groups on the left, servers without a group on the right.
+   Narrow screens: the palette sticks to the bottom, so it stays a drag source. */
+.groups-lead { margin: var(--space-xs) 0; }
+.group-help { margin-bottom: var(--space-sm); }
+.group-help summary { cursor: pointer; color: var(--color-text-secondary); }
+.groups-layout { display: flex; flex-direction: column; gap: var(--space-md); }
+.groups-main { display: grid; gap: var(--space-lg); min-width: 0; }
+.groups-main > section { display: grid; gap: var(--space-sm); align-content: start; }
+.groups-section-title { margin: 0; font-size: var(--fs-md, 1rem); }
+.groups-palette { position: sticky; bottom: var(--space-sm); z-index: 10; display: grid; max-height: 35vh; }
+@media (min-width: 1101px) {
+  .groups-layout { display: grid; grid-template-columns: minmax(0, 1fr) 16rem; align-items: start; }
+  .groups-layout-single { grid-template-columns: minmax(0, 1fr); }
+  .groups-palette { top: calc(var(--header-h) + var(--space-sm)); bottom: auto; max-height: calc(100vh - var(--header-h) - 2 * var(--space-sm)); }
+}
+#groups-page .empty-state[hidden] { display: none; }
+.group-card h3 { margin: 0; font-size: var(--fs-lg, 1.1rem); overflow-wrap: anywhere; }
+.group-scope { flex-shrink: 0; font-size: var(--fs-sm, 0.85rem); color: var(--color-text-secondary); }
+.group-servers { display: grid; gap: var(--space-xs); justify-items: start; }
+.group-servers-title { margin: 0; font-size: var(--fs-sm, 0.85rem); color: var(--color-text-secondary); }
+.group-servers .group-members { justify-self: stretch; align-content: start; }
+.groups-main .group-actions { border-top: 1px solid var(--color-border); padding-top: var(--space-sm); }
+.groups-main .group-editor .group-actions { border-top: 0; padding-top: 0; }
+
+/* member = icon + name (+ remove); .group-member alone is the round icon of the overview page */
+#groups-page .group-member {
+  width: auto; height: auto; min-height: 36px; max-width: 100%; gap: var(--space-xs); padding: 2px var(--space-xs);
+  border: 1px solid var(--color-border); border-radius: 999px; opacity: 1; filter: none;
+}
+#groups-page .group-member:hover, #groups-page .group-member:focus-within {
+  transform: none; outline: 0; border-color: var(--color-accent);
+}
+#groups-page .group-member-dragged { opacity: 0.4; }
+#groups-page .group-member-inactive { border-style: dashed; color: var(--color-text-secondary); }
+#groups-page .group-member-inactive img { opacity: 0.45; filter: grayscale(1); }
+.group-member-link { display: inline-flex; align-items: center; gap: var(--space-xs); min-width: 0; color: inherit; text-decoration: none; cursor: grab; }
+#groups-page .group-member img { width: 24px; height: 24px; }
+.group-member-name { overflow-wrap: anywhere; }
+.group-member-state { font-size: var(--fs-sm, 0.85rem); font-style: italic; }
+.group-member-remove {
+  flex-shrink: 0; width: 1.6rem; height: 1.6rem; line-height: 1; font-size: 1.1rem; cursor: pointer;
+  border: 0; border-radius: 50%; background: transparent; color: var(--color-text-secondary);
+}
+.group-member-remove:hover, .group-member-remove:focus-visible { color: var(--color-error); outline: 2px solid var(--color-error); }
 
 /* Caterpillar mascot (templates/_mascot.html) */
 .mascot {

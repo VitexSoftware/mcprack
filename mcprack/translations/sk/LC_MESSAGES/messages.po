@@ -6010,3 +6010,51 @@ msgstr "Zatiaľ sa nepripojil žiadny klient."
 
 msgid "To connect a client to several MCP servers through one URL, put them in a server group."
 msgstr "Ak chcete klienta pripojiť k viacerým MCP serverom jednou URL, dajte ich do skupiny."
+
+#: mcprack/templates/groups.html
+msgid "inactive"
+msgstr "neaktívny"
+
+#: mcprack/templates/groups.html
+msgid "Servers in this group"
+msgstr "Servery v skupine"
+
+#: mcprack/templates/groups.html
+msgid "Add server"
+msgstr "Pridať server"
+
+#: mcprack/templates/groups.html
+msgid "Save or cancel the open group editor first."
+msgstr "Najprv uložte alebo zrušte otvorenú úpravu skupiny."
+
+#: mcprack/templates/groups.html
+msgid "Build groups of MCP servers and choose which servers belong to each one. Every group has its own URL for your AI client."
+msgstr "Zostavte si skupiny MCP serverov a určte, ktoré servery do nich patria. Každá skupina má vlastnú URL pre vášho AI klienta."
+
+#: mcprack/templates/groups.html
+msgid "How groups work"
+msgstr "Ako skupiny fungujú"
+
+#: mcprack/templates/groups.html
+msgid "The group URLs carry your personal access token - do not share them."
+msgstr "URL skupín obsahujú váš osobný prístupový token – nezdieľajte ich."
+
+#: mcprack/templates/groups.html
+msgid "You can also drag servers with the mouse: to another group to move them, with Ctrl to copy, or onto New group to start one."
+msgstr "Servery môžete aj presúvať myšou: do inej skupiny ich presuniete, s Ctrl skopírujete a pustením na Novú skupinu založíte novú."
+
+#: mcprack/templates/groups.html
+msgid "My groups"
+msgstr "Moje skupiny"
+
+#: mcprack/templates/groups.html
+msgid "You have no group of your own yet."
+msgstr "Zatiaľ nemáte žiadnu vlastnú skupinu."
+
+#: mcprack/templates/groups.html
+msgid "Predefined and shared"
+msgstr "Preddefinované a zdieľané"
+
+#: mcprack/templates/groups.html
+msgid "Drag a server into a group."
+msgstr "Presuňte server do skupiny."

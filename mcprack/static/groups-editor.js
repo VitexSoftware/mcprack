@@ -44,6 +44,36 @@
     var byId = {};
     servers.forEach(function (s) { byId[s.id] = s; });
 
+    var busy = false;
+    var dialog = document.getElementById('group-name-dialog');
+    var pageError = document.getElementById('group-drag-error');
+
+    function groupById(id) {
+      return groups.filter(function (g) { return g.id === id; })[0] || null;
+    }
+    function report(node, text) { node.textContent = text; node.hidden = !text; }
+    function editorOpen() { return !!page.querySelector('.groups-grid .group-editor'); }
+
+    // POST /servers/groups/move; `fail` shows the message of a refused move
+    function move(body, fail) {
+      busy = true;
+      request('POST', d.groupsUrl + '/move', body)
+        .then(function () { window.location.reload(); })
+        .catch(function (e) {
+          busy = false;
+          if (e.data && e.data.empty) {
+            if (window.confirm(tr('tConfirmEmpty', { name: groupById(body.from).name }))) {
+              body.delete_empty = true;
+              move(body, fail);
+            } else if (dialog.open) {
+              dialog.close();
+            }
+            return;
+          }
+          fail(tr('tMoveFailed') + ' ' + e.message);
+        });
+    }
+
     /* ---- pillbox ------------------------------------------------------- */
     function pillbox(ids, getScope) {
       var id = ++uid;
@@ -143,7 +173,8 @@
     }
 
     /* ---- editor (existing card or a new one) -------------------------- */
-    function openEditor(card, group) {
+    // `addServer` puts the cursor into the server search instead of the name
+    function openEditor(card, group, addServer) {
       if (card.querySelector('.group-editor')) { return; }
       var isNew = !group;
       var ids = isNew ? [] : group.server_ids.slice();
@@ -177,7 +208,11 @@
       function close() {
         editor.remove();
         Array.prototype.forEach.call(card.querySelectorAll('.group-view'), function (n) { n.hidden = false; });
-        if (isNew) { card.remove(); }
+        if (isNew) {
+          var grid = card.parentNode;
+          card.remove();
+          if (!grid.children.length) { toggleNoGroups(false); }
+        }
       }
       cancel.addEventListener('click', close);
       editor.addEventListener('keydown', function (e) { if (e.key === 'Escape') { close(); } });
@@ -199,14 +234,20 @@
           .then(function () { window.location.reload(); })
           .catch(function (e) { say(tr('tFailed') + ' ' + e.message); });
       });
-      nameInput.focus();
+      (addServer ? pb.input : nameInput).focus();
     }
 
-    function openById(id) {
+    function toggleNoGroups(hidden) {
+      Array.prototype.forEach.call(page.querySelectorAll('.empty-state, #groups-mine-none'), function (n) {
+        n.hidden = hidden;
+      });
+    }
+
+    function openById(id, addServer) {
       var group = groups.filter(function (g) { return g.id === id; })[0];
       var card = document.querySelector('.group-card[data-group-id="' + id + '"]');
       if (group && card && group.editable) {
-        openEditor(card, group);
+        openEditor(card, group, addServer);
         card.scrollIntoView({ block: 'center' });
       }
     }
@@ -214,17 +255,28 @@
     document.querySelectorAll('.group-edit-open').forEach(function (btn) {
       btn.addEventListener('click', function () { openById(parseInt(btn.dataset.groupId, 10)); });
     });
+    document.querySelectorAll('.group-add').forEach(function (btn) {
+      btn.addEventListener('click', function () { openById(parseInt(btn.dataset.groupId, 10), true); });
+    });
+    document.querySelectorAll('.group-member-remove').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (busy) { return; }
+        // a reload would throw away what is being edited
+        if (editorOpen()) { report(pageError, tr('tEditorOpen')); pageError.scrollIntoView({ block: 'nearest' }); return; }
+        report(pageError, '');
+        move({
+          server_id: parseInt(btn.closest('[data-server-id]').dataset.serverId, 10),
+          from: parseInt(btn.closest('.group-card').dataset.groupId, 10),
+          to: null, copy: false
+        }, function (text) { report(pageError, text); });
+      });
+    });
 
     var newBtn = document.getElementById('group-new');
     if (newBtn) {
       newBtn.addEventListener('click', function () {
-        var grid = document.querySelector('.groups-grid');
-        if (!grid) {
-          grid = el('div', { class: 'groups-grid' });
-          page.appendChild(grid);
-          var empty = page.querySelector('.empty-state');
-          if (empty) { empty.hidden = true; }
-        }
+        var grid = document.getElementById('groups-mine');
+        toggleNoGroups(true);
         var card = el('article', { class: 'group-card' });
         grid.insertBefore(card, grid.firstChild);
         openEditor(card, null);
@@ -259,21 +311,13 @@
     /* ---- drag & drop of server icons ---------------------------------- */
     function dragAndDrop() {
       var drag = null; // {sid, from: group or null}
-      var busy = false;
-      var dialog = document.getElementById('group-name-dialog');
       var dialogInput = dialog.querySelector('input');
       var dialogError = dialog.querySelector('[role="alert"]');
-      var pageError = document.getElementById('group-drag-error');
       var pending = null; // the move waiting for the new group's name
-
-      function groupById(id) {
-        return groups.filter(function (g) { return g.id === id; })[0] || null;
-      }
-      function report(node, text) { node.textContent = text; node.hidden = !text; }
 
       // the request body for dropping the dragged icon on `target`, or null
       function plan(target, ctrl) {
-        if (!drag || busy || page.querySelector('.groups-grid .group-editor')) { return null; }
+        if (!drag || busy || editorOpen()) { return null; }
         var from = drag.from;
         var server = byId[drag.sid];
         var copy = !!from && (ctrl || !from.editable);
@@ -293,26 +337,6 @@
         if (!has && !server.subscribed && to.scope !== 'all') { return null; }
         body.to = to.id;
         return body;
-      }
-
-      // `fail` shows the message of a refused move
-      function move(body, fail) {
-        busy = true;
-        request('POST', d.groupsUrl + '/move', body)
-          .then(function () { window.location.reload(); })
-          .catch(function (e) {
-            busy = false;
-            if (e.data && e.data.empty) {
-              if (window.confirm(tr('tConfirmEmpty', { name: groupById(body.from).name }))) {
-                body.delete_empty = true;
-                move(body, fail);
-              } else if (dialog.open) {
-                dialog.close();
-              }
-              return;
-            }
-            fail(tr('tMoveFailed') + ' ' + e.message);
-          });
       }
 
       page.addEventListener('dragstart', function (e) {

@@ -81,9 +81,9 @@ def test_servers_switch_saves_subscription_without_button(browser):
 # Selenium cannot drive the native HTML5 drag and drop in Firefox, so the
 # events are dispatched in the page with one shared DataTransfer.
 _DRAG = """
-const [source, target] = arguments, data = new DataTransfer();
+const [source, target, copy] = arguments, data = new DataTransfer();
 const fire = (node, type) => node.dispatchEvent(
-  new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer: data}));
+  new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer: data, ctrlKey: !!copy}));
 fire(source, 'dragstart'); fire(target, 'dragover'); fire(target, 'drop'); fire(source, 'dragend');
 """
 
@@ -92,10 +92,13 @@ def test_groups_drag_and_drop(browser):
     from selenium.webdriver.support.ui import WebDriverWait
 
     def card(name):
-        return next((c for c in browser.css(".group-card") if c.find_element("css selector", "h2").text == name), None)
+        return next((c for c in browser.css(".group-card") if c.find_element("css selector", "h3").text == name), None)
 
-    def drag(source, target):
-        browser.driver.execute_script(_DRAG, source, target)
+    def drag(source, target, copy=False):
+        browser.driver.execute_script(_DRAG, source, target, copy)
+
+    def members(name):
+        return card(name).find_elements("css selector", ".group-member")
 
     def unassigned():
         return browser.css("#group-unassigned .group-member")
@@ -129,16 +132,37 @@ def test_groups_drag_and_drop(browser):
         drag(card("E2E first").find_element("css selector", ".group-member"), card("E2E second"))
         wait(lambda: len(card("E2E second").find_elements("css selector", ".group-member")) == 2)
         assert len(card("E2E first").find_elements("css selector", ".group-member")) == 1
-        # the palette stays in view, below the header, when the page is scrolled
-        browser.driver.set_window_size(1000, 400)
-        scrolled, top, header = browser.driver.execute_script("""
-          window.scrollTo({top: document.body.scrollHeight, behavior: 'instant'});
-          return [window.scrollY,
-                  document.getElementById('group-unassigned').getBoundingClientRect().top,
-                  document.querySelector('header').getBoundingClientRect().bottom];
-        """)
-        assert scrolled > 0
-        assert header <= top < header + 40
+        # Ctrl copies; dragging back to the palette removes
+        drag(members("E2E second")[0], card("E2E first"), copy=True)
+        wait(lambda: len(members("E2E first")) == 2)
+        assert len(members("E2E second")) == 2
+        drag(members("E2E first")[0], browser.css("#group-unassigned")[0])
+        wait(lambda: len(members("E2E first")) == 1)
+        # the same without a mouse drag: the x on a member and "Add server"
+        members("E2E second")[0].find_element("css selector", ".group-member-remove").click()
+        wait(lambda: len(members("E2E second")) == 1)
+        card("E2E second").find_element("css selector", ".group-add").click()
+        search = browser.driver.switch_to.active_element
+        assert "pillbox-input" in search.get_attribute("class")
+        search.send_keys("\ue007\ue00c")  # Enter picks the highlighted server, Escape closes the list
+        card_editor = browser.css(".groups-grid .group-editor .btn-primary")[0]
+        card_editor.click()
+        wait(lambda: len(members("E2E second")) == 2)
+        # the palette stays in view when the page is scrolled: beside the groups on a
+        # wide window, at the bottom edge on a narrow one
+        rects = """
+          window.scrollTo({top: arguments[0] ? document.querySelector('.groups-layout').offsetTop : 0,
+                           behavior: 'instant'});
+          const box = document.getElementById('group-unassigned').getBoundingClientRect();
+          return [box.top, box.bottom, document.querySelector('header').getBoundingClientRect().bottom,
+                  window.innerHeight];
+        """
+        browser.driver.set_window_size(1440, 400)
+        top, bottom, header, height = browser.driver.execute_script(rects, True)
+        assert header - 1 <= top < header + 40
+        browser.driver.set_window_size(1000, 500)
+        top, bottom, header, height = browser.driver.execute_script(rects, False)
+        assert header <= top < height and bottom <= height + 1
         if os.environ.get("SCREENSHOTS_DIR"):
             browser.driver.save_screenshot(os.environ["SCREENSHOTS_DIR"] + "/groups-scrolled.png")
         browser.driver.set_window_size(*size)

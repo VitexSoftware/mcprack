@@ -8,6 +8,9 @@ mcprack (1.15.0-1) UNRELEASED; urgency=medium
   * The home page is now a dashboard: what needs attention, own MCP servers
     with their state, the last contact of the AI client and first steps for a
     new user. Refs vitex#438
+  * Server groups page: own groups come first, members are shown with their
+    names and can be added or removed on the card, servers without a group
+    stay beside the groups. Refs vitex#439
 
  -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 31 Dec 2026 20:00:00 +0100
 

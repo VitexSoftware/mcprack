@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from selenium.webdriver.common.by import By
+from selenium.webdriver.support.ui import WebDriverWait
 
 from e2e_seed import ADMIN, FIRST_SERVER_UUID, LLM_BACKENDS, USER
 
@@ -43,15 +44,47 @@ def public_address(live_app, monkeypatch):
     monkeypatch.setitem(live_app.config, "PUBLIC_BASE_URL", "https://mcp.example.test")
 
 
+@pytest.fixture
+def sample_groups(live_app):
+    """The groups page shows its cards, not the empty state; removed afterwards."""
+    from mcprack.extensions import db
+    from mcprack.models import ChatPreset, ChatPresetServer, McpServer, User, UserServerSelection
+
+    with live_app.app_context():
+        ids = {s.name: s.id for s in McpServer.query.all()}
+        user, admin = (User.query.filter_by(username=who[0]).one() for who in (USER, ADMIN))
+        had = {s.server_id for s in UserServerSelection.query.filter_by(user_id=user.id)}
+        added = [UserServerSelection(user_id=user.id, server_id=sid) for sid in ids.values() if sid not in had]
+        presets = [ChatPreset(owner_id=owner.id, name=name, scope=scope,
+                              entries=[ChatPresetServer(server_id=ids[n]) for n in servers])
+                   for owner, name, scope, servers in (
+                       (user, "Monitoring", "private", ("zabbix", "netbox")),
+                       (user, "Office", "private", ("abraflexi", "redmine")),
+                       (admin, "Helpdesk", "all", ("redmine", "zabbix", "netbox")))]
+        db.session.add_all(added + presets)
+        db.session.commit()
+        rows = [(type(row), db.inspect(row).identity) for row in added + presets]
+    yield
+    with live_app.app_context():
+        for model, identity in rows:
+            db.session.delete(db.session.get(model, identity))
+        db.session.commit()
+
+
 @pytest.mark.parametrize("lang", ["en", "cs", "sk"])
 @pytest.mark.parametrize("name,path,who,ready", PAGES, ids=[p[0] for p in PAGES])
-def test_screenshot(browser, lang, name, path, who, ready):
+def test_screenshot(browser, request, lang, name, path, who, ready):
+    if name == "groups":
+        request.getfixturevalue("sample_groups")
     if who:
         browser.login(who)
     browser.locale(lang)
     browser.open(path)
     browser.wait_css(ready)
     assert "Internal Server Error" not in browser.text
+    if name == "groups":  # icons without an own image arrive through a redirect
+        WebDriverWait(browser.driver, 10).until(lambda d: d.execute_script(
+            "return [...document.images].every(i => i.complete && i.naturalWidth > 0)"))
     browser.screenshot(OUT / lang / f"{name}.png")
 
 
