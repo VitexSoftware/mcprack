@@ -8,7 +8,7 @@ String[] distributions = [
 			'debian:forky',
 			// 'ubuntu:jammy',
 			// 'ubuntu:noble',
-			'ubuntu:resolute',
+			// 'ubuntu:resolute',    // bw-cli not installable, vitex#433
 ]
 
 String vendor = 'vitexsoftware'
