@@ -217,7 +217,7 @@ mcprack server probe /usr/bin/mcp-server-<name> --set-env <PREFIX>_READ_ONLY=tru
 
 ## 5. CI (Jenkins)
 
-`debian/Jenkinsfile` and `debian/Jenkinsfile.release` both need `buildBlocker` exactly as specified in `~/Projects/AGENTS.md` ("Jenkinsfile buildBlocker — MANDATORY"). Do not add `debian:forky`, do not use `--ipc=host`. Use the `setup-jenkins-deb-pipeline` skill for new pipelines.
+`debian/Jenkinsfile` and `debian/Jenkinsfile.release` both need `buildBlocker` exactly as specified in `~/Projects/AGENTS.md` ("Jenkinsfile buildBlocker — MANDATORY"). Include `debian:forky` (see `~/Projects/AGENTS.md`), do not use `--ipc=host`. Use the `setup-jenkins-deb-pipeline` skill for new pipelines.
 
 ## 6. Documentation and metadata
 
@@ -304,7 +304,7 @@ with an `upstream` remote, or packaged from a third-party repo), it must not be 
 - [ ] `mcp-server-<name>` + `mcprack-mcp-server-<name>` (control, postinst, prerm, lintian override, `--destdir`); companion `Depends: mcprack` bumped to >= 1.6.0
 - [ ] Companion sets `--set-env <PREFIX>_READ_ONLY=true` if destructive tools exist
 - [ ] `debian/tests/control` has a `smoke` test running `mcprack server probe /usr/bin/mcp-server-<name> --set-env <PREFIX>_READ_ONLY=true` (`Depends: @, mcprack (>= 1.6.0)`); it passes and prints the server's tools/resources in the autopkgtest log
-- [ ] Jenkinsfile + Jenkinsfile.release with buildBlocker; no forky / `--ipc=host`
+- [ ] Jenkinsfile + Jenkinsfile.release with buildBlocker; `debian:forky` included, no `--ipc=host`
 - [ ] ONE `server.json`, valid per `mcprack/schemas/mcp-server.schema.json` (`python3 -m mcprack.manifest validate server.json` passes): Registry fields, `packages[].environmentVariables` listing every env variable (name, required, secret, default, choices), and `cz.vitexsoftware.mcp` with `uuid` (fixed forever), `author`, functional `topics` and every tool; installed to `/usr/share/<binary>/server.json`; a test asserts each variable name appears in the README env table
 - [ ] AppStream metainfo has summary, description, license, developer, homepage, `vcs-browser`, bugtracker and `<provides><binary>`
 - [ ] `serviceIcon` in `server.json` names the installed `<binary>-service.svg` (service logo without MCP mark; trademark noted in `debian/copyright`), or the server has no target service

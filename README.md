@@ -2147,6 +2147,7 @@ the catalog on `apt install`.
 - [Phone / ADB](https://github.com/Vitexus/mcp-server-adb) — control an Android phone over ADB (`mcp-server-adb` + companion)
 - [Pohoda](https://github.com/VitexSoftware/mcp-server-pohoda) — Stormware Pohoda accounting via mServer XML API: invoices, orders, stock, contacts (`mcp-server-pohoda` + companion; PHP, fork of dg/pohoda-mcp; read-only by default)
 - [Raynet CRM](https://github.com/Vitexus/mcp-server-raynet) — Raynet CRM companies, contacts and deals (`mcp-server-raynet` + companion)
+- [REA](https://github.com/Vitexus/mcp-server-rea) — static reverse engineering of binaries, packages and firmware files (`mcp-server-rea` + companion; Node.js, fork of morluto/rea; the companion runs it outside mcprack in a per-user sandbox without network)
 - [Redmine](https://github.com/Vitexus/mcp-server-redmine) — Redmine issues, projects and time entries (+ companion)
 - [Relate](https://github.com/Vitexus/relate) — embedded Cypher property graph database, read-only by default (`mcp-server-relate` + companion; fork of relatedb/relate)
 - [Selenium WebDriver](https://github.com/VitexSoftware/mcp-server-webdriver) — browser automation and devtools diagnostics (+ companion)
