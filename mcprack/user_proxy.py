@@ -1,19 +1,21 @@
 import contextlib
 import fcntl
+import hashlib
 import http.client
 import json
 import logging
 import os
 import re
-import shutil
 import signal
 import socket
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 
 from . import audit
+from . import chat_artifacts
 from . import command_policy
 from . import health
 from . import telemetry
@@ -55,7 +57,7 @@ HEALTH_RECHECK_INTERVAL = 30  # seconds
 # indefinitely or take an unpredictable number of seconds depending on
 # fastmcp's own internal retry timing.
 #
-# A cold `fastmcp run ... --transport http` takes several seconds just to
+# A cold proxy child (mcprack.stdio_proxy) takes several seconds just to
 # finish starting Uvicorn and bind its port before it can answer this probe
 # at all -- and a server whose own MCP implementation makes an outbound
 # call as part of its own startup (e.g. an auth handshake against a remote
@@ -177,6 +179,8 @@ def _child_environment():
     # to write.
     env.setdefault("LANG", "C.UTF-8")
     env["PYTHONIOENCODING"] = "utf-8"
+    # The relay refuses subscriptions/listen (vitex#414): do not offer it.
+    env["FASTMCP_ENABLE_SUBSCRIPTIONS_LISTEN"] = "false"
     return env
 
 
@@ -237,7 +241,7 @@ def _lock_path(user_id, server_id):
 
 
 @contextlib.contextmanager
-def _serialized(user_id, server_id, wait_seconds=None):
+def _serialized(user_id, server_id, wait_seconds=None, shared=False):
     """Cross-process mutex around the read-decide-spawn sequence for one
     (user, server) pair.
 
@@ -260,6 +264,9 @@ def _serialized(user_id, server_id, wait_seconds=None):
     cleanup — pass a short (or zero) value instead of queueing behind a
     spawn that may legitimately hold the lock for a whole cold-start
     handshake.
+
+    `shared` takes the read side, for callers which change no instance: it
+    coexists with relays in flight and only waits for a spawn or a stop.
     """
     wait = LOCK_WAIT_TIMEOUT if wait_seconds is None else wait_seconds
     _ensure_state_dir()
@@ -267,7 +274,7 @@ def _serialized(user_id, server_id, wait_seconds=None):
     with open(_lock_path(user_id, server_id), "w") as lock_file:
         while True:
             try:
-                fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(lock_file, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
                 if time.monotonic() >= deadline:
@@ -462,7 +469,7 @@ def _stop_pid(pid, timeout=3.0):
 
     def _send_signal(sig):
         """Signal the whole process group, falling back to the pid alone.
-        fastmcp runs with start_new_session=True so its process group is
+        The proxy child runs with start_new_session=True so its process group is
         pid; signalling the group is what stops the stdio MCP server it
         spawned from being orphaned."""
         # killpg(pid) only means "the instance's group" when the instance leads
@@ -636,31 +643,6 @@ def _clear_state_files(paths):
             pass
 
 
-def _resolve_fastmcp_bin():
-    """Explicit FASTMCP_BIN, else PATH, else the Debian package location.
-    Tested for executability rather than mere existence, and raising instead
-    of returning a guess: Popen on a missing path raises FileNotFoundError,
-    which callers that only catch UserProxyError would turn into a 500."""
-    from flask import current_app
-    try:
-        cfg = current_app.config.get("FASTMCP_BIN")
-    except Exception:
-        cfg = None
-    if cfg:
-        if os.access(cfg, os.X_OK):
-            return cfg
-        logger.warning("FASTMCP_BIN=%s is not executable; falling back to PATH lookup", cfg)
-    found = shutil.which("fastmcp")
-    if found:
-        return found
-    if os.access("/usr/bin/fastmcp", os.X_OK):
-        return "/usr/bin/fastmcp"
-    raise UserProxyError(
-        "No usable 'fastmcp' executable found - install the python3-fastmcp package, "
-        "or point FASTMCP_BIN in /etc/mcprack/env at it."
-    )
-
-
 def _read_recent_log(log_path, max_lines=20):
     """The tail of an instance's own log, for a startup failure message.
     Never raises: a missing or unreadable log must not replace the real
@@ -765,14 +747,13 @@ def _startup_failure(kind, server_name, paths, detail=""):
 
 
 def _spawn(paths, port, server_name, desired_config, desired_json):
-    """Write the instance's config and start fastmcp on `port`. The config
+    """Write the instance's config and start the proxy child on `port`. The config
     and meta files are written first so a worker that finds the pid can
     tell whether the running instance matches the config it wants."""
     _write_private(paths["config"], json.dumps(desired_config, indent=2))
     _write_private(paths["meta"], desired_json)
     _write_private(paths["port"], str(port))
 
-    fastmcp_bin = _resolve_fastmcp_bin()
     spawn_env = _child_environment()
 
     _reap_children()
@@ -780,17 +761,13 @@ def _spawn(paths, port, server_name, desired_config, desired_json):
         with paths["log"].open("a") as log_file:
             proc = subprocess.Popen(
                 [
-                    fastmcp_bin,
-                    "run",
+                    sys.executable,
+                    "-m",
+                    "mcprack.stdio_proxy",
+                    "--config",
                     str(paths["config"]),
-                    "--transport",
-                    "http",
-                    "--host",
-                    "127.0.0.1",
                     "--port",
                     str(port),
-                    "--log-level",
-                    "INFO",
                 ],
                 stdout=log_file,
                 stderr=log_file,
@@ -802,7 +779,7 @@ def _spawn(paths, port, server_name, desired_config, desired_json):
         # so there is no log to read - the OS error is the whole story.
         _clear_state_files(paths)
         raise UserProxyError(
-            f"Could not launch fastmcp for {server_name}: {exc.strerror or exc}",
+            f"Could not launch the proxy for {server_name}: {exc.strerror or exc}",
             kind="spawn_failed",
             public=f"The MCP server '{server_name}' could not be launched on this host.{_ASK_ADMIN}",
         ) from exc
@@ -852,6 +829,131 @@ def _effective_args(server, args, env_keys=()):
     return list(args[:-1]) + flags + list(args[-1:])
 
 
+def _previous_env(paths, server_name):
+    """The env of the instance that last ran for this pair, from its config
+    file - the only place the resolved per-user macros survive a restart."""
+    try:
+        data = json.loads(paths["config"].read_text())
+        return (data.get("mcpServers") or {}).get(server_name, {}).get("env") or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _llm_key_usable(raw, user_id):
+    """Whether `raw` is still a live LLM gateway key of `user_id`."""
+    from . import llm_gateway
+    from .models import ApiToken
+
+    if not isinstance(raw, str) or not raw.startswith("mcpk_"):
+        return False
+    token = ApiToken.query.filter_by(token_hash=hashlib.sha256(raw.encode()).hexdigest()).first()
+    return (
+        token is not None
+        and token.user_id == user_id
+        and token.revoked_at is None
+        and not token.is_expired
+        and token.allows_any((llm_gateway.LLM_SCOPE,))
+    )
+
+
+def _expand_user_macros(env, paths, server_name, user_id):
+    """Resolve per-user `{NAME}` macros in a spawn environment.
+
+    `{MCPRACK_LLM_KEY}` becomes a personal LLM gateway key, so the gateway
+    ledger counts this server's tokens to the user it runs for. The key is
+    minted once and then read back from the instance's previous config while
+    its token is still valid: a restart must not revoke the key of a tool call
+    that is still running, and a new key on every relay would also make the
+    desired config differ every time - restarting the proxy on every request.
+
+    Called under the (user, server) lock, so two workers cannot mint
+    competing keys for the same pair."""
+    from . import config_macros, llm_gateway
+    from .extensions import db
+    from .models import User
+
+    names = config_macros.user_macro_names(env)
+    if not names:
+        return env
+
+    values = {}
+    if "MCPRACK_USER_UID" in names:
+        account = db.session.get(User, user_id)
+        if account is not None:
+            values["MCPRACK_USER_UID"] = account.data_uid
+    if "MCPRACK_CHAT_FILES" in names:
+        values["MCPRACK_CHAT_FILES"] = str(chat_artifacts.user_dir(user_id, create=True))
+    if "MCPRACK_LLM_KEY" in names:
+        if not llm_gateway.enabled():
+            logger.warning(
+                "server '%s' uses {MCPRACK_LLM_KEY} but the LLM gateway has no upstream configured",
+                server_name,
+            )
+        else:
+            macro_keys = [
+                key for key, value in env.items()
+                if "{MCPRACK_LLM_KEY}" in str(value)
+            ]
+            previous = _previous_env(paths, server_name)
+            candidates = {previous.get(key) for key in macro_keys} - {None}
+            raw = next(iter(candidates)) if len(candidates) == 1 else None
+            if not (raw and _llm_key_usable(raw, user_id)):
+                user = db.session.get(User, user_id)
+                if user is not None:
+                    try:
+                        raw, _token = llm_gateway.mint_llm_key(user, client=f"mcp-{server_name}")
+                    except Exception as exc:
+                        db.session.rollback()
+                        logger.exception(
+                            "could not mint an LLM gateway key for user %s, server '%s'",
+                            user_id, server_name,
+                        )
+                        raise UserProxyError(
+                            f"Could not mint an LLM gateway key for '{server_name}': {exc}",
+                            kind="llm_key",
+                            public=f"The LLM gateway key for '{server_name}' could not be created.{_ASK_ADMIN}",
+                        ) from exc
+                    logger.info(
+                        "minted an LLM gateway key for user %s, server '%s'", user_id, server_name
+                    )
+            if raw:
+                values["MCPRACK_LLM_KEY"] = raw
+    return config_macros.expand_user_env(env, values)
+
+
+def _reusable_port(user_id, server_id, server_name, command, args, env):
+    """(port, None) of an instance which can be handed out as it is, else
+    (None, stamp) and the caller takes the exclusive lock; `stamp` is the
+    health stamp of an instance which has just failed its probe, so that it
+    is not probed (and waited for) twice.
+
+    A relay holds the pair's lock shared for as long as it lasts, so asking
+    for it exclusively would make every new request wait for the longest tool
+    call running on the same server - and give up after LOCK_WAIT_TIMEOUT.
+    Nothing here starts, stops or reconfigures an instance."""
+    from . import config_macros
+
+    # The key may have to be minted, which needs the exclusive lock.
+    if "MCPRACK_LLM_KEY" in config_macros.user_macro_names(env):
+        return None, None
+    with _serialized(user_id, server_id, shared=True):
+        paths = _paths(user_id, server_id)
+        env = _expand_user_macros(env, paths, server_name, user_id)
+        if not _pid_running(_read_pid(paths["pid"])):
+            return None, None
+        desired = json.dumps(_desired_config(server_name, command, args, env), sort_keys=True)
+        if _read_text(paths["meta"]) != desired:
+            return None, None
+        port = _read_port(paths["port"]) or _port_for(user_id, server_id)
+        healthy_at = _read_float(paths["healthy_at"])
+        if healthy_at is None or (time.time() - healthy_at) >= HEALTH_RECHECK_INTERVAL:
+            if not _probe_upstream_health(port):
+                return None, healthy_at
+            _write_private(paths["healthy_at"], str(time.time()))
+        _write_private(paths["last_used"], str(int(time.time())))
+        return port, None
+
+
 def ensure_user_server_proxy(user_id, server_id, server_name, command, args, env, server=None):
     """Return the port of a live proxy for this (user, server), starting or
     restarting it as needed, and raise UserProxyError when it will not come
@@ -877,8 +979,13 @@ def ensure_user_server_proxy(user_id, server_id, server_name, command, args, env
     args = _effective_args(server, args, env_keys=(env or {}).keys())
     _reap_children()
 
+    port, dead_stamp = _reusable_port(user_id, server_id, server_name, command, args, env)
+    if port is not None:
+        return port
+
     with _serialized(user_id, server_id):
         paths = _paths(user_id, server_id)
+        env = _expand_user_macros(env, paths, server_name, user_id)
         recorded_port = _read_port(paths["port"])
         port = recorded_port if recorded_port else _port_for(user_id, server_id)
 
@@ -902,7 +1009,8 @@ def ensure_user_server_proxy(user_id, server_id, server_name, command, args, env
             # before handing it out again, so an upstream that started failing
             # sometime after it was last proven to work gets caught and
             # restarted here instead of failing unpredictably per-request.
-            if _probe_upstream_health(port):
+            failed_already = dead_stamp is not None and healthy_at == dead_stamp
+            if not failed_already and _probe_upstream_health(port):
                 _write_private(paths["healthy_at"], str(time.time()))
                 _write_private(paths["last_used"], str(int(time.time())))
                 return port

@@ -156,7 +156,11 @@ def ensure_user_composition_proxy(user_id, connectors, fingerprint, preset_id=No
     # The child gets no MCPRACK_* variable (user_proxy._child_environment), so
     # its settings travel in its config file.
     config = json.dumps(
-        {"servers": connectors, "backend_timeout": configured_backend_timeout()},
+        {
+            "servers": connectors,
+            "backend_timeout": configured_backend_timeout(),
+            "stable_tools": configured_stable_tools(),
+        },
         sort_keys=True,
     )
     fingerprint = str(fingerprint)
@@ -353,6 +357,22 @@ def configured_backend_timeout():
     return seconds if seconds > 0 else BACKEND_TIMEOUT
 
 
+def configured_stable_tools():
+    """AGGREGATE_STABLE_TOOLS of the mcprack service, read in the parent like
+    the backend timeout and handed to the child in its config file."""
+    raw = None
+    try:
+        from flask import current_app, has_app_context
+
+        if has_app_context():
+            raw = current_app.config.get("AGGREGATE_STABLE_TOOLS")
+    except Exception:  # pragma: no cover
+        pass
+    if raw in (None, ""):
+        raw = os.environ.get("AGGREGATE_STABLE_TOOLS", "")
+    return str(raw or "true").lower() in ("1", "true", "yes", "on")
+
+
 # --- backend failures ---------------------------------------------------------------------
 # FastMCP's aggregate only logs a failing mounted provider ("Error during
 # list_tools from provider ProxyProvider()" - no name) and answers with the
@@ -376,6 +396,10 @@ def _failure_reason(exc, limit=300):
     current = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
+        # A task group reports only how many tasks failed; the reason is inside.
+        if isinstance(current, BaseExceptionGroup):
+            current = current.exceptions[0]
+            continue
         text = str(current).strip()
         if text:
             parts.append(f"{type(current).__name__}: {text}")
@@ -397,19 +421,23 @@ def _record_backend_failure(namespace, operation, exc):
 _namespaced_client_class = None
 
 
-def _namespaced_client(url, namespace, **kwargs):
+def _namespaced_client(url, namespace, list_timeout=None, **kwargs):
     """A FastMCP Client that records its failures under `namespace`. The proxy
-    copies it per request (Client.new() keeps the subclass and attribute)."""
+    copies it per request (Client.new() keeps the subclass and attributes).
+    `list_timeout` bounds a whole listing, not the tool calls."""
     global _namespaced_client_class
     if _namespaced_client_class is None:
+        import anyio
         from fastmcp import Client
 
         def guarded(name):
             original = getattr(Client, name)
 
             async def method(self, *args, **kw):
+                limit = self.mcprack_list_timeout if name.startswith("list_") else None
                 try:
-                    return await original(self, *args, **kw)
+                    with anyio.fail_after(limit):
+                        return await original(self, *args, **kw)
                 except Exception as exc:
                     _record_backend_failure(self.mcprack_namespace, name, exc)
                     raise
@@ -417,7 +445,7 @@ def _namespaced_client(url, namespace, **kwargs):
             method.__name__ = name
             return method
 
-        attributes = {"mcprack_namespace": None}
+        attributes = {"mcprack_namespace": None, "mcprack_list_timeout": None}
 
         async def __aenter__(self):
             try:
@@ -433,6 +461,7 @@ def _namespaced_client(url, namespace, **kwargs):
         _namespaced_client_class = type("NamespacedClient", (Client,), attributes)
     client = _namespaced_client_class(url, **kwargs)
     client.mcprack_namespace = namespace
+    client.mcprack_list_timeout = list_timeout
     return client
 
 
@@ -456,13 +485,22 @@ def _short_tool_name(name):
     return f"{head}_{digest}"
 
 
-def _aggregate_guard(namespaces, legacy=None):
+# a name _short_tool_name may have made
+_SHORTENED = re.compile(r"_[0-9a-f]{6}$")
+
+
+def _aggregate_guard(server, backends, legacy=None, stable=False):
     """Middleware of the composition: backend failures (see _FAILURES), the
     transition from `<name>_<id>_<tool>` names (`legacy`: old namespace -> new
-    namespace) and tool names a client would refuse."""
+    namespace), tool names a client would refuse and, with `stable`, the fixed
+    tools of stable_tools.py. `server` is the composition, `backends` maps
+    each namespace to what is mounted under it."""
     from fastmcp.exceptions import ToolError
     from fastmcp.server.middleware import Middleware
-    from mcp.types import INTERNAL_ERROR
+    from fastmcp.tools.base import ToolResult
+    from mcp.types import INTERNAL_ERROR, TextContent
+
+    from . import stable_tools
 
     try:  # mcp >= 2.0
         from mcp.shared.exceptions import MCPError
@@ -476,10 +514,11 @@ def _aggregate_guard(namespaces, legacy=None):
         def protocol_error(message):
             return McpError(ErrorData(code=INTERNAL_ERROR, message=message))
 
+    namespaces = list(backends)
     ordered = sorted(namespaces, key=len, reverse=True)
     legacy = dict(legacy or {})
     legacy_ordered = sorted(legacy, key=len, reverse=True)
-    shortened = {}  # short name -> real name, filled by tools/list
+    shortened = {}  # short name -> real name, filled as tools are listed
 
     def namespace_of(tool_name):
         return next((ns for ns in ordered if tool_name.startswith(ns + "_")), None)
@@ -501,6 +540,120 @@ def _aggregate_guard(namespaces, legacy=None):
     def summary_of(failures):
         return "; ".join(f"{_display(ns)} ({reason})" for ns, reason in sorted(failures.items()))
 
+    def listable(tool):
+        """`tool` under a name clients accept, remembering the real one."""
+        if _TOOL_NAME.match(tool.name):
+            return tool
+        short = _short_tool_name(tool.name)
+        if shortened.get(short) != tool.name:
+            logger.warning("aggregate tools/list: tool %s is listed as %s (%d characters or odd ones)",
+                           _safe(tool.name), short, len(tool.name))
+        shortened[short] = tool.name
+        return tool.model_copy(update={"name": short})
+
+    def check_answered(failures, tools, method, error=protocol_error):
+        """Log the servers that did not answer; an error instead of an empty
+        list when that is why there is nothing."""
+        if not failures:
+            return
+        summary = summary_of(failures)
+        logger.warning(
+            "aggregate %s: %d of %d MCP servers did not answer: %s",
+            method, len(failures), len(namespaces), summary,
+        )
+        if not tools:
+            raise error(f"None of the {len(namespaces)} MCP servers of this aggregate answered: {summary}")
+
+    async def backend_tools(namespace):
+        """A fresh tools/list of one backend, under the aggregate's names."""
+        try:
+            tools = await backends[namespace].list_tools()
+        except Exception as exc:
+            _record_backend_failure(namespace, "tools/list", exc)
+            return []
+        return [tool.model_copy(update={"name": f"{namespace}_{tool.name}"}) for tool in tools]
+
+    async def resolve(asked):
+        """The mounted name of the tool a client calls `asked`."""
+        name = real_name(asked)
+        namespace = namespace_of(name)
+        if name == asked and namespace and _SHORTENED.search(asked):
+            # A short name this process has not listed yet (it was restarted,
+            # or the client has it from find_tools).
+            for tool in await backend_tools(namespace):
+                listable(tool)
+            name = shortened.get(asked, asked)
+        return name
+
+    async def find_tools(arguments):
+        query, wanted = arguments.get("query"), arguments.get("server")
+        limit = arguments.get("limit")
+        limit = stable_tools.DEFAULT_LIMIT if limit is None else limit
+        if not all(value is None or isinstance(value, str) for value in (query, wanted)):
+            raise ToolError("query and server must be strings")
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+            raise ToolError("limit must be a positive integer")
+        namespace = None
+        if wanted:
+            namespace = next((ns for ns in namespaces if _display(ns) == wanted.rstrip("_")), None)
+            if namespace is None:
+                known = ", ".join(sorted(_display(ns) for ns in namespaces))
+                raise ToolError(f"No server '{_safe(wanted)}' in this group; it has: {known}")
+
+        # what tools/list would answer now, without the stable tools
+        tools = list(await server.list_tools(run_middleware=False))
+        failures = dict(_FAILURES.get() or {})
+        check_answered(failures, tools, "find_tools", error=ToolError)
+        if namespace is not None:
+            tools = [tool for tool in tools if namespace_of(tool.name) == namespace]
+            failures = {ns: reason for ns, reason in failures.items() if ns == namespace}
+        found, omitted = stable_tools.search(
+            [listable(tool) for tool in tools], query, min(limit, stable_tools.MAX_LIMIT)
+        )
+        payload = {
+            "tools": [stable_tools.describe(tool) for tool in found],
+            "omitted": omitted,
+            "unavailable": [
+                {"server": _display(ns), "reason": reason} for ns, reason in sorted(failures.items())
+            ],
+        }
+        return ToolResult(content=[TextContent(type="text", text=stable_tools.as_text(payload))])
+
+    async def require_read_only(name):
+        """Refuse `name` unless its server says, now, that it only reads."""
+        hint = f"; if it may change data, call it with {stable_tools.CALL}"
+        namespace = namespace_of(name)
+        tools = await backend_tools(namespace) if namespace else []
+        tool = next((tool for tool in tools if tool.name == name), None)
+        if tool is None:
+            reason = (_FAILURES.get() or {}).get(namespace)
+            if reason:
+                raise ToolError(f"MCP server '{_display(namespace)}' failed: {reason}")
+            raise ToolError(f"Unknown tool {_safe(name)}: look it up with {stable_tools.FIND}")
+        if tool.annotations is None or tool.annotations.read_only_hint is not True:
+            raise ToolError(f"{_safe(name)} is not marked read-only (readOnlyHint){hint}")
+
+    async def redirect(context):
+        """The call a stable call tool stands for, as if made directly."""
+        through = context.message.name
+        arguments = context.message.arguments or {}
+        target = arguments.get("name")
+        passed = arguments.get("arguments")
+        if not isinstance(target, str) or not target:
+            raise ToolError(f"{through} needs the name of the tool to call")
+        if passed is not None and not isinstance(passed, dict):
+            raise ToolError(f"arguments of {through} must be an object")
+        name = await resolve(target)
+        if name in stable_tools.NAMES:
+            raise ToolError(f"{through} cannot call {name}; call it directly")
+        if through == stable_tools.CALL_READ:
+            await require_read_only(name)
+        elif namespace_of(name) is None:
+            raise ToolError(f"Unknown tool {_safe(target)}: look it up with {stable_tools.FIND}")
+        return target, context.copy(
+            message=context.message.model_copy(update={"name": name, "arguments": passed or {}})
+        )
+
     class AggregateGuard(Middleware):
         async def on_request(self, context, call_next):
             token = _FAILURES.set({})
@@ -511,34 +664,25 @@ def _aggregate_guard(namespaces, legacy=None):
 
         async def on_list_tools(self, context, call_next):
             tools = await call_next(context)
-            failures = _FAILURES.get() or {}
-            if failures:
-                summary = summary_of(failures)
-                logger.warning(
-                    "aggregate tools/list: %d of %d MCP servers did not answer: %s",
-                    len(failures), len(namespaces), summary,
-                )
-                if not tools:
-                    raise protocol_error(
-                        f"None of the {len(namespaces)} MCP servers of this aggregate answered: {summary}"
-                    )
-            listed = []
-            for tool in tools:
-                if not _TOOL_NAME.match(tool.name):
-                    short = _short_tool_name(tool.name)
-                    if shortened.get(short) != tool.name:
-                        logger.warning("aggregate tools/list: tool %s is listed as %s (%d characters or odd ones)",
-                                       _safe(tool.name), short, len(tool.name))
-                    shortened[short] = tool.name
-                    tool = tool.model_copy(update={"name": short})
-                listed.append(tool)
+            check_answered(_FAILURES.get() or {}, tools, "tools/list")
+            listed = [listable(tool) for tool in tools]
+            # not next to nothing: an empty list must stay one (verify, the
+            # relay's empty-list warning)
+            if stable and listed:
+                listed += stable_tools.definitions()
             return listed
 
         async def on_call_tool(self, context, call_next):
             asked = getattr(context.message, "name", "") or ""
-            name = real_name(asked)
-            if name != asked:
-                context = context.copy(message=context.message.model_copy(update={"name": name}))
+            if stable and asked == stable_tools.FIND:
+                return await find_tools(context.message.arguments or {})
+            if stable and asked in (stable_tools.CALL_READ, stable_tools.CALL):
+                asked, context = await redirect(context)
+                name = context.message.name
+            else:
+                name = await resolve(asked)
+                if name != asked:
+                    context = context.copy(message=context.message.model_copy(update={"name": name}))
             try:
                 return await call_next(context)
             except Exception as exc:
@@ -555,11 +699,16 @@ def _aggregate_guard(namespaces, legacy=None):
     return AggregateGuard()
 
 
-def _bounded_proxy(url, timeout=None, namespace=None):
+def _bounded_proxy(url, timeout=None, namespace=None, list_timeout=None):
     from fastmcp.server import create_proxy
 
     seconds = BACKEND_TIMEOUT if timeout is None else timeout
-    return create_proxy(_namespaced_client(url, namespace or url, timeout=seconds, init_timeout=seconds))
+    # connecting is part of every listing: a hung server must not hold the
+    # whole aggregate for as long as one of its tool calls may take
+    listing = seconds if list_timeout is None else min(seconds, list_timeout)
+    return create_proxy(_namespaced_client(
+        url, namespace or url, list_timeout=listing, timeout=seconds, init_timeout=listing,
+    ))
 
 
 def build_composition_server(config, proxy_factory=None):
@@ -567,19 +716,23 @@ def build_composition_server(config, proxy_factory=None):
 
     default_timeout = config.get("backend_timeout") or BACKEND_TIMEOUT
     server = FastMCP("mcprack-composition")
-    namespaces = [entry["namespace"] for entry in config["servers"]]
+    backends = {}
     for entry in config["servers"]:
         if proxy_factory is None:
             backend = _bounded_proxy(
                 entry["url"],
                 timeout=entry.get("timeout") or default_timeout,
                 namespace=entry["namespace"],
+                **({"list_timeout": entry["list_timeout"]} if entry.get("list_timeout") else {}),
             )
         else:
             backend = proxy_factory(entry["url"])
         server.mount(backend, namespace=entry["namespace"])
+        backends[entry["namespace"]] = backend
     legacy = {entry["legacy_namespace"]: entry["namespace"] for entry in config["servers"] if entry.get("legacy_namespace")}
-    server.add_middleware(_aggregate_guard(namespaces, legacy))
+    # only when the config says so: the parent decides (AGGREGATE_STABLE_TOOLS)
+    stable = bool(config.get("stable_tools"))
+    server.add_middleware(_aggregate_guard(server, backends, legacy, stable))
     return server
 
 

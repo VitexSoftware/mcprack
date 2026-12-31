@@ -1099,14 +1099,6 @@ msgstr ""
 msgid "Next"
 msgstr ""
 
-#: mcprack/templates/catalog.html:6
-msgid "MCP overview"
-msgstr ""
-
-#: mcprack/templates/catalog.html:7
-msgid "Your connected MCP services and aggregate endpoint."
-msgstr ""
-
 #: mcprack/templates/catalog.html:12
 msgid "Aggregated MCP URL"
 msgstr ""
@@ -3470,3 +3462,6 @@ msgid ""
 "reachable."
 msgstr ""
 
+#: mcprack/templates/_nav.html mcprack/templates/client_config.html
+msgid "Client configuration"
+msgstr ""

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Training mode') }} — mcprack{% endblock %}
+{% block content %}
+
+<section>
+  <h1>{{ _('Training mode') }}</h1>
+  <p class="text-muted">{{ _('Pay with your data instead of money: your prompts and the answers are kept and used to train language models, and you are not billed for them.') }}</p>
+
+  <div class="card mt-lg">
+    <h2>{{ _('Terms') }}</h2>
+    <ul>
+      <li>{{ _('What is kept: the messages you send to a language model (including attached text, tool calls and tool results, which may contain data from your MCP servers) and the model’s answers.') }}</li>
+      <li>{{ _('Purpose: training and evaluating language models.') }}</li>
+      <li>{{ _('Only calls to local models are kept and free. Calls to external providers (OpenRouter) are billed as usual and are not kept.') }}</li>
+      <li>{{ _('You can withdraw your consent at any time and delete what was collected.') }}</li>
+    </ul>
+    <p><strong>{{ _('Do not send passwords, other people’s personal data or anything you may not share.') }}</strong></p>
+  </div>
+
+  <div class="card mt-lg">
+    {% if state.active %}
+    <p><span class="badge badge-success">✓ {{ _('Active') }}</span> {{ _('Consent given %(date)s.', date=state.consented_at[:10]) }}</p>
+    {% elif not state.allowed %}
+    <p class="text-muted">{{ _('Training mode is not offered to your account.') }}</p>
+    {% elif state.consented_version %}
+    <p class="text-muted">{{ _('The terms have changed since you agreed. Nothing is collected until you agree again.') }}</p>
+    {% endif %}
+    <p>{{ _('Collected samples: %(count)s', count=state.samples) }}</p>
+
+    {% if state.allowed and not state.active %}
+    <form method="post" action="{{ url_for('account.training_consent') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="version" value="{{ state.consent_version }}">
+      <div class="checkbox-group">
+        <label><input type="checkbox" name="agree" required> {{ _('I agree to my prompts and the answers being kept and used for training.') }}</label>
+      </div>
+      <button type="submit" class="btn btn-primary">{{ _('I agree') }}</button>
+    </form>
+    {% endif %}
+
+    <div class="flex-gap-wrap mt-lg">
+      {% if state.consented_version %}
+      <form method="post" action="{{ url_for('account.training_withdraw') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-secondary">{{ _('Withdraw consent') }}</button>
+      </form>
+      <form method="post" action="{{ url_for('account.training_withdraw') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="delete" value="1">
+        <button type="submit" class="btn btn-danger">{{ _('Withdraw and delete my data') }}</button>
+      </form>
+      {% endif %}
+      {% if state.samples %}
+      <form method="post" action="{{ url_for('account.training_delete') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-danger">{{ _('Delete my collected data') }}</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+{% endblock %}

@@ -15,14 +15,18 @@
 ![Packaging: deb](https://img.shields.io/badge/packaging-.deb-red?logo=debian&logoColor=white)
 ![MCP: Model Context Protocol](https://img.shields.io/badge/MCP-Model%20Context%20Protocol-orange)
 ![Self-hosted](https://img.shields.io/badge/deployment-self--hosted%20%2F%20intranet-informational)
+[![wakatime](https://wakatime.com/badge/user/5abba9ca-813e-43ac-9b5f-b1cfdf3dc1c7/project/c5e6dd4e-2729-4ff0-916a-fc9d98fe2d1c.svg)](https://wakatime.com/badge/user/5abba9ca-813e-43ac-9b5f-b1cfdf3dc1c7/project/c5e6dd4e-2729-4ff0-916a-fc9d98fe2d1c)
 
 </div>
 
-mcprack is a self-hosted MCP (Model Context Protocol) gateway and server catalog for your organization. Administrators register MCP servers once; every user gets one aggregate MCP endpoint, relayed through mcprack's built-in per-user proxy, plus a ready-made configuration for their AI client (Cline, Claude Code / Desktop, Cursor, VS Code / GitHub Copilot, Hermes and other MCP-compatible tools). Backend credentials never leave the server — no secrets in client files and no manual setup on each machine.
+mcprack is a self-hosted MCP (Model Context Protocol) gateway and server catalog for your organization. Administrators register MCP servers once; every user gets one aggregate MCP endpoint, relayed through mcprack's built-in per-user proxy, plus a ready-made configuration for their AI client (Cline, Claude Code / Desktop, Cursor, VS Code / GitHub Copilot, OpenAI Codex, Hermes and other MCP-compatible tools). Backend credentials never leave the server — no secrets in client files and no manual setup on each machine.
 
 🔗 **[Try the live demo](https://mcprack.vitexsoftware.com/login?username=demo&password=demo)** (username/password prefilled: `demo` / `demo`)
 
-![MCP Server Catalog](MCP_Server_Catalog_mcprack.png)
+📖 **Documentation:** [English](https://vitexsoftware.com/mcprack-doc-en/) · [Čeština](https://vitexsoftware.com/mcprack-doc-cs/)
+— sources: [mcprack-doc-en](https://github.com/VitexSoftware/mcprack-doc-en), [mcprack-doc-cs](https://github.com/VitexSoftware/mcprack-doc-cs)
+
+![MCP server catalog](docs/screenshots/en/servers.png)
 
 ## What mcprack Does
 
@@ -41,7 +45,7 @@ mcprack provides:
 3. **Config Generator** — Automatically builds a `.json` or `.env` config file with one aggregate MCP endpoint for each user
 4. **Credential Management** — Sensitive values live in Vaultwarden (or a locally encrypted store), never in client configs; optional per-user override
 5. **HTTP Proxy / MCP Gateway** — Every stdio-based MCP server is exposed over HTTP by default, so remote clients can reach it; there's no local-spawn mode and no separate proxy service to deploy. Optional MCP OAuth for clients such as Claude
-6. **LLM Gateway** — OpenAI-compatible `/llm/v1` in front of your local models: personal gateway keys, per-user model grants, usage and cost ledger, plus a web chat with tool-call approval that uses your MCP servers as tools
+6. **LLM Gateway** — OpenAI-compatible `/llm/v1` in front of your local models and, optionally, OpenRouter.ai (`LLM_OPENROUTER_API_KEY`, per-model `provider`, prices from its list + margin): personal gateway keys, per-user model grants, usage and cost ledger, plus a web chat with tool-call approval that uses your MCP servers as tools
 7. **Access Control & Audit** — Per-user permissions, access requests, named server groups, two-factor authentication, API tokens, command/URL policies and a tamper-evident audit log
 8. **AI-agent management** — A management MCP server lets agents manage subscriptions and, for admins, the catalog
 
@@ -49,10 +53,15 @@ mcprack provides:
 
 1. **Admin** registers a new server (e.g., `mastodon-mcp`) with its command,
   required environment variables, and defaults in a Vaultwarden secure note.
+  Every existing user may use the new server right away.
 2. **User** logs into mcprack (local account or Active Directory) and sees the
   aggregate MCP URL with the servers currently available through it.
 3. The user opens **MCP servers** to browse the registry and subscribe to
-  permitted servers. A user can request administrator approval for a server
+  permitted servers with the **Subscribe / Unsubscribe** switch in each row.
+  Under each label the list says what the server is for (the administrator's
+  description, else the one from `server.json` or AppStream), and the technical
+  name is shown on hover and found by the table search;
+  a change is saved immediately (no save button). A user can request administrator approval for a server
   that is not permitted. The name filter suggests technical and display names;
   the topics pillbox narrows the list to servers matching **all** selected
   topics. Filtering does not discard subscriptions hidden from the list.
@@ -225,8 +234,15 @@ for humans is still a separate future improvement.)
 - **Web chat** — `/chat`: talk to the recommended LLM in the browser with your selected MCP servers as tools; every tool call is approved like in Cline (read-only tools optionally automatically); administrators allow or deny it per user (allowed by default) — see [Web chat](#web-chat)
 - **Multi-client support** — Generate configs for Cline CLI (`cline`), Claude Code (secret-free `.mcp.json`, see [Claude Code](#claude-code)), Cursor, VS Code / GitHub Copilot (`claude`, `claude-code`, `cursor`, `vscode`/`copilot` API clients)
 - **LLM gateway keys for any agent** — signed-in users create their own gateway key (scope `llm:access` only) on `/account/llm` (sidebar: *LLM gateway*) and get a ready setup for Cline, OpenCode, Hermes Agent or any OpenAI-compatible client; configs reference `MCPRACK_LLM_KEY`, so no secret lands in them. `/account/tokens` (*API tokens*) mints tokens for `mcprack-sync-*` and the MCP relay with preset scopes that never reach the admin API. The gateway answers only to such keys
+- **Gateway macros in an MCP server's environment** — an administrator can write `{MCPRACK_LLM_URL}` (the gateway address, `PUBLIC_BASE_URL` + `/llm/v1`) and `{MCPRACK_LLM_KEY}` (a personal gateway key of the user the server instance runs for) instead of fixed values into a server's environment (Admin → Servers): e.g. `OPENAI_BASE_URL={MCPRACK_LLM_URL}` and `OPENAI_API_KEY={MCPRACK_LLM_KEY}`. The key is minted at the first spawn and reused while valid, so every call of that MCP server lands in the `llm_usage` ledger under the user — per-user token counting for agent tools such as `mcp-server-cc-token-saver`
+- **Chat files as an agent's working folder** — `{MCPRACK_CHAT_FILES}` in a server's environment becomes the folder holding the files of the user's web chats (one subfolder per chat). The `mcprack-mcp-server-filesystem` package presets `FS_ROOT={MCPRACK_CHAT_FILES}`, so agents read the attachments and the files they write appear in the chat for download. The quota is soft for such writes; unsaved files expire after `CHAT_ARTIFACT_TTL_SECONDS`. Only administrators can set `FS_ROOT` and `FS_READONLY`
+- **Per-user identity for a server** — `{MCPRACK_USER_UID}` in a server's environment becomes a never reused identifier of the user the instance runs for (`mcprack user uid <name>` prints it), so a server can keep users' data apart. `mcprack-mcp-server-rea` uses it to show each user only their own directory
+- **LLM usage for users** — `/account/usage` (sidebar: *LLM usage*) shows a signed-in user their own calls, input/cached/output tokens and price in USD per month, grouped by model, client or day; it also works without the gateway (the web chat records into the same ledger). The same data is `GET /api/v1/me/llm/usage` and the management MCP tool `mcprack_get_llm_usage` (admins also get `mcprack_admin_get_llm_usage`). What an upstream charged (`upstream_cost_usd`) is shown to administrators only.
+- **OpenAI Codex** — `/download/codex`, `/view/codex` and `GET /api/v1/me/config/codex` give secret-free `[mcp_servers]` tables for `~/.codex/config.toml` (`bearer_token_env_var = "MCPRACK_TOKEN"`, read from `~/.codex/.env`; none with OAuth); `mcprack-sync-codex` keeps them and your skills up to date. The LLM gateway is not offered to Codex, which needs the Responses API
 - **Hermes Agent** — [NousResearch hermes-agent](https://github.com/NousResearch/hermes-agent) is a first-class client (`/download/hermes`, `/view/hermes`, `GET /api/v1/me/config/hermes`): a secret-free `mcp_servers` block for `~/.hermes/config.yaml` (`Authorization: Bearer ${MCPRACK_TOKEN}` read from `~/.hermes/.env`, no header with OAuth) plus, when the LLM gateway is on, a `providers.mcprack` entry pointing at `/llm/v1` (`discover_models`, `${MCPRACK_LLM_KEY}` minted with `POST /api/v1/me/llm-key`, `X-MCPRack-Client: hermes-agent` for the usage ledger), so Hermes gets your models, their prices and usage tracking
-- **Client sync utilities** — Companion packages `mcprack-sync-cline`, `mcprack-sync-claude`, `mcprack-sync-cursor`, and `mcprack-sync-vscode` pull `/api/v1/me/config/<client>` with a personal API token and keep the local IDE/desktop config files up to date (optional systemd user timers)
+- **Client sync utilities** — Companion packages `mcprack-sync-cline`, `mcprack-sync-claude`, `mcprack-sync-cursor`, `mcprack-sync-codex`, `mcprack-sync-opencode` and `mcprack-sync-vscode` use a personal API token to register the server groups the user chooses and confirms (one entry per group, `?preset=<group>`) and keep the local IDE/desktop config files up to date (optional systemd user timers, offered by the tool)
+- **Terminal application** — [mcprack-tui](https://github.com/VitexSoftware/mcprack-tui) controls a local or remote instance over `/api/v1` from the keyboard; users create its token on `/account/tokens` (purpose *Terminal application (mcprack-tui)*); it includes `proxy:access`, because the agents mcprack-tui starts use the same token on the MCP relay
+- **Server groups and tool chat over the API** — `/api/v1/groups` manages named groups of MCP servers and `/api/v1/chat/complete` with `/api/v1/chat/tool` runs a chat with the tools of one group (used by mcprack-tui). `POST /api/v1/groups/<id>/prepare` starts the group's servers ahead of the chat and reports which are starting, ready or failed. A token needs the `chat:access` scope, and `llm:access` for the chat step, and must name a group. Listing groups also works with `servers:read` (with `config:read` alone, as used by `mcprack-sync-*`, it returns only `id` and `name`) and changing them with `selections:manage`, except groups shared with everybody. Agents manage groups with the management MCP tools `mcprack_list_groups`, `mcprack_create_group`, `mcprack_update_group` and `mcprack_delete_group`. Persistent tool approvals cannot be given through the API, and asking the user before a tool runs is up to the client
 - **Admin config hand-off** — Admins can view and download any user's client config from Admin → Users, for users who never log into the web UI themselves
 - **Per-user proxy** — Every user connects remotely; stdio servers are spawned on demand, one isolated instance per (user, server) pair, with credentials resolved at spawn time — never embedded in a downloaded config
 - **One aggregate endpoint per user** — A downloaded config holds a single URL that exposes every subscribed server, with tools, resources and prompts namespaced by server; one URL per server is still available on request (`?mode=servers`, `mcprack user config … --per-server`)
@@ -289,6 +305,97 @@ flask run
 Open http://127.0.0.1:5000, log in with the admin account you just created,
 register a server under **Servers**, then visit the catalog to select it and
 download a config.
+
+### Mascot / branding
+
+The caterpillar mascot can be replaced without touching templates:
+
+```bash
+MASCOT_IMAGE=/static/my-mascot.png        # auth/empty-state mascot (default: /static/caterpillar-small.png)
+MASCOT_HERO_IMAGE=/static/my-hero.png     # login and error page hero (default: /static/caterpillar-hero.png)
+```
+
+Set them in `.env` for development or `/etc/mcprack/env` in production (then
+restart mcprack). The value is used directly as the `<img src>`, so it can be
+any path the deployment serves; put custom artwork in `mcprack/static/` and
+reference it as `/static/<file>`. Empty values fall back to the bundled
+images.
+
+### Local preview with the LLM server
+
+`make` targets run a preview instance on http://localhost:18765 against a
+throw-away database (`instance/mcprack-preview.db`, fresh `SECRET_KEY` per run)
+and the LLM server at `http://10.11.182.105:8080/v1`:
+
+```bash
+make run           # start the preview (MFA for admins is off)
+make view          # open it in the browser
+make sync-models   # discover the models the LLM upstream offers
+```
+
+`make sync-models` is for working on the LLM server: after you add, remove or
+change presets in `/etc/llama-server/models.ini`, run it to bring the preview
+catalog in step. It first applies `flask db upgrade` to the preview database,
+then runs `llm sync`: new models arrive **disabled** with no price, models the
+upstream no longer lists are marked unavailable. A local model without a context
+window gets the one llama.cpp serves (`--ctx-size` divided by the `--parallel`
+slots, the smallest among the backends); a value you set is kept. Vision is
+ticked or unticked when llama.cpp starts or stops accepting images for the
+model. A local model with **automatic price** is repriced once a day from its
+measured speed (`mcprack.llm-price.timer`, at least 10 measured calls). Enable and price a model in the web UI (**Admin → LLM models → Edit**; needs a
+fresh password like other sensitive admin changes), or on the command line with
+`mcprack llm model set <alias> --enable --price-input … --price-output …`.
+
+| Variable | Role |
+|---|---|
+| `LLM_BASE_URL` | Another LLM endpoint, e.g. `make sync-models LLM_BASE_URL=http://host:8080/v1` (also used by `make run`) |
+| `PROVIDER` | Sync one provider only (`local`, `openrouter`), e.g. `make sync-models PROVIDER=local` |
+
+Production uses `mcprack llm sync` instead; see the *LLM gateway* how-to in
+the manuals.
+
+### Several LLM servers
+
+The `local` models can run on several llama.cpp machines, each with its own set
+of models. `LLM_UPSTREAM_*` stays the backend named `local`; add more on
+**Admin → LLM Backends**, over `GET`/`POST /api/v1/admin/llm/backends` and
+`PUT`/`DELETE …/backends/<name>`, or on the command line:
+
+```bash
+mcprack llm backend add gpu2 --url http://10.0.0.2:8080/v1 --max-parallel 4 --api-key-file -
+mcprack llm sync                  # or: llm sync --backend gpu2
+mcprack llm backend list          # models, running calls, last error
+mcprack llm backend test gpu2
+mcprack llm backend set gpu2 --disable
+```
+
+A model offered by several backends is **one** entry with one price. For each
+call mcprack picks, in this order: a backend with a free slot (`max_parallel`,
+use the `--parallel` of llama-server), the one that answered the same user and
+client in the last 10 minutes (prompt cache), one with the model already
+loaded, then the least busy one and the lower `priority`. When a backend cannot
+be reached or answers 502/503/504, the call goes to the next one and the failed
+one is avoided for 30 s. A request that was refused, or timed out while being
+computed, is not repeated.
+
+- Under one model id every machine must run the same model and quantization;
+  mcprack cannot check that. A backend with a smaller context is used only when
+  no other can take the call (**LLM Models** shows a warning).
+- One call runs on one machine: more machines mean more calls at once, not a
+  faster answer or a larger model.
+- Each call in progress holds a gunicorn thread; with more machines raise
+  `GUNICORN_THREADS`.
+- The usage ledger records the backend (`llm usage --group-by backend`,
+  administrators only). Keys are stored encrypted and never shown again.
+- Redirects from an LLM server are not followed: give its final base URL.
+- Moving a backend with a stored key to another scheme, host or port requires
+  entering the key again (or removing it).
+
+When the gateway cannot reach its upstream, **Admin → System → Source LLM
+Diagnostics** (`/admin/llm/diagnostics`) lists every configured source
+(`local`, `openrouter`) with its base URL and whether a key is set, plus the
+model inventory. *Test source LLM connectivity* asks each source for its
+model list and reports latency or the error; the API key is never shown.
 
 ## Installation via pip
 
@@ -414,6 +521,12 @@ the catalog — see `mcprack-mcp-probe` under "Diagnosing a proxy URL" below.
 
 ## REST API
 
+Training mode ("pay with data") endpoints: `GET/PUT/DELETE /api/v1/me/training`,
+admin export `GET /api/v1/admin/training/export?since=YYYY-MM-DD` and
+`DELETE /api/v1/admin/users/<id>/training-samples`. See
+[doc/TRAINING-MODE.md](doc/TRAINING-MODE.md).
+
+
 Besides the web UI and CLI, mcprack exposes a JSON REST API at `/api/v1`,
 for scripts, CI pipelines, or any external integration. It's authenticated
 the same way as the rest of the app — a session cookie from `/login` — plus
@@ -502,8 +615,9 @@ then on it is an ordinary catalog entry:
 - an administrator can disable it or restrict it per user like any other
   server (with `STRICT_SERVER_PERMISSIONS` a non-admin needs an allow row,
   or asks for access from the server card);
-- nobody gets it automatically — a permitted user subscribes to it under
-  **MCP servers**;
+- nobody is subscribed to it automatically, and (unlike a server an
+  administrator registers) nobody is granted it — a permitted user subscribes
+  to it under **MCP servers**;
 - once subscribed, it is reached the same way as every other subscribed
   server: through the user's aggregate endpoint, or through its own relay
   URL shown on the server card. Generated client configurations contain no
@@ -562,6 +676,35 @@ header. Mint a dedicated, expiring, scope-limited
 personal API token in Account → API tokens. Do not put an unrestricted
 administrator token in a client configuration committed to source control.
 Prefer separate tokens with the minimum required scopes.
+
+## Service logo and package icon
+
+A server has two icons with different meanings. The **package icon** is the
+AppStream stock icon of its Debian package; it stands for "an MCP server for
+service X" and often carries the Model Context Protocol mark. The **service
+logo** is the logo of the target service itself, named by `serviceIcon` in the
+server's `server.json` (`_meta` → `…/publisher-provided` →
+`cz.vitexsoftware.mcp`) and installed into the hicolor theme. Listings show the
+service logo; the server page adds the package icon as a small badge. Without
+`serviceIcon` the package icon is used as before. `/icon/server/<id>` serves
+the service logo, `?kind=package` the package icon.
+
+## Several instances of a server, your own icons
+
+Anybody who may use a server that allows user overrides can create a private
+**instance** of it on its page, for example `mcp-server-email` once for
+`sales@` and once for `finance@`. The short name becomes part of the tool
+prefix (`email_finance__…`). An instance is visible only to its owner, takes
+the endpoint and the administrator's defaults from the parent, follows the
+parent's permissions, and has its own configuration and secrets.
+
+On the same page every user can upload their **own icon** for a server (PNG,
+JPEG, GIF, WebP or SVG up to 256 KB); only they see it.
+
+Agents can do both through `mcprack-management` (`mcprack_create_instance`,
+`mcprack_set_server_icon`, …) or the REST API (`/api/v1/me/instances`,
+`/api/v1/me/servers/<id>/icon`). Administrators list and delete instances with
+`/api/v1/admin/instances`. Both features are blocked in demo mode.
 
 ## Database
 
@@ -622,6 +765,16 @@ BW_PASSWORD=your-vaultwarden-account-master-password
 
 `BW_BIN` (default `/usr/bin/bw`) and `BITWARDENCLI_APPDATA_DIR` (where `bw`
 keeps its login/session state) rarely need changing from their defaults.
+
+### Faster reads: native API client (experimental)
+
+With `BW_BACKEND=api` (default `cli`) mcprack reads Secure Notes directly
+through the Vaultwarden HTTP API, using the same four `BW_*` connection
+variables. Saving and deleting secrets and the diagnostics wizard still use
+`bw`, so it remains required. If an API read fails, a warning is logged and
+`bw` is used instead. Accounts with Argon2id key derivation need
+`python3-argon2` or a `python3-cryptography` with Argon2id. Set the variable
+in `/etc/mcprack/env` and restart `mcprack.service`.
 
 ### 3. Verify the connection
 
@@ -944,8 +1097,16 @@ otherwise mark every credential-backed server broken at once).
 curl -H "Authorization: Bearer $MONITORING_TOKEN" https://mcprack.example.org/health/servers
 ```
 
+The same report has an `llm` list with every configured LLM engine: each
+enabled backend, OpenRouter, and the recommended LLM when it is a different
+server (a loopback address is skipped, it means the client's machine). Each
+is checked with `GET <base_url>/models` and reported with `ok`, `models`,
+`latency_ms` and `error`, never with a key. An engine stopped on purpose
+should be disabled in mcprack, otherwise it is reported as down.
+
 The package ships a Zabbix 7.4 template in `/usr/share/doc/mcprack/zabbix/template_mcprack.yaml`:
 **MCPrack by HTTP** (health, per-server discovery with status/tools/latency/last error,
+LLM engine discovery with an engine-unavailable trigger,
 stale-report and endpoint-down triggers; set `{$MCPRACK.URL}` and the secret macro
 `{$MCPRACK.MONITOR_TOKEN}` on the host) and **MCPrack service by Zabbix agent**
 (systemd unit state, TLS certificate expiry; Zabbix agent 2). `mcprack-mcp-probe --tools URL` also exits non-zero when a
@@ -1055,9 +1216,10 @@ with a Bearer credential when [Optional MCP OAuth](#optional-mcp-oauth) is
 on). Behind it mcprack runs a per-user FastMCP composition that mounts each
 subscribed, enabled and permitted server under its own namespace, so the
 client sees all their tools, resources and prompts through a single
-connection; a backend that does not answer within 25 seconds — long enough
+connection; a backend that does not list within 25 seconds — long enough
 for a cold start, which takes 15–20 s for a typical stdio server
-(`MCPRACK_COMPOSITION_BACKEND_TIMEOUT` in `/etc/mcprack/env`) — is left out of
+(`MCPRACK_COMPOSITION_BACKEND_TIMEOUT` in `/etc/mcprack/env`; a server with its
+own [request timeout](#request-timeouts) gets that plus 5 s) — is left out of
 that response instead of holding up the others. Failures are logged by name:
 
 - the relay logs every failed backend request in mcprack's error log —
@@ -1101,7 +1263,7 @@ theirs from their name during the upgrade (`add_server_tool_prefix`).
 
 - It is shown as `tool_prefix` in `GET /api/v1/admin/servers/<id>` and can be
   changed with `PUT` (`^[a-z][a-z0-9_]{0,23}$`, no `__`, not ending in `_`,
-  unique; `409` on a clash). Changing it renames every tool of that server for
+  unique; `409` on a clash; `mcprack` is reserved). Changing it renames every tool of that server for
   all clients - the answer carries a warning and the change is audited.
 - A tool name longer than 64 characters or with characters clients refuse
   (`^[a-zA-Z0-9_-]{1,64}$`) is listed shortened, with 6 hex characters of its
@@ -1112,6 +1274,35 @@ theirs from their name during the upgrade (`add_server_tool_prefix`).
   … used`) while `AGGREGATE_LEGACY_TOOL_NAMES=true` (default). Turn it off in
   `/etc/mcprack/env` once the clients have moved.
 - The per-server URLs (`?mode=servers`) and the web chat are unaffected.
+
+### Stable tools of the aggregate
+
+A group keeps its URL while its servers change, but some clients remember the
+`tools/list` they got first, and the aggregate cannot tell them to ask again
+(it has no notification stream). So next to the servers' tools every aggregate
+offers three that never change:
+
+| Tool | Annotations | What it does |
+|---|---|---|
+| `mcprack__find_tools` | read-only | Searches the tools the aggregate has now, by name and description (`query`, `server` = tool prefix, `limit`: default 10, at most 50). Returns name, description, `inputSchema` and annotations, how many matches were `omitted` and which servers were `unavailable`. |
+| `mcprack__call_read_tool` | read-only | Calls a tool (`name`, `arguments`) only if its server marks it `readOnlyHint: true` - a tool without the annotation counts as writing. |
+| `mcprack__call_tool` | destructive | Calls any tool of the aggregate. |
+
+There are two call tools because clients grant permissions per tool name:
+allowing reads for good must not allow changes. The annotations come from the
+MCP servers themselves, so they guide permission prompts but are **not a
+security boundary** - every call still goes through the server's own relay
+(ACL, subscription, credentials, time limit, audit), exactly as a direct call,
+and its result (images, `structuredContent`, `isError`) is passed on unchanged.
+A client that allows `mcprack__call_tool` allows every tool of the aggregate,
+whatever it decided for the single tools.
+
+After the upgrade, refresh an already connected connector **once**, so that it
+learns about these three tools. `AGGREGATE_STABLE_TOOLS=false` in
+`/etc/mcprack/env` switches them off. The `mcprack` tool prefix is reserved for
+them: a server that already had it gets another one (`mcprack_2`) when its
+aggregate is next used, which renames its tools for all clients (logged as a
+warning).
 
 ### Aggregate presets (several aggregate URLs per user)
 
@@ -1126,10 +1317,9 @@ also an aggregate endpoint of its own:
 /proxy/mcp/aggregate/<token>/p/<preset_id>  # signed path token, as the full aggregate
 ```
 
-- It serves the preset's servers **that the user may use** (ACL, enabled),
-  whether or not they are subscribed: a group is limited by the ACL, not by
-  the subscription, and never changes the subscription. No usable server in
-  it → `403`.
+- It serves the preset's servers that the user **has subscribed to** and may
+  use (ACL, enabled). A member that is not subscribed is inactive and left
+  out. A group never changes the subscription. No usable server in it → `403`.
 - A preset someone else owns is usable when it is shared with the user
   (`users`) or with everybody (`all`); otherwise `404`.
 - Tool names are the same `<tool_prefix>__<tool>` as in the full aggregate,
@@ -1146,13 +1336,21 @@ also an aggregate endpoint of its own:
   a group predefined for everybody (`scope=all`). The web chat starts with
   one group and, when it is switched, compacts the conversation so the new
   group's tools load into an empty context. `/view/cline?preset=<id|name>`
-  (and `GET /api/v1/me/config/cline?preset=`, `mcprack-sync-cline sync
-  --preset`) writes one `mcprack-<group>` entry per group with only the
+  (and `GET /api/v1/me/config/cline?preset=`) gives one `mcprack-<group>` entry per group with only the
   chosen one switched on, plus the prices for Cline's `models.json`.
-- **/groups** is the overview of every group the user can see, with the member
-  servers as round icons (servers the user may not use are only counted) and
-  links to edit the group (`/servers?group=<id>`, only for groups the user may
-  edit) and to chat with it (`/chat/?group=<id>`, when chat is available).
+  `mcprack-sync-cline` keeps only the groups you chose and confirmed; an
+  unknown `?preset=` is answered with 404.
+- **/groups** manages groups and their members. **My groups** come first,
+  **Predefined and shared** ones below; every card lists its servers by icon
+  and name with their count (servers the user may not use are only counted).
+  A group the user may edit has **×** on each server and **Add server**;
+  every card offers **Chat** (when available), **Copy URL** and **Edit**
+  (`/groups?group=<id>`). Subscribed servers without a group are listed in
+  **Not in any group** beside the groups (at the bottom on a narrow window).
+  Servers can also be dragged with the mouse: from one group to another (move;
+  Ctrl copies, and a read-only group is always copied from), from **Not in any
+  group** into a group and back, and onto **New group**, which asks for the
+  name. Emptying a group offers to delete it.
 
 ```bash
 mcprack user preset set vitex "Ranni prehled" --server mcp-server-redmine --server mcp-server-zabbix
@@ -1192,8 +1390,21 @@ sync` (vitex#218).
 
   then `systemctl daemon-reload && systemctl restart mcprack`.
 - Check: `ps -o args -C gunicorn` shows `--worker-class gthread --threads N`.
+- **Admin → System → Source LLM Diagnostics** warns when the running gunicorn
+  has fewer threads than: the `max_parallel` of all enabled LLM backends
+  + 1 + 3 × the most servers any user has selected + 4 for the web UI, and
+  says which `GUNICORN_THREADS` to set. It is a minimum for one aggregate user
+  at a time.
 - Size: total threads (workers × `GUNICORN_THREADS`) ≥ concurrent aggregate
   users × (1 + 3 × their servers), plus the web UI.
+
+A relayed event stream holds its thread until it ends. mcprack therefore
+refuses `subscriptions/listen` (the notification stream of MCP 2026-07-28;
+clients do not learn of a changed tool list until they ask again) and closes a
+stream that carries nothing but keep-alive comments for
+`MCP_PROXY_STREAM_SILENCE_TIMEOUT` seconds (default 300). A tool call that runs
+longer without sending progress needs a higher request timeout on its server,
+which also extends this limit.
 
 One URL per server is still available (`/proxy/mcp/<token>/<server_id>`, or
 `/proxy/mcp/<server_id>` with a Bearer credential): add `?mode=servers` to
@@ -1202,15 +1413,14 @@ or pass `--per-server` to `mcprack user config show|download`. The same
 per-server URL is shown on each subscribed server's card.
 
 The first time a user's client reaches a stdio server, mcprack spawns a
-dedicated `fastmcp` subprocess for that (user, server) pair on demand,
+dedicated proxy subprocess (`python3 -m mcprack.stdio_proxy`) for that (user, server) pair on demand,
 resolving that user's credentials at that exact moment. Each user gets their
 own isolated instance, even for a server several users have selected at once;
 idle instances are cleaned up automatically after 15 minutes. This needs
 `python3-fastmcp` installed (`apt install python3-fastmcp`) — see Admin →
-Proxy instances for a live list of what's running. The binary is located at
-spawn time from `FASTMCP_BIN`, then `PATH`, then `/usr/bin/fastmcp`; set
-`FASTMCP_BIN` in `/etc/mcprack/env` only when fastmcp lives outside the
-system path (a virtualenv, say).
+Proxy instances for a live list of what's running.
+Clients of both MCP eras may use one instance at once: each era gets its own
+server subprocess, and one not used lately is closed after a minute.
 
 Each instance listens on a loopback port derived from the (user, server)
 pair. If that port is already taken — a stale instance, or an unrelated
@@ -1233,7 +1443,9 @@ don't fit your hardware:
   under gunicorn's own 30s worker timeout (`--timeout 30` in
   `debian/mcprack.service`).
 
-Normal MCP calls use `MCP_PROXY_REQUEST_TIMEOUT` (default `10` seconds).
+#### Request timeouts
+
+A request on a server's own URL uses `MCP_PROXY_REQUEST_TIMEOUT` (default `10` seconds).
 Administrators can override that deployment default for an individual server
 under **Admin → Servers → edit → Request timeout (seconds)**. The value applies
 to direct, aggregate, stdio and network-backed relays; leave it empty to inherit
@@ -1246,6 +1458,38 @@ the administrator's and the deployment value for that user only, is capped by
 to the inherited value. Keep the reverse proxy's timeout (Apache
 `ProxyTimeout`, nginx `proxy_read_timeout`) at least as high as the longest
 timeout you allow, otherwise the proxy ends the request first.
+
+The same personal value is available as `GET`/`PUT`/`DELETE
+/api/v1/me/servers/<id>/request-timeout` (scope `selections:manage`) and as the
+management MCP tools `mcprack_get_request_timeout`,
+`mcprack_set_request_timeout` and `mcprack_reset_request_timeout`. Administrators
+set a server's value also with `request_timeout` of
+`mcprack_admin_create_server` / `mcprack_admin_update_server`.
+
+Behind the aggregate every outer wait is longer than the one inside it
+(seconds; T = the server's or the user's own value, B =
+`MCPRACK_COMPOSITION_BACKEND_TIMEOUT`, default 25):
+
+| Value | Server relay | Aggregate, per server | Relay in front of the aggregate |
+| --- | --- | --- | --- |
+| none | B − 5 = 20 (or the deployment default if larger) | B = 25 (at least relay + 5) | 30 |
+| T | T | T + 5 | T + 5 + B |
+
+Listing tools, prompts and resources does not wait for a user's longer value:
+it is bounded by the server's value (+5) or B, and by the user's value when that
+is shorter, so one hung server does not delay the whole list.
+
+A request that timed out is **never sent again**: the server may still be
+working on it, and a repeated `tools/call` could, say, publish a post twice.
+The relay repeats a request once only when it could not connect at all, or when
+the connection dropped and the method has no side effects (`initialize`, `ping`,
+`*/list`).
+
+The relay's value limits silence on the connection, not the total duration. A
+stdio server that streams its answer sends a keep-alive about every 15 seconds,
+so a value above that does not cut its call off on the server's own URL; there
+`MCP_PROXY_STREAM_SILENCE_TIMEOUT` ends a stream that carries nothing else.
+Through the aggregate the per-server wait of the table bounds the whole call.
 
 The aggregate reaches each of its backends through that server's own relay
 URL on `PUBLIC_BASE_URL` (the request's own address when it is unset), so
@@ -1328,17 +1572,24 @@ way, so existing configs do not break when you flip the flag.
 Requires HTTPS in production (authlib enforces it). `PUBLIC_BASE_URL` must
 match what clients see, or discovery metadata advertises the wrong issuer.
 
-Separately from the two cold-spawn timeouts above, each
-*already-established* request forwarded to a
-running proxy instance has a fixed 10s ceiling (`_PROXY_REQUEST_TIMEOUT` in
-`mcprack/catalog.py`), so one slow backend can't tie up a gunicorn worker.
-(The relay in front of the aggregate waits the aggregate's backend timeout
-plus 5 seconds instead.) It is not currently configurable, which is worth knowing when a backend does
-genuinely slow work per call (a large IMAP mailbox scan, say): the client
-sees `Upstream MCP server did not respond within 10s` even though the
-backend would have answered, which can mask the backend's own error.
+A request to a running proxy instance waits as long as
+[Request timeouts](#request-timeouts) says, so one slow backend cannot hold a
+gunicorn thread forever. The error then reads `Upstream MCP server did not
+respond within <n>s`.
 
 See `debian/README.Debian` for more detail.
+
+### Client configuration page
+
+`/client-config` shows one application at a time: find it by typing (or click
+its logo), then either set it up **automatically** with its `mcprack-sync-*`
+tool or **manually** (copy or download the file, with the path for your OS).
+Each application links to its project homepage. `?app=<client>` is a deep link
+and the last one picked is remembered in a cookie. `/view/<client>` still works.
+
+Logos belong to their owners and only identify the client
+(`mcprack/static/client-logos/`); add one there with every new client in
+`mcprack/client_apps.py`.
 
 ### Cline CLI (recommended agent)
 
@@ -1346,6 +1597,10 @@ mcprack recommends [Cline CLI](https://github.com/cline/cline) (Debian package
 `cline-client`, command `cline`) together with a self-hosted LLM as the agent
 for its users. The catalog page lists it first, marked *Recommended*
 (`RECOMMENDED_AGENT`, default `cline`; set another client name to change it).
+
+The web page `/view/cline` shows a ready-to-copy `mcprack-sync-cline` example
+(`apt install`, `configure --url <this instance>`, `sync --set-default`, timer)
+above the JSON and the manual `cline mcp add` commands.
 
 Server side, advertise the LLM in `/etc/mcprack/env`:
 
@@ -1359,6 +1614,7 @@ RECOMMENDED_LLM_CONTEXT_WINDOW=131072                   # the server's real -c; 
 #RECOMMENDED_LLM_API_KEY=none                           # handed to every user!
 #RECOMMENDED_LLM_REASONING_EFFORTS=low,medium,high      # web chat: effort picker
 #RECOMMENDED_LLM_THINKING_TOGGLE=true                   # web chat: "Off" (enable_thinking=false)
+#RECOMMENDED_LLM_SUPPORTS_VISION=true                   # web chat: send attached images
 ```
 
 **Context budget.** Set `RECOMMENDED_LLM_CONTEXT_WINDOW` to exactly what the
@@ -1384,8 +1640,12 @@ and `max_output_tokens`:
 
 `GET /api/v1/me/agent` (scope `config:read`; management MCP tool
 `mcprack_get_recommended_agent`) returns
-`{"recommended_client": "cline", "config_path": "/api/v1/me/config/cline", "llm": {...}}`
+`{"recommended_client": "cline", "config_path": "/api/v1/me/config/cline", "llm": {...}, "relay": {...}}`
 (`llm` is `null` without `RECOMMENDED_LLM_BASE_URL` + `_MODEL`).
+`relay` is `{"auth": "bearer" | "url", "token_ok": true | false | null}`:
+with `bearer` (OAuth enabled) the relay URLs carry no credential and a token
+sent as `Authorization` header needs `proxy:access`; `token_ok` says whether
+the calling token has it.
 
 The **`cline`** client format (`/download/cline`, `/view/cline`,
 `GET /api/v1/me/config/cline`) is Cline's
@@ -1413,7 +1673,7 @@ mcprack-sync-cline sync --set-default    # MCP servers + the advertised LLM as C
 cline "what MCP tools do you have?"
 ```
 
-Without the sync tool, *View & Copy* shows the equivalent commands
+Without the sync tool, the *Manual* way on the Client configuration page shows the equivalent commands
 (`cline mcp add mcprack <url> --transport streamableHttp --yes` and
 `cline auth -p openai-compatible -b <base_url> -m <model> -k none`).
 `mcprack user config verify USERNAME cline` checks the generated URL.
@@ -1424,9 +1684,16 @@ As soon as an LLM is advertised (`RECOMMENDED_LLM_BASE_URL` + `_MODEL`),
 every user gets **Chat** in the navigation (`/chat`): a simple browser
 counterpart of Cline. The assistant's tools are the MCP servers the user
 selected — reached through the user's chat-only per-server relays, so selection, ACL
-and credentials apply exactly as for any MCP client. Nothing runs on the
-mcprack host itself (no shell, no file access); give the assistant files
-through a filesystem MCP server instead.
+and credentials apply exactly as for any MCP client. The chat does not execute
+skill files or expose arbitrary files from the mcprack host; it reads selected
+skills as guidance. Give the assistant other files through a filesystem MCP
+server or an explicit chat attachment.
+
+When Agent Skills are installed under `SKILLS_DIR` (default
+`/usr/share/agent-skills`), users can select up to five in the chat's **Skills**
+menu. Only selected `SKILL.md` instructions are added to the model context;
+skills are not executed on the mcprack host. See [Web chat](doc/WEB-CHAT.md)
+for the directory layout and configuration.
 
 While the LLM is answering, the pixel inchworm (a looper caterpillar) crawls
 across the chat. It is also the mcprack logo (`mcprack/static/mcprack-app-icon.svg`,
@@ -1467,11 +1734,25 @@ the favicon, the AppStream icon and `social-preview.png`).
   only at the front and rear, so it pulls its back end up into a loop and
   then stretches its front forward. It rests stiffly like a twig and
   celebrates when the response arrives.
-- The conversation lives in the browser tab (sessionStorage) until the user
-  explicitly clicks **Save chat**. Saved chats are private per user, can be
-  reopened and continued later, and autosave after later completed turns. The
-  server separately stores persistent tool approvals and the audit entry (`tool_call`,
-  `chat: <tool>`) for each executed tool, not the conversation. The system
+- The conversation is kept on the server, not in the browser, and is saved
+  after every step (your message, each assistant reply, each tool result), so
+  a closed tab or a crash loses at most the reply that was still in flight.
+  Signing in again - in the same browser or on another device - resumes the
+  last chat where it stopped. A tab that was left behind cannot overwrite a
+  newer version of the same chat: its save is refused and it reloads the
+  server's version. Saved chats sit in a sidebar next to the conversation
+  (a drawer on narrow screens), the way ChatGPT and Claude Desktop list them:
+  searchable, grouped by date (Today, Yesterday, Previous 7 days, Previous 30
+  days, Older), with pinned chats on top. Each entry has its own menu to
+  rename it, pin or unpin it, export it as Markdown or JSON, or delete it; a
+  Select mode ticks several chats for bulk deletion, and the retention
+  setting applies to all of them. Opening a chat restores its server group
+  (or the exact servers if the group was changed or deleted since) and the
+  servers that were left out of it. **Keep** (the floppy-disk button) asks
+  for a name and lists the chat under **Chat** in the Workspace menu;
+  clicking that name reopens the same session. The server separately stores
+  persistent tool approvals and the audit entry (`tool_call`,
+  `chat: <tool>`) for each executed tool. The system
   prompt is set by the server and the LLM key never reaches the browser.
   If a model requests an identical tool call after that call already returned
   in the current turn, mcprack retries the answer once with that tool omitted
@@ -1485,12 +1766,22 @@ the favicon, the AppStream icon and `social-preview.png`).
   100% the chat may trim old turns or tool results; if it still cannot fit
   the request, it fails. The segmented meter is inspired by QVUMeter and
   shows an unknown limit when `RECOMMENDED_LLM_CONTEXT_WINDOW` is not configured.
-- **Chat files and saved chats:** attachments and MCP-generated files are held
+- **Chat files and history:** attachments and MCP-generated files are held
   privately by MCprack, so an intranet-only backend never has to be reachable
-  by the browser. Tools receive an `artifact_id` resolved on the server, and
-  standard MCP `image` outputs are displayed inline. Saved chats retain their
-  files; users may delete them, and administrators can do so from the user
-  editor or REST API. The quota meter sits beside the context meter.
+  by the browser. A file you attach is sent with that message: text files
+  (SVG included) go into the prompt, raster images to a vision model
+  (`supports_vision`), other binary files stay available by `artifact_id`.
+  Downloads are served inline only for types a browser renders safely (PNG,
+  JPEG, GIF, WebP, BMP, plain text, PDF); SVG, HTML and the rest are
+  attachments, never script running in MCprack's origin. Tools receive an `artifact_id`
+  resolved on the server (a path for stdio servers, a short-lived signed URL
+  for network servers; `artifact:<id>` is accepted too), and standard MCP
+  `image` outputs are displayed inline. The model can list, read and save chat
+  files with the `mcprack_files_*` tools, and pull a server's MCP resources
+  into the chat with `mcprack_resources_*`. Chats keep their files; users may
+  delete one chat, several or all chats, or just a chat's files to free space.
+  Administrators can purge a user's chats from Admin → Chat storage, the user
+  editor or the REST API. The quota meter sits beside the context meter.
 - **Permission:** Admin → Users → *May use the chat* (API: `chat_allowed` on
   `/api/v1/admin/users/<id>`). Allowed by default, so the chat is ready for
   everybody as soon as a working LLM is configured; untick it to take it away
@@ -1507,8 +1798,9 @@ the favicon, the AppStream icon and `social-preview.png`).
 |---|---|---|
 | `CHAT_ENABLED` | `true` | `false` hides the chat for everybody |
 | `CHAT_SYSTEM_PROMPT` | built in | System prompt sent with every request |
+| `SKILLS_DIR` | `/usr/share/agent-skills` | Root directory containing Agent Skills under `skills/<name>/SKILL.md` |
 | `CHAT_LLM_TIMEOUT` / `MCP_PROXY_REQUEST_TIMEOUT` | `100` / `10` s | LLM wait; default MCP request timeout (servers may override it) |
-| `MCP_PROXY_USER_REQUEST_TIMEOUT_MAX` | `900` s | Upper bound for the request timeout a user sets on a server page |
+| `MCP_PROXY_USER_REQUEST_TIMEOUT_MAX` | `900` s | Upper bound for the request timeout a user sets (page, API, MCP) |
 | `CHAT_MAX_TOOLS` | `128` | Maximum tools sent to the model (does not stop an approved call to a tool in the chat scope); set a positive value supported by the LLM provider |
 | `CHAT_TOOLS_LIST_TIMEOUT` | `30` s | Wait for one server's tool list (a cold stdio proxy needs 10-15 s to start) |
 | `CHAT_TOOLS_LIST_CONCURRENCY` | `3` | Servers whose tools the chat lists at the same time; more cold starts at once miss their startup handshake |
@@ -1517,10 +1809,19 @@ the favicon, the AppStream icon and `social-preview.png`).
 | `CHAT_CREDIT_UNIT` | `credits` | Unit the cost is shown in (e.g. `USD`, `Kč`, `credits`) |
 | `CHAT_RATE_LIMIT` / `CHAT_TOOL_RATE_LIMIT` | `60` / `120 per minute` | Per-client rate limits |
 | `CHAT_RENDER_RATE_LIMIT` | `60 per minute` | Re-rendering stored replies |
-| `CHAT_ARTIFACT_DIR` | auto | Private filesystem root for chat files |
+| `CHAT_ARTIFACT_DIR` | `/var/lib/mcprack/chat-artifacts` | Private filesystem root for chat files |
 | `CHAT_ARTIFACT_MAX_BYTES` | `16777216` | Maximum size of one artifact |
 | `CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES` | `268435456` | Default total quota per user |
 | `CHAT_ARTIFACT_TTL_SECONDS` | `86400` | Expiry for files in chats that were not saved |
+| `CHAT_ARTIFACT_INLINE_MAX_BYTES` | `65536` | Text of one file the chat puts into the prompt |
+| `CHAT_ARTIFACT_INLINE_IMAGE_MAX_BYTES` | `8388608` | Largest image sent to a vision model |
+| `CHAT_ARTIFACT_BACKEND_BASE_URL` | `PUBLIC_BASE_URL` | Base URL MCP backends fetch chat files from |
+| `CHAT_ARTIFACT_BACKEND_TOKEN_TTL` | `300` | Lifetime of a signed file URL handed to a backend |
+
+Saved chats and their files can be freed from the command line with
+`mcprack chat-cleanup`: it applies every user's retention setting and then
+removes expired files (`--dry-run` only reports what would go). Admin →
+*Chat storage* does the same per user and shows the storage each account uses.
 
 Long conversations are cut to the LLM's context window per request (the tab
 keeps the whole history) - see *Context budget* under
@@ -1565,7 +1866,10 @@ A model can also offer reasoning control, shown as a second picker:
 --reasoning-efforts low,medium,high --thinking-toggle`, the admin API
 `/api/v1/admin/llm/models` (`reasoning_efforts` as a list or a comma-separated
 string), or, without the gateway, `RECOMMENDED_LLM_REASONING_EFFORTS` and
-`RECOMMENDED_LLM_THINKING_TOGGLE=true`.
+`RECOMMENDED_LLM_THINKING_TOGGLE=true`. A model that can view images is marked
+with `supports_vision` (admin API/`mcprack llm model set --vision`), or
+`RECOMMENDED_LLM_SUPPORTS_VISION=true` without the gateway; attached images
+are then sent as image parts instead of being only listed.
 
 ### Claude Code
 
@@ -1601,7 +1905,7 @@ such as `ANTHROPIC_API_KEY`, `NPM_TOKEN` or `HTTPS_PROXY` as empty inside the
 2. `export MCPRACK_TOKEN=<token>` (shell profile, direnv, a secret manager —
    not the repository).
 3. Either save the download as `.mcp.json`, or use the copyable commands on the
-  *View & Copy* page, which adds the aggregate MCP server for all your projects:
+  *Client configuration* page, which adds the aggregate MCP server for all your projects:
 
   ```sh
   claude mcp add --transport http --scope user mcprack https://mcprack.example.com/proxy/mcp/aggregate --header "Authorization: Bearer $MCPRACK_TOKEN"
@@ -1721,6 +2025,10 @@ Register it with:
   process's cwd), `FS_READONLY=false` only if you also want to exercise
   the write/delete/move/copy tools
 
+The `mcprack-mcp-server-filesystem` companion registers it already, with
+`FS_ROOT={MCPRACK_CHAT_FILES}` (the user's web chat files) and
+`FS_READONLY=false`.
+
 Once registered, download its config from the catalog and confirm your
 client can list its tools (`list_dir`, `read_file`, `stat`, `exists`,
 `glob_search`, plus the gated mutating ones) through the per-user proxy —
@@ -1813,7 +2121,10 @@ Those with a `mcprack-mcp-server-<name>` companion self-register into
 the catalog on `apt install`.
 
 - [AbraFlexi](https://github.com/VitexSoftware/mcp-server-abraflexi) — AbraFlexi accounting: invoices, contacts, bank, price list (`mcp-server-abraflexi` + companion)
+- [Background Music](https://github.com/VitexSoftware/mcp-server-bgmusic) — compose instrumental background music and lay it under videos (`mcp-server-bgmusic` + companion; Python; NumPy synthesis, offline)
 - [Blender](https://github.com/Vitexus/mcp-server-blender) — drive Blender scenes and assets (`mcp-server-blender`)
+- [Sculta](https://github.com/Vitexus/mcp-server-sculta) — headless 3D modelling and CAD export (`mcp-server-sculta`)
+- [Casebook](https://github.com/VitexSoftware/mcp-server-casebook) — shared case memory for agents: observations, hypotheses, actions, outcomes, approved playbooks (`mcp-server-casebook` + companion; Python; SQLite or PostgreSQL; read-only by default via companion)
 - [CC Token Saver](https://github.com/Vitexus/mcp-server-cc-token-saver) — offload small tasks to a local LLM to save tokens (`mcp-server-cc-token-saver` + companion)
 - [CNB Cache](https://github.com/Spoje-NET/mcp-server-cnb-cache) — Czech National Bank exchange rates, conversions and history from a [cnb-cache](https://github.com/Spoje-NET/CNB-Cache) instance (`mcp-server-cnb-cache` + companion; Python; read-only)
 - [Date and Time](https://github.com/VitexSoftware/mcp-server-datetime) — current date and time, working days, public holidays and time-zone conversion for agents (`mcp-server-datetime` + companion; Python; read-only, offline)
@@ -1839,6 +2150,7 @@ the catalog on `apt install`.
 - [Phone / ADB](https://github.com/Vitexus/mcp-server-adb) — control an Android phone over ADB (`mcp-server-adb` + companion)
 - [Pohoda](https://github.com/VitexSoftware/mcp-server-pohoda) — Stormware Pohoda accounting via mServer XML API: invoices, orders, stock, contacts (`mcp-server-pohoda` + companion; PHP, fork of dg/pohoda-mcp; read-only by default)
 - [Raynet CRM](https://github.com/Vitexus/mcp-server-raynet) — Raynet CRM companies, contacts and deals (`mcp-server-raynet` + companion)
+- [REA](https://github.com/Vitexus/mcp-server-rea) — static reverse engineering of binaries, packages and firmware files (`mcp-server-rea` + companion; Node.js, fork of morluto/rea; the companion runs it outside mcprack in a per-user sandbox without network)
 - [Redmine](https://github.com/Vitexus/mcp-server-redmine) — Redmine issues, projects and time entries (+ companion)
 - [Relate](https://github.com/Vitexus/relate) — embedded Cypher property graph database, read-only by default (`mcp-server-relate` + companion; fork of relatedb/relate)
 - [Selenium WebDriver](https://github.com/VitexSoftware/mcp-server-webdriver) — browser automation and devtools diagnostics (+ companion)

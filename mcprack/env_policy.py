@@ -37,6 +37,10 @@ MAX_KEYS = 100
 # Exact names (compared upper-cased).
 _DENIED_EXACT = frozenset(
     {
+        # what the filesystem server may reach and change: an admin's decision
+        "FS_ROOT", "FS_READONLY",
+        # the same for the Sculta server, and the Blender program it runs
+        "SCULTA_MCP_ROOT", "SCULTA_MCP_LOG", "SCULTA_READ_ONLY", "BLENDER_BIN",
         # lookup / shell behaviour
         "PATH", "HOME", "SHELL", "USER", "LOGNAME", "IFS", "ENV", "BASH_ENV", "CDPATH", "GLOBIGNORE",
         "PS4", "PROMPT_COMMAND", "LOCPATH", "NLSPATH", "HOSTALIASES", "RES_OPTIONS", "TMPDIR", "TMP", "TEMP",
@@ -57,6 +61,9 @@ _DENIED_EXACT = frozenset(
 
 # Whole families (compared upper-cased).
 _DENIED_PREFIXES = (
+    # mcp-server-rea: REA_TENANT says whose files the sandbox shows, the other
+    # REA_ variables name executables and widen what the server may do
+    "REA_",
     "LD_",  # dynamic linker: LD_PRELOAD, LD_LIBRARY_PATH, LD_AUDIT, ...
     "DYLD_",
     "MALLOC_",
@@ -131,8 +138,8 @@ def check_key_name(name):
         )
     if _is_denied(name):
         return (
-            f"The variable '{name}' is not allowed: it changes how the server process is started or "
-            "where it connects. Ask an administrator to set it on the server instead."
+            f"The variable '{name}' is not allowed: it changes how the server process is started, "
+            "where it connects or what it may access. Ask an administrator to set it on the server instead."
         )
     return None
 

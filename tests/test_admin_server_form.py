@@ -116,7 +116,7 @@ def test_server_form_renders_stepper_and_live_checks(client):
     for step in (1, 2, 3, 4):
         assert f'class="form-card" data-step="{step}"' in body
     assert body.index('class="form-card" data-step="1"') < body.index('class="form-card" data-step="2"')
-    assert body.index('data-step="1">\n        <h2 class="form-card-title">🔐 Environment Variables') < body.index('data-step="2">\n        <h2 class="form-card-title">📋 Basic Information')
+    assert body.index('data-step="1">\n        <h2 class="form-card-title">🔐 Environment variables') < body.index('data-step="2">\n        <h2 class="form-card-title">📋 Basic information')
 
     # …live name-uniqueness probe wired on the name field…
     assert 'data-check-name-url="/admin/servers/check-name"' in body

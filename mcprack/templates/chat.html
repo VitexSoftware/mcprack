@@ -5,54 +5,37 @@
 <section class="section chat-page">
   <div class="chat-head">
     <h1 class="mb-0">{{ _('Chat') }}</h1>
+    {% if training_active %}<span class="badge badge-success" title="{{ _('Your prompts on local models are kept for training and are not billed.') }}">{{ _('Training mode') }}</span>{% endif %}
     {% if llm %}
     <div class="chat-session" role="group" aria-label="{{ _('Chat settings') }}">
-      <div class="chat-field">
-        <label for="chat-preset">{{ _('Server group') }}</label>
-        <select id="chat-preset" class="form-control"
-                title="{{ _('Which MCP servers the assistant can use. A smaller group leaves more room in the context window. Switching the group in a running chat first summarizes the conversation.') }}">
-          <option value="">{{ _('All my servers') }}</option>
-          {% for group in chat_presets %}
-          <option value="{{ group.id }}">{{ group.name }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="chat-field">
-        <label for="chat-model">{{ _('Model') }}</label>
-        {% if chat_models|length > 1 %}
-        <select id="chat-model" class="form-control chat-model-select">
-          {% for model in chat_models %}
-          <option value="{{ model.id }}">{{ model.name }}</option>
-          {% endfor %}
-        </select>
-        {% else %}
-        <code id="chat-model-name" class="chat-model-fixed">{{ chat_models[0].name if chat_models else llm.model }}</code>
-        {% endif %}
-      </div>
-      <div id="chat-reasoning-box" class="chat-field chat-field-inline" hidden>
-        <label class="chat-switch" title="{{ _('Let the model think before it answers: slower and dearer, but better on hard tasks.') }}">
-          <input type="checkbox" id="chat-thinking" checked> {{ _('Reasoning') }}
-        </label>
-      </div>
-      <div id="chat-effort-box" class="chat-field" hidden>
-        <label for="chat-effort">{{ _('Effort') }}</label>
-        <select id="chat-effort" class="form-control chat-model-select"
-                title="{{ _('How much the model thinks. Less is faster and cheaper.') }}"></select>
-      </div>
+      <button type="button" id="chat-keep" class="btn btn-secondary"{% if not history_enabled|default(true) %} hidden{% endif %} title="{{ _('Name this chat and keep it in the workspace menu') }}">
+        <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 3h11l3 3v15H5zM8 3v6h7V3M8 13h8v8H8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        {{ _('Keep') }}
+      </button>
+      <button type="button" id="chat-sessions-toggle" class="btn btn-secondary chat-sessions-toggle"{% if not history_enabled|default(true) %} hidden{% endif %}
+              aria-controls="chat-sessions" aria-expanded="false" title="{{ _('Saved chats') }}">
+        <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 9h8M8 12h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        {{ _('Chats') }}
+      </button>
       <button type="button" id="chat-new" class="btn btn-primary chat-new" title="{{ _('Start a new chat (/clear)') }}">{{ _('New chat') }}</button>
       <details class="chat-more">
         <summary class="btn btn-secondary">{{ _('More') }}</summary>
         <div class="chat-more-menu">
+  <details id="chat-approvals" class="chat-approvals">
+    <summary>{{ _('Always-run tools') }}</summary>
+    <p class="text-sm text-muted">{{ _('These tools run without asking. An approval lapses when the tool or its server changes, when you lose access to the server, or after %(days)s days.', days=config.get('CHAT_TOOL_APPROVAL_DAYS', 90)) if config.get('CHAT_TOOL_APPROVAL_DAYS', 90) else _('These tools run without asking. An approval lapses when the tool or its server changes, or when you lose access to the server.') }}</p>
+    <ul id="chat-approvals-list" class="chat-approvals-list"></ul>
+    <button type="button" id="chat-approvals-revoke-all" class="btn btn-secondary" hidden>{{ _('Revoke all') }}</button>
+  </details>
           <label class="text-sm"><input type="checkbox" id="chat-auto-readonly"> {{ _('Auto-approve read-only tools') }}</label>
           <button type="button" id="chat-compact" class="btn btn-secondary" title="{{ _('Replace the conversation with its summary to free the context window (/compact)') }}">{{ _('Compact') }}</button>
-          <button type="button" id="chat-save" class="btn btn-secondary">{{ _('Save chat') }}</button>
+          <button type="button" id="chat-delete" class="btn btn-secondary">{{ _('Delete chat') }}</button>
           <button type="button" id="chat-download-md" class="btn btn-secondary">{{ _('Download Markdown') }}</button>
           <button type="button" id="chat-download-html" class="btn btn-secondary" title="{{ _('One self-contained file: images, styles and an expandable JSON view included; works offline.') }}">{{ _('Download HTML') }}</button>
           <button type="button" id="chat-download-json" class="btn btn-secondary">{{ _('Download JSON') }}</button>
         </div>
       </details>
     </div>
-    <p class="text-sm text-muted mb-0 chat-tool-line"><span id="chat-tool-count">{{ _('Loading available tools…') }}</span></p>
     {% endif %}
   </div>
 
@@ -69,18 +52,27 @@
   <p class="text-sm text-muted chat-empty-hint">{{ _('You have no MCP servers selected, so the assistant has no tools.') }} <a href="{{ url_for('catalog.servers') }}">{{ _('Browse MCP servers') }}</a></p>
   {% endif %}
 
-  <div class="chat-extras">
-  <details id="chat-approvals" class="chat-approvals">
-    <summary>{{ _('Always-run tools') }}</summary>
-    <p class="text-sm text-muted">{{ _('These tools run without asking. An approval lapses when the tool or its server changes, when you lose access to the server, or after %(days)s days.', days=config.get('CHAT_TOOL_APPROVAL_DAYS', 90)) if config.get('CHAT_TOOL_APPROVAL_DAYS', 90) else _('These tools run without asking. An approval lapses when the tool or its server changes, or when you lose access to the server.') }}</p>
-    <ul id="chat-approvals-list" class="chat-approvals-list"></ul>
-    <button type="button" id="chat-approvals-revoke-all" class="btn btn-secondary" hidden>{{ _('Revoke all') }}</button>
-  </details>
-
-  <details id="chat-history" class="chat-history">
-    <summary>{{ _('Saved chats') }}</summary>
-    <div class="chat-history-settings">
-      <label for="chat-history-retention">{{ _('Keep saved chats for') }}</label>
+  <div class="chat-workspace{% if not history_enabled|default(true) %} chat-workspace-solo{% endif %}">
+  <aside id="chat-sessions" class="chat-sessions"{% if not history_enabled|default(true) %} hidden{% endif %} aria-label="{{ _('Saved chats') }}">
+    <div class="chat-sessions-head">
+      <strong>{{ _('Chats') }}</strong>
+      <button type="button" id="chat-sessions-new" class="btn btn-primary btn-sm">{{ _('New chat') }}</button>
+      <button type="button" id="chat-sessions-close" class="chat-sessions-close" aria-label="{{ _('Close') }}">×</button>
+    </div>
+    <input type="search" id="chat-sessions-search" class="form-control chat-sessions-search"
+           placeholder="{{ _('Search chats') }}" aria-label="{{ _('Search chats') }}" autocomplete="off">
+    <div class="chat-sessions-toolbar">
+      <button type="button" id="chat-sessions-manage" class="btn btn-secondary btn-sm"
+              aria-pressed="false">{{ _('Select') }}</button>
+      <button type="button" id="chat-history-delete-selected" class="btn btn-secondary btn-sm" hidden>{{ _('Delete selected') }}</button>
+      <button type="button" id="chat-history-delete-all" class="btn btn-secondary btn-sm">{{ _('Delete all') }}</button>
+    </div>
+    <div class="chat-sessions-scroll">
+      <ul id="chat-history-list" class="chat-history-list"></ul>
+      <p id="chat-history-empty" class="chat-sessions-empty" hidden>{{ _('No saved chats yet.') }}</p>
+    </div>
+    <div class="chat-sessions-settings">
+      <label for="chat-history-retention">{{ _('Keep chats for') }}</label>
       <select id="chat-history-retention" class="form-control">
         <option value="0">{{ _('Until I delete them') }}</option>
         <option value="30">{{ _('30 days') }}</option>
@@ -89,11 +81,12 @@
         <option value="365">{{ _('1 year') }}</option>
       </select>
     </div>
-    <ul id="chat-history-list" class="chat-history-list"></ul>
-  </details>
-  </div>
+  </aside>
+  <button type="button" id="chat-sessions-scrim" class="chat-sessions-scrim" aria-label="{{ _('Close') }}" tabindex="-1"></button>
 
+  <div class="chat-main">
   <div id="chat"
+       data-user-id="{{ current_user.id }}"
        data-approvals-url="{{ url_for('chat.approvals') }}"
        data-revoke-url="{{ url_for('chat.revoke_approvals') }}"
        data-t-revoke="{{ _('Revoke') }}"
@@ -105,8 +98,35 @@
        data-tool-url="{{ url_for('chat.tool') }}"
        data-artifacts-url="{{ url_for('chat.artifact_list') }}"
        data-artifact-upload-url="{{ url_for('chat.artifact_upload') }}"
-       data-history-url="{{ url_for('chat.history_list') }}"
-       data-history-settings-url="{{ url_for('chat.history_settings') }}"
+       data-chat-url="{{ url_for('chat.index') }}"
+       data-initial-chat="{{ initial_chat }}"
+       data-initial-model="{{ initial_model|default('') }}"
+       data-initial-new="{{ '1' if initial_new else '' }}"
+       data-model-unavailable="{{ '1' if model_unavailable else '' }}"
+       data-t-model-unavailable="{{ _('The requested model is not available to you; this chat uses the default one.') }}"
+       data-t-kept="{{ _('Chat “{name}” is now in the workspace menu.') }}"
+       data-t-keep-empty="{{ _('Send a message first - there is nothing to keep yet.') }}"
+       data-t-today="{{ _('Today') }}"
+       data-t-yesterday="{{ _('Yesterday') }}"
+       data-t-previous-seven="{{ _('Previous 7 days') }}"
+       data-t-previous-thirty="{{ _('Previous 30 days') }}"
+       data-t-older="{{ _('Older') }}"
+       data-t-pinned="{{ _('Pinned') }}"
+       data-t-pinned-title="{{ _('Pinned chat') }}"
+       data-t-no-chats="{{ _('No saved chats yet.') }}"
+       data-t-no-matches="{{ _('No chats match your search.') }}"
+       data-t-rename="{{ _('Rename') }}"
+       data-t-pin="{{ _('Pin') }}"
+       data-t-unpin="{{ _('Unpin') }}"
+       data-t-export-md="{{ _('Export Markdown') }}"
+       data-t-export-json="{{ _('Export JSON') }}"
+       data-t-chat-actions="{{ _('Chat actions') }}"
+       data-t-select="{{ _('Select') }}"
+       data-t-done="{{ _('Done') }}"
+       data-t-select-chat="{{ _('Select chat') }}"
+       data-history-url="{{ url_for('chat.history_list') if history_enabled|default(true) }}"
+       data-history-active-url="{{ url_for('chat.history_active') if history_enabled|default(true) }}"
+       data-history-settings-url="{{ url_for('chat.history_settings') if history_enabled|default(true) }}"
        data-tools-url="{{ url_for('chat.tools') }}"
        data-render-url="{{ url_for('chat.render_markdown') }}"
        data-csrf="{{ csrf_token() }}"
@@ -119,11 +139,17 @@
        data-t-attach="{{ _('Attach files') }}"
        data-t-attachments="{{ _('Chat files') }}"
        data-t-remove="{{ _('Remove') }}"
+       data-t-next-message="{{ _('next message') }}"
        data-t-download="{{ _('Download') }}"
-       data-t-save="{{ _('Save') }}"
-       data-t-saved="{{ _('Saved chat') }}"
        data-t-open="{{ _('Open') }}"
        data-t-delete="{{ _('Delete') }}"
+       data-t-delete-chat-confirm="{{ _('Delete this chat and all of its files?') }}"
+       data-t-chat-conflict="{{ _('This chat was changed in another tab or device.') }}"
+       data-t-interrupted="{{ _('The tool call was interrupted when this chat was reopened.') }}"
+       data-t-delete-selected-confirm="{{ _('Delete {count} selected chat(s) and all of their files?') }}"
+       data-t-delete-all-confirm="{{ _('Delete every saved chat and all of their files?') }}"
+       data-t-delete-files-confirm="{{ _('Delete all files of this chat? The conversation stays, but it can no longer use them.') }}"
+       data-t-freed="{{ _('Freed {bytes}.') }}"
        data-t-thinking="{{ _('Thinking…') }}"
        data-t-readonly="{{ _('read-only') }}"
        data-t-tool="{{ _('Tool call') }}"
@@ -179,6 +205,7 @@
        data-t-compact-nothing="{{ _('There is nothing to compact yet.') }}"
        data-t-commands="{{ _('Commands: /compact summarizes the conversation to free the context window, /clear starts a new chat, /help shows this list.') }}"
        data-t-overflow-actions="{{ _('Free the context window:') }}"
+       data-t-retry="{{ _('Retry') }}"
        data-t-checking="{{ _('Checking…') }}"
        data-t-server-excluded="{{ _('left out of this chat') }}"
        data-t-server-tokens="{{ _('tools take about {tokens} tokens') }}"
@@ -186,6 +213,8 @@
        data-t-server-include="{{ _('click to use it in this chat again') }}"
        data-t-tools-selected="{{ _('Tools are chosen per message because they do not all fit.') }}"
        data-t-empty="{{ _('Ask anything. The assistant can use the MCP servers you selected; you approve every tool call.') }}"
+       data-t-copy="{{ _('Copy') }}"
+       data-t-copied="{{ _('Copied') }}"
        data-t-limit="{{ _('Stopped after too many tool rounds - ask again to continue.') }}">
     <div id="chat-log" class="chat-log" aria-live="polite"></div>
     <div id="pixel-caterpillar-scene" class="pixel-caterpillar-scene" role="status"
@@ -204,6 +233,75 @@
       </div>
       <span class="pixel-caterpillar-label">{{ _('Thinking…') }}</span>
     </div>
+    <form id="chat-form" class="chat-form chat-composer">
+      <div class="chat-artifacts">
+        <ul id="chat-artifact-list" class="chat-artifact-list"></ul>
+        <button type="button" id="chat-artifacts-delete-all" class="chat-link-button">{{ _('Delete all files') }}</button>
+      </div>
+      <textarea id="chat-input" rows="1" placeholder="{{ _('Message… (Enter to send, Shift+Enter for a new line, /help for commands)') }}" aria-label="{{ _('Message') }}"></textarea>
+      <div class="chat-toolbar" role="group" aria-label="{{ _('Chat settings') }}">
+        <label class="chat-attach" title="{{ _('Attach files') }}">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 11.5 12.5 19a5 5 0 0 1-7-7l8-8a3.4 3.4 0 0 1 4.8 4.8l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span class="visually-hidden">{{ _('Attach files') }}</span>
+          <input type="file" id="chat-artifact-upload" class="visually-hidden" multiple>
+        </label>
+      <div class="chat-field">
+        <label for="chat-preset">{{ _('Server group') }}</label>
+        <select id="chat-preset" class="form-control"
+                title="{{ _('Which MCP servers the assistant can use. A smaller group leaves more room in the context window. Switching the group in a running chat first summarizes the conversation.') }}">
+          <option value="">{{ _('All my servers') }}</option>
+          {% for group in chat_presets %}
+          <option value="{{ group.id }}">{{ group.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% if chat_skills %}
+      <details id="chat-skills" class="chat-skill-picker">
+        <summary title="{{ _('Skills (up to 5)') }}">{{ _('Skills') }} <span id="chat-skill-count" class="chat-skill-count" hidden></span></summary>
+        <div class="chat-skill-menu" role="group" aria-label="{{ _('Agent skills for this chat') }}">
+          <input type="search" id="chat-skill-search" class="form-control" autocomplete="off"
+                 placeholder="{{ _('Search skills…') }}" aria-label="{{ _('Search skills…') }}">
+          <p class="chat-skill-hint">{{ _('Skills (up to 5)') }}</p>
+          {% for skill in chat_skills %}
+          <label class="chat-skill-option" title="{{ skill.description }}">
+            <input type="checkbox" class="chat-skill-checkbox" value="{{ skill.id }}"
+                   aria-label="{{ skill.name }}: {{ skill.description }}">
+            <span><strong>{{ skill.name }}</strong><small>{{ skill.description }}</small></span>
+          </label>
+          {% endfor %}
+          <p id="chat-skill-empty" class="chat-skill-hint" hidden>{{ _('No matching skill.') }}</p>
+        </div>
+      </details>
+      {% endif %}
+      <div class="chat-field">
+        <label for="chat-model">{{ _('Model') }}</label>
+        {% if chat_models|length > 1 %}
+        <select id="chat-model" class="form-control chat-model-select">
+          {% for model in chat_models %}
+          <option value="{{ model.id }}">{{ model.name }}</option>
+          {% endfor %}
+        </select>
+        {% else %}
+        <code id="chat-model-name" class="chat-model-fixed">{{ chat_models[0].name if chat_models else llm.model }}</code>
+        {% endif %}
+      </div>
+      <div id="chat-reasoning-box" class="chat-field chat-field-inline" hidden>
+        <label class="chat-switch" title="{{ _('Let the model think before it answers: slower and dearer, but better on hard tasks.') }}">
+          <input type="checkbox" id="chat-thinking" checked> {{ _('Reasoning') }}
+        </label>
+      </div>
+      <div id="chat-effort-box" class="chat-field" hidden>
+        <label for="chat-effort">{{ _('Effort') }}</label>
+        <select id="chat-effort" class="form-control chat-model-select"
+                title="{{ _('How much the model thinks. Less is faster and cheaper.') }}"></select>
+      </div>
+        <div class="chat-form-actions">
+          <button type="submit" id="chat-send" class="btn btn-primary" title="{{ _('Send') }}">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="visually-hidden">{{ _('Send') }}</span>
+          </button>
+        </div>
+      </div>
     <nav id="chat-server-strip" class="chat-server-strip" aria-label="{{ _('MCP servers in this chat') }}">
       <span class="chat-server-strip-label" title="{{ _('Click a server to leave it out of this chat temporarily and free room in the context window.') }}">{{ _('MCP') }}</span>
       {% for server in strip_servers %}
@@ -214,23 +312,9 @@
       </a>
       {% endfor %}
     </nav>
-    <div class="chat-artifacts">
-      <div class="chat-artifacts-head">
-        <strong>{{ _('Chat files') }}</strong>
-        <label class="btn btn-secondary btn-sm">
-          {{ _('Attach files') }}
-          <input type="file" id="chat-artifact-upload" class="hidden" multiple>
-        </label>
-      </div>
-      <ul id="chat-artifact-list" class="chat-artifact-list"></ul>
-    </div>
-    <form id="chat-form" class="chat-form">
-      <textarea id="chat-input" rows="3" placeholder="{{ _('Message… (Enter to send, Shift+Enter for a new line, /help for commands)') }}" aria-label="{{ _('Message') }}"></textarea>
-      <div class="chat-form-actions">
-        <button type="submit" id="chat-send" class="btn btn-primary">{{ _('Send') }}</button>
-      </div>
     </form>
     <div class="chat-meters-row chat-status">
+      <div class="chat-context chat-tool-line"><span id="chat-tool-count">{{ _('Loading available tools…') }}</span></div>
       <div class="chat-context" role="status" aria-live="polite">
         <div>
           <span id="chat-context-label">{{ _('Estimating context…') }}</span>
@@ -259,10 +343,24 @@
       </div>
     </div>
   </div>
+  </div>
+  </div>
   {% endif %}
 </section>
 
 {% if llm %}
+<dialog id="chat-keep-dialog" class="dialog-card">
+  <form id="chat-keep-form">
+    <h2>{{ _('Keep this chat') }}</h2>
+    <p class="text-sm text-muted">{{ _('It will appear under Chat in the workspace menu.') }}</p>
+    <label for="chat-keep-name">{{ _('Chat name') }}</label>
+    <input id="chat-keep-name" class="form-control" maxlength="100" required>
+    <div class="mt-lg flex-end">
+      <button type="submit" class="btn btn-primary">{{ _('Keep') }}</button>
+      <button type="button" id="chat-keep-cancel" class="btn btn-secondary">{{ _('Cancel') }}</button>
+    </div>
+  </form>
+</dialog>
 <script src="{{ url_for('static', filename='pixel-caterpillar.js') }}"></script>
 <script src="{{ url_for('static', filename='chat.js') }}"></script>
 {% endif %}

@@ -104,6 +104,28 @@ def test_reuse_reprobes_after_recheck_interval_and_restarts_on_failure(state_dir
     mock_stop.assert_called()
 
 
+def test_healthy_instance_is_reused_while_a_call_is_in_flight(state_dir, monkeypatch):
+    """A relay holds the shared guard for its whole duration (vitex#404)."""
+    kwargs = dict(user_id=1, server_id=11, server_name="busy", command="/bin/busy-mcp", args=[], env={})
+    with patch("mcprack.user_proxy.subprocess.Popen", return_value=_fake_proc()), \
+         patch("mcprack.user_proxy._probe_upstream_health", return_value=True), \
+         patch("mcprack.user_proxy._pid_running", return_value=False):
+        port = user_proxy.ensure_user_server_proxy(**kwargs)
+
+    monkeypatch.setattr(user_proxy, "LOCK_WAIT_TIMEOUT", 0.2)
+    paths = user_proxy._paths(1, 11)
+    with user_proxy.relay_guard(1, 11), \
+         patch("mcprack.user_proxy._pid_running", return_value=True), \
+         patch("mcprack.user_proxy._probe_upstream_health", return_value=True):
+        assert user_proxy.ensure_user_server_proxy(**kwargs) == port
+        # also when the health check is due
+        paths["healthy_at"].write_text("0")
+        assert user_proxy.ensure_user_server_proxy(**kwargs) == port
+        # a changed configuration needs a restart, which waits for the call
+        with pytest.raises(user_proxy.UserProxyError, match="lock wait exceeded"):
+            user_proxy.ensure_user_server_proxy(**{**kwargs, "env": {"A": "b"}})
+
+
 def test_concurrent_requests_for_same_key_only_spawn_once(state_dir):
     """Regression test for GitHub issue #1: two near-simultaneous cold
     requests for the same (user, server) pair used to race past each
@@ -486,39 +508,7 @@ def test_proxy_request_survives_cleanup_failure(app):
 
 # --- fastmcp lookup ---------------------------------------------------------
 
-def test_resolve_fastmcp_bin_prefers_configured_executable(app, tmp_path):
-    binary = tmp_path / "fastmcp"
-    binary.write_text("#!/bin/sh\n")
-    binary.chmod(0o755)
-    app.config["FASTMCP_BIN"] = str(binary)
 
-    with app.app_context():
-        assert user_proxy._resolve_fastmcp_bin() == str(binary)
-
-
-def test_resolve_fastmcp_bin_falls_back_to_path_when_config_is_not_executable(app, tmp_path):
-    """A half-installed package (or a stale path in /etc/mcprack/env) must not
-    win over a working binary on PATH."""
-    not_executable = tmp_path / "fastmcp"
-    not_executable.write_text("")
-    not_executable.chmod(0o644)
-    app.config["FASTMCP_BIN"] = str(not_executable)
-
-    with app.app_context(), patch("mcprack.user_proxy.shutil.which", return_value="/opt/bin/fastmcp"):
-        assert user_proxy._resolve_fastmcp_bin() == "/opt/bin/fastmcp"
-
-
-def test_resolve_fastmcp_bin_raises_a_useful_error_when_missing(app):
-    """Popen on a non-existent path raises FileNotFoundError, which callers
-    catching only UserProxyError would surface as a 500 instead of a message
-    naming the package to install."""
-    app.config["FASTMCP_BIN"] = ""
-
-    with app.app_context(), \
-         patch("mcprack.user_proxy.shutil.which", return_value=None), \
-         patch("mcprack.user_proxy.os.access", return_value=False):
-        with pytest.raises(user_proxy.UserProxyError, match="python3-fastmcp"):
-            user_proxy._resolve_fastmcp_bin()
 
 
 # --- port allocation --------------------------------------------------------
@@ -542,7 +532,6 @@ def test_spawn_records_the_port_it_actually_bound(state_dir):
     with patch("mcprack.user_proxy.subprocess.Popen", return_value=_fake_proc()), \
          patch("mcprack.user_proxy._probe_upstream_health", return_value=True), \
          patch("mcprack.user_proxy._pid_running", return_value=False), \
-         patch("mcprack.user_proxy._resolve_fastmcp_bin", return_value="/usr/bin/fastmcp"), \
          patch("mcprack.user_proxy._is_port_available", side_effect=lambda p: p != base):
         port = user_proxy.ensure_user_server_proxy(
             user_id=1, server_id=11, server_name="ok",
@@ -613,8 +602,7 @@ def test_spawn_error_carries_the_tail_of_the_instance_log(state_dir):
     paths["log"].write_text("ModuleNotFoundError: No module named 'jira'\n")
 
     with patch("mcprack.user_proxy.subprocess.Popen", return_value=_fake_proc(alive=False)), \
-         patch("mcprack.user_proxy._pid_running", return_value=False), \
-         patch("mcprack.user_proxy._resolve_fastmcp_bin", return_value="/usr/bin/fastmcp"):
+         patch("mcprack.user_proxy._pid_running", return_value=False):
         with pytest.raises(user_proxy.UserProxyError, match="No module named 'jira'"):
             user_proxy.ensure_user_server_proxy(
                 user_id=1, server_id=11, server_name="jira",
@@ -633,8 +621,7 @@ def test_spawn_environment_sets_a_utf8_locale(state_dir):
 
     with patch("mcprack.user_proxy.subprocess.Popen", side_effect=fake_popen), \
          patch("mcprack.user_proxy._probe_upstream_health", return_value=True), \
-         patch("mcprack.user_proxy._pid_running", return_value=False), \
-         patch("mcprack.user_proxy._resolve_fastmcp_bin", return_value="/usr/bin/fastmcp"):
+         patch("mcprack.user_proxy._pid_running", return_value=False):
         user_proxy.ensure_user_server_proxy(
             user_id=1, server_id=11, server_name="ok",
             command="/bin/ok-mcp", args=[], env={},

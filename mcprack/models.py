@@ -13,6 +13,7 @@ from flask_login import UserMixin
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from sqlalchemy import event, select
+from sqlalchemy.orm import Session
 
 from . import tool_prefix as tool_prefix_rules
 from .config_formats import parse_efforts
@@ -59,6 +60,11 @@ class User(UserMixin, db.Model):
     # May use the web chat (/chat) with the recommended LLM; an administrator
     # switches it per user, allowed by default.
     chat_allowed = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    # "Pay with data" (training.py): an administrator grants it, then the user
+    # consents to their prompts and answers being kept for model training.
+    training_mode_allowed = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    training_consent_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    training_consent_version = db.Column(db.String(20), nullable=True)
     # NULL inherits CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES; administrators may
     # override it per account.
     chat_artifact_quota_mb = db.Column(db.Integer, nullable=True)
@@ -66,6 +72,9 @@ class User(UserMixin, db.Model):
     chat_history_retention_days = db.Column(
         db.Integer, nullable=False, default=90, server_default="90"
     )
+    # The chat the user was last working in: /chat resumes it after a new
+    # sign-in on any browser or device (chat.history_active).
+    chat_active_id = db.Column(db.String(36), nullable=True)
     # Embedded in every MCP proxy path token; changing it revokes them all
     # (accounts.revoke_tokens). New accounts start at a random value (see
     # new_token_version); accounts and tokens from before this column existed
@@ -96,9 +105,25 @@ class User(UserMixin, db.Model):
         db.Integer, db.ForeignKey("config_templates.id", ondelete="SET NULL"), nullable=True
     )
 
+    @property
+    def data_uid(self):
+        """Name for data kept outside mcprack ({MCPRACK_USER_UID}). Unlike the
+        numeric id, which SQLite gives out again after the last user is
+        deleted, it carries the creation time, so a new account never inherits
+        an old one's files."""
+        created = self.created_at.strftime("%Y%m%d%H%M%S") if self.created_at else "0"
+        return f"{self.id}-{created}"
+
+    owned_servers = db.relationship("McpServer", back_populates="owner", cascade="all, delete")
+    training_samples = db.relationship("TrainingSample", cascade="all, delete-orphan", lazy="select")
+    training_replays = db.relationship(
+        "TrainingReplay", cascade="all, delete-orphan", foreign_keys="TrainingReplay.created_by_id"
+    )
+    server_icons = db.relationship("UserServerIcon", back_populates="user", cascade="all, delete-orphan")
     selections = db.relationship(
         "UserServerSelection", back_populates="user", cascade="all, delete-orphan"
     )
+    skill_selections = db.relationship("UserSkillSelection", cascade="all, delete-orphan")
     overrides = db.relationship(
         "UserServerOverride", back_populates="user", cascade="all, delete-orphan"
     )
@@ -156,12 +181,13 @@ class User(UserMixin, db.Model):
 API_TOKEN_SCOPES = (
     "profile:read",      # GET /api/v1/me
     "tokens:manage",     # GET/POST/DELETE /api/v1/tokens
-    "servers:read",      # GET /api/v1/servers
-    "selections:manage", # GET/PUT /api/v1/me/selections
+    "servers:read",      # GET /api/v1/servers, GET /api/v1/groups
+    "selections:manage", # GET/PUT /api/v1/me/selections, changing /api/v1/groups
     "overrides:manage",  # GET/PUT/DELETE /api/v1/me/overrides/{serverId}
     "config:read",       # GET /api/v1/me/config/{client}
     "proxy:access",      # Authorization: Bearer on /proxy/mcp/<server_id>
     "llm:access",        # Authorization: Bearer on the LLM gateway /llm/v1/*
+    "chat:access",       # /api/v1/groups and /api/v1/chat/* (chat with MCP tools)
     "admin:read",        # every GET under /api/v1/admin/*
     "admin:write",       # every non-GET under /api/v1/admin/* (also covers GETs)
 )
@@ -431,6 +457,27 @@ class McpServer(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
     updated_at = db.Column(db.DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
+    # A user's private instance of another server (server_instances.py): the
+    # same server with its own personal configuration. Both NULL for an
+    # ordinary catalog server. INSTANCE_INHERITED_FIELDS follow the parent.
+    parent_id = db.Column(
+        db.Integer,
+        db.ForeignKey("mcp_servers.id", name="fk_mcp_servers_parent_id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    owner_user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", name="fk_mcp_servers_owner_user_id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+
+    parent = db.relationship("McpServer", remote_side=[id], back_populates="instances")
+    instances = db.relationship("McpServer", back_populates="parent", cascade="all, delete")
+    owner = db.relationship("User", back_populates="owned_servers")
+    icons = db.relationship("UserServerIcon", back_populates="server", cascade="all, delete-orphan")
+
     selections = db.relationship(
         "UserServerSelection", back_populates="server", cascade="all, delete-orphan"
     )
@@ -445,6 +492,9 @@ class McpServer(db.Model):
         back_populates="server",
         foreign_keys="UserServerAccessRequest.server_id",
         cascade="all, delete-orphan",
+    )
+    config_template_entries = db.relationship(
+        "ConfigTemplateServer", back_populates="server", cascade="all, delete-orphan"
     )
 
     @property
@@ -493,8 +543,77 @@ class McpServer(db.Model):
         self.required_env_keys_json = json.dumps(list(value or []))
 
     @property
+    def is_instance(self):
+        return self.parent_id is not None
+
+    @property
     def vault_item(self):
         return self.vaultwarden_item_name or f"MCP-{self.name}"
+
+    @property
+    def user_vault_item(self):
+        """Prefix of the per-user secret items. An instance shares the
+        parent's `vault_item` (the administrator's defaults) but must not
+        share the user's own secrets with it."""
+        return f"MCP-{self.name}" if self.is_instance else self.vault_item
+
+
+# What an instance takes over from its parent, on creation and on every later
+# change of the parent. Deliberately not: name, tool_prefix, uuid, label,
+# enabled (the parent's flag is checked by the ACL) and the install tracking.
+INSTANCE_INHERITED_FIELDS = (
+    "description",
+    "transport",
+    "command",
+    "args_json",
+    "url",
+    "auth_header_name",
+    "auth_env_key",
+    "request_timeout",
+    "env_var_names_json",
+    "vault_item_id",
+    "env_config_json",
+    "env_secrets_encrypted",
+    "allow_user_override",
+    "category",
+    "detected_env_vars_json",
+    "required_env_keys_json",
+)
+
+
+def inherit_from_parent(instance, parent):
+    for field in INSTANCE_INHERITED_FIELDS:
+        value = getattr(parent, field)
+        if getattr(instance, field) != value:
+            setattr(instance, field, value)
+    if instance.vaultwarden_item_name != parent.vault_item:
+        instance.vaultwarden_item_name = parent.vault_item
+
+
+@event.listens_for(Session, "before_flush")
+def _sync_instances(session, _flush_context, _instances):
+    """Whatever path edits a server (admin form, API, CLI, secret migration),
+    its instances change in the same transaction."""
+    for server in list(session.dirty):
+        if isinstance(server, McpServer) and server.parent_id is None and session.is_modified(server):
+            for instance in server.instances:
+                inherit_from_parent(instance, server)
+
+
+class UserServerIcon(db.Model):
+    """A user's own icon for one server, shown instead of the default one."""
+
+    __tablename__ = "user_server_icons"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    server_id = db.Column(db.Integer, db.ForeignKey("mcp_servers.id", ondelete="CASCADE"), primary_key=True)
+    mimetype = db.Column(db.String(32), nullable=False)
+    data = db.Column(db.LargeBinary, nullable=False)
+    sha256 = db.Column(db.String(64), nullable=False)
+    updated_at = db.Column(db.DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+    user = db.relationship("User", back_populates="server_icons")
+    server = db.relationship("McpServer", back_populates="icons")
 
 
 class UserServerSelection(db.Model):
@@ -506,6 +625,28 @@ class UserServerSelection(db.Model):
 
     user = db.relationship("User", back_populates="selections")
     server = db.relationship("McpServer", back_populates="selections")
+
+
+class Skill(db.Model):
+    """An Agent Skill known to this instance. Its content lives in SKILLS_DIR;
+    this row only records whether users may have it."""
+
+    __tablename__ = "skills"
+
+    id = db.Column(db.Integer, primary_key=True)
+    slug = db.Column(db.String(64), unique=True, nullable=False)
+    enabled = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
+
+
+class UserSkillSelection(db.Model):
+    __tablename__ = "user_skill_selections"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    skill_id = db.Column(db.Integer, db.ForeignKey("skills.id", ondelete="CASCADE"), primary_key=True)
+    selected_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
+
+    skill = db.relationship("Skill")
 
 
 class UserServerPreference(db.Model):
@@ -556,6 +697,23 @@ class ChatHistory(db.Model):
     chat_id = db.Column(db.String(36), nullable=False, unique=True, index=True)
     title = db.Column(db.String(200), nullable=False)
     messages_json = db.Column(db.Text, nullable=False)
+    # The server group the chat ran with: the ChatPreset id (may be gone
+    # later) and a snapshot of the actual server ids (NULL = all selected).
+    preset_id = db.Column(db.Integer, nullable=True)
+    servers_json = db.Column(db.Text, nullable=True)
+    # Bumped on every update. The browser sends the revision it last saw, so
+    # a stale tab cannot overwrite a newer conversation (chat.history_item).
+    revision = db.Column(db.Integer, nullable=False, default=1, server_default="1")
+    # A name the user gave the chat with Keep (chat.history_keep). Non-NULL
+    # chats are listed under Chat in the workspace menu; NULL ones stay in
+    # the chat history panel only.
+    name = db.Column(db.String(100), nullable=True)
+    # Pinned chats stay at the top of the chat session list
+    # (chat.history_pin), like ChatGPT's pinned conversations.
+    pinned = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    # Server ids the user left out of this chat (the strip's disabled
+    # members), restored when the chat is reopened.
+    excluded_json = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
     updated_at = db.Column(db.DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
@@ -647,6 +805,7 @@ class AuditLogEntry(db.Model):
         "mfa_change",
         "chat_preset_change",
         "chat_tool_approval",
+        "skills_download",
     )
     RESULTS = ("success", "error")
 
@@ -762,12 +921,14 @@ class ConfigTemplateServer(db.Model):
     __tablename__ = "config_template_servers"
 
     template_id = db.Column(db.Integer, db.ForeignKey("config_templates.id"), primary_key=True)
-    server_id = db.Column(db.Integer, db.ForeignKey("mcp_servers.id"), primary_key=True)
+    server_id = db.Column(
+        db.Integer, db.ForeignKey("mcp_servers.id", ondelete="CASCADE"), primary_key=True
+    )
     is_allowed = db.Column(db.Boolean, nullable=False, default=True)
     is_selected = db.Column(db.Boolean, nullable=False, default=False)
 
     template = db.relationship("ConfigTemplate", back_populates="entries")
-    server = db.relationship("McpServer")
+    server = db.relationship("McpServer", back_populates="config_template_entries")
 
 
 class ChatPreset(db.Model):
@@ -870,11 +1031,18 @@ class LlmModel(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     alias = db.Column(db.String(150), nullable=False, unique=True, index=True)
     upstream_model = db.Column(db.String(255), nullable=False)
+    # Which upstream serves it: "local" (LLM_UPSTREAM_*) or "openrouter".
+    provider = db.Column(db.String(30), nullable=False, default="local", server_default="local")
+    # True: `llm sync` keeps the prices in step with the provider's list (+ margin);
+    # any manual price change turns it off.
+    price_auto = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     display_name = db.Column(db.String(255), nullable=True)
     context_window = db.Column(db.Integer, nullable=True)
     max_input_tokens = db.Column(db.Integer, nullable=True)
     max_output_tokens = db.Column(db.Integer, nullable=True)
     supports_vision = db.Column(db.Boolean, nullable=False, default=False)
+    # what llama.cpp last reported, so that `llm sync` acts only on a change
+    vision_detected = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     # Reasoning controls the web chat offers: `reasoning_efforts` is a comma
     # separated list of `reasoning_effort` values the upstream accepts (e.g.
     # "low,medium,high"); `thinking_toggle` means thinking can be switched off
@@ -917,6 +1085,54 @@ class UserLlmModel(db.Model):
     model_id = db.Column(db.Integer, db.ForeignKey("llm_models.id", ondelete="CASCADE"), primary_key=True)
 
 
+class LlmBackend(db.Model):
+    """One llama.cpp (OpenAI-compatible) machine behind the "local" provider of
+    the LLM gateway (llm_backends.py). The row with `from_env` stands for
+    LLM_UPSTREAM_*: its address and key are read from the configuration."""
+
+    __tablename__ = "llm_backends"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(60), nullable=False, unique=True)
+    base_url = db.Column(db.String(500), nullable=False, default="", server_default="")
+    api_key_encrypted = db.Column(db.Text, nullable=True)
+    # seconds; NULL = LLM_UPSTREAM_TIMEOUT
+    timeout = db.Column(db.Float, nullable=True)
+    # calls the machine works on at once (llama-server --parallel)
+    max_parallel = db.Column(db.Integer, nullable=False, default=2, server_default="2")
+    priority = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    enabled = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    from_env = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    last_sync_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    last_error = db.Column(db.String(500), nullable=True)
+
+    models = db.relationship("LlmBackendModel", cascade="all, delete-orphan", lazy="selectin")
+
+
+class LlmBackendModel(db.Model):
+    """A model id one backend listed on `GET /models` at the last `llm sync`."""
+
+    __tablename__ = "llm_backend_models"
+
+    backend_id = db.Column(db.Integer, db.ForeignKey("llm_backends.id", ondelete="CASCADE"), primary_key=True)
+    upstream_model = db.Column(db.String(255), primary_key=True)
+    context_length = db.Column(db.Integer, nullable=True)
+    seen_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+
+class LlmInflight(db.Model):
+    """A call a backend is working on. In the database because every gunicorn
+    worker process has to see the load; a row left by a crashed process expires."""
+
+    __tablename__ = "llm_inflight"
+
+    id = db.Column(db.Integer, primary_key=True)
+    backend_id = db.Column(db.Integer, db.ForeignKey("llm_backends.id", ondelete="CASCADE"), nullable=False,
+                           index=True)
+    started_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+
+
 class LlmUsage(db.Model):
     """One LLM call through the gateway (or the web chat): the billing ledger.
     Prices are copied at the time of the call so later price changes do not
@@ -942,3 +1158,90 @@ class LlmUsage(db.Model):
     price_output = db.Column(db.Float, nullable=False, default=0.0)
     price_cache_read = db.Column(db.Float, nullable=False, default=0.0)
     cost_usd = db.Column(db.Float, nullable=False, default=0.0)
+    # Which upstream served the call and what it reported charging (OpenRouter
+    # usage.cost, USD) - to check our margin against.
+    provider = db.Column(db.String(30), nullable=True)
+    upstream_cost_usd = db.Column(db.Float, nullable=True)
+    # name of the LlmBackend that served a "local" call
+    backend = db.Column(db.String(60), nullable=True)
+    # "training": paid with the user's data (training.py) - cost_usd is 0 and
+    # list_cost_usd keeps what the call would have cost.
+    billing_mode = db.Column(db.String(20), nullable=False, default="paid", server_default="paid")
+    list_cost_usd = db.Column(db.Float, nullable=True)
+
+
+class TrainingSample(db.Model):
+    """One prompt and its answer, kept for model training with the user's
+    consent (training.py). Never holds headers or credentials."""
+
+    __tablename__ = "training_samples"
+
+    id = db.Column(db.Integer, primary_key=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=_utcnow, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    usage_id = db.Column(db.Integer, db.ForeignKey("llm_usage.id", ondelete="SET NULL"), nullable=True)
+    source = db.Column(db.String(20), nullable=False)  # 'gateway' | 'web-chat'
+    model_alias = db.Column(db.String(150), nullable=False)
+    consent_version = db.Column(db.String(20), nullable=False)
+    request_json = db.Column(db.Text, nullable=False)
+    response_json = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(20), nullable=False, default="ok")  # 'ok' | 'aborted' | 'truncated'
+    # calls of one conversation share it; answer_hash is what the next call is recognised by
+    session_id = db.Column(db.String(32), nullable=True, index=True)
+    answer_hash = db.Column(db.String(64), nullable=True, index=True)
+
+    # SQLite does not enforce the foreign keys: the ORM has to take the results along
+    replay_steps = db.relationship("TrainingReplayStep", back_populates="sample", cascade="all, delete-orphan")
+
+
+class TrainingReplay(db.Model):
+    """One run of captured samples against other models."""
+
+    __tablename__ = "training_replays"
+
+    id = db.Column(db.Integer, primary_key=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=_utcnow, index=True)
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    scope = db.Column(db.String(10), nullable=False, default="own")  # 'own' | 'all'
+    models_json = db.Column(db.Text, nullable=False, default="[]")
+    judge_model = db.Column(db.String(150), nullable=True)
+    status = db.Column(db.String(20), nullable=False, default="queued")  # queued|running|done|cancelled
+    started_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    finished_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    steps = db.relationship("TrainingReplayStep", back_populates="replay", cascade="all, delete-orphan")
+
+
+class TrainingReplayStep(db.Model):
+    """The answer of one model to one captured request, and its rating."""
+
+    __tablename__ = "training_replay_steps"
+
+    id = db.Column(db.Integer, primary_key=True)
+    replay_id = db.Column(
+        db.Integer, db.ForeignKey("training_replays.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    sample_id = db.Column(
+        db.Integer, db.ForeignKey("training_samples.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    model_alias = db.Column(db.String(150), nullable=False)
+    kind = db.Column(db.String(10), nullable=False, default="replayed")  # 'recorded' | 'replayed'
+    status = db.Column(db.String(10), nullable=False, default="queued")  # queued|ok|error|skipped
+    error = db.Column(db.String(500), nullable=True)
+    response_json = db.Column(db.Text, nullable=True)
+    finish_reason = db.Column(db.String(30), nullable=True)
+    prompt_tokens = db.Column(db.Integer, nullable=True)
+    completion_tokens = db.Column(db.Integer, nullable=True)
+    prompt_ms = db.Column(db.Float, nullable=True)
+    predicted_ms = db.Column(db.Float, nullable=True)
+    duration_ms = db.Column(db.Float, nullable=True)
+    checks_json = db.Column(db.Text, nullable=True)
+    judge_verdict = db.Column(db.String(10), nullable=True)  # 'pass' | 'partial' | 'fail'
+    judge_note = db.Column(db.Text, nullable=True)
+    verdict = db.Column(db.String(10), nullable=True)  # the human one, same codes
+    note = db.Column(db.Text, nullable=True)
+    rated_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    rated_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    replay = db.relationship("TrainingReplay", back_populates="steps")
+    sample = db.relationship("TrainingSample", back_populates="replay_steps")

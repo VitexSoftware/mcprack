@@ -51,11 +51,24 @@ not in the composition. Consequences:
   so that restart - e.g. after `management__mcprack_subscribe` - and the idle
   reap are invisible to clients. A stateful composition answered every later
   request with "Session not found", and Cline 3.0.x never re-initializes;
-- a backend that does not answer within `MCPRACK_COMPOSITION_BACKEND_TIMEOUT`
+- a backend that does not list within `MCPRACK_COMPOSITION_BACKEND_TIMEOUT`
   (default 25s - above a cold start, measured at 19s) is left out of that
-  response, so one hung server cannot stall `tools/list`. The relay in front
-  of the aggregate waits that long + 5s; every other relay keeps the fixed
-  `_PROXY_REQUEST_TIMEOUT` (10s);
+  response, so one hung server cannot stall `tools/list`. Every outer wait is
+  longer than the inner one (`_relay_timeout`, `_composition_request_timeout`,
+  `_composition_list_timeout`, `_composition_relay_timeout` in `catalog.py`):
+  the relay URL the aggregate calls carries the signed claim `a`, so without a
+  server or user value it waits 20s instead of `MCP_PROXY_REQUEST_TIMEOUT`
+  (10s). A user's longer value lengthens tool calls, not listings;
+- the relay never repeats a request that timed out. It repeats once only when
+  it could not connect, or the connection dropped and the method is in
+  `_REPEATABLE_METHODS`; keep `tools/call` out of it;
+- every aggregate also offers the fixed tools `mcprack__find_tools`,
+  `mcprack__call_read_tool` and `mcprack__call_tool` (`stable_tools.py`, off
+  with `AGGREGATE_STABLE_TOOLS=false`, passed to the child in its config file),
+  for clients that keep an old `tools/list`. `_aggregate_guard` appends them to
+  a non-empty list only, answers `find_tools` itself and rewrites a call of the
+  other two into the direct call. `readOnlyHint` comes from the backend, so it
+  is no security boundary. `tool_prefix` `mcprack` is reserved;
 - no usable server → `403`; every backend failing → JSON-RPC error on
   `tools/list` ("None of the N MCP servers … answered"), not an empty list.
   Each backend's client is a `NamespacedClient` (`_namespaced_client`) that
@@ -122,16 +135,21 @@ The `cline` format (`config_formats.render_cline_config`) emits
 `BEARER_CLIENTS`. `mcprack-sync-cline` (sibling repo) also writes the
 advertised LLM into `~/.cline/data/settings/providers.json`.
 
-The web chat (`chat.py`) is stateless: the browser sends the conversation,
-`_clean_messages` rebuilds it from known fields (no `system` role from the
-browser), and tools run via `probe.rpc()` against the caller's **path-token
-aggregate URL** — never in-process, so the relay's ACL/selection/credential
-checks apply. Keep it that way; do not give the chat shell or file access on
+The web chat (`chat.py`) is stateless per request: the browser sends the
+conversation, `_clean_messages` rebuilds it from known fields (no `system` role
+from the browser), and tools run via `probe.rpc()` against the caller's
+**path-token aggregate URL** — never in-process, so the relay's
+ACL/selection/credential checks apply. The server keeps the saved copy in
+`ChatHistory` with a `revision` (`chat.history_item`): `static/chat.js` saves
+after every step and resumes the active chat from the server on load, not from
+sessionStorage. `ChatHistory.name` (set by Keep, `chat.history_keep`) lists a
+chat under Chat in the workspace menu; `excluded_json` restores the strip's
+disabled servers when it is reopened. Keep it that way; do not give the chat shell or file access on
 the mcprack host.
 
 Config download (`/download/<client>`, `/view/<client>`,
 `/api/v1/me/config/<client>`) defaults to one aggregate `url` named `mcprack`
-(tokenless when OAuth is on, and always for `claude-code` and `hermes` — `BEARER_CLIENTS`; `hermes` expands `${MCPRACK_TOKEN}` from `~/.hermes/.env`, see `render_hermes_config`).
+(tokenless when OAuth is on, and always for `claude-code` and `hermes` — `BEARER_CLIENTS`; `hermes` expands `${MCPRACK_TOKEN}` from `~/.hermes/.env`, see `render_hermes_config`). `codex` is one too (`bearer_token_env_var`, `render_codex_config`): JSON inside mcprack, TOML for people (`catalog.client_config_text`).
 `config_formats.py` still has a stdio fallback for unit tests / direct calls
 with no url — production catalog paths never exercise it.
 
@@ -193,10 +211,27 @@ request in its own `with app.app_context():` — the fixtures keep one context
 open for the whole test, so `flask.g` left by an earlier request can make a
 broken dispatch look fine.
 
+### Private instances and user icons
+
+An instance (`server_instances.py`) is an ordinary `McpServer` row with
+`parent_id` + `owner_user_id`. A `before_flush` listener copies
+`INSTANCE_INHERITED_FIELDS` from the parent; ACL is the parent's
+(`UserServerPermission` rows for instances are ignored). Queries that list the
+*catalog* (permissions, templates, monitoring, CLI) filter `parent_id=None`;
+listings shown to a user go through `catalog.visible_servers_query()`. The
+user's own secrets live under `McpServer.user_vault_item`, never the parent's
+item. Call `server_instances.teardown_all()` before deleting a parent or a
+user. `McpServer` has two foreign keys to `users`/itself now: give joins an
+explicit `ON` clause. Icons: `user_icons.py`, `server_icon_url()` in templates.
+
 ### Access control
 
 - Non-admins: need an allow row when any ACL rows exist; with
   `STRICT_SERVER_PERMISSIONS` and no rows they see nothing.
+- A **newly registered** server is allowed for every user existing at that
+  moment (`admin.grant_new_server()`, vitex#427): call it in every path that
+  inserts a catalog row, never on update. Accounts created later and the
+  built-in `mcprack-management` row get nothing.
 - **Admins** may use every **enabled** server without an explicit allow row;
   an explicit **deny** still wins (so a server registered after their ACL was
   written is usable without requesting access).
@@ -229,6 +264,49 @@ the July 2026 incident (client got `ECONNREFUSED` on a dead `:3100`). Leave
 
 The same command-policy check runs again when a process is started, so a row
 written straight into the database cannot bypass it.
+
+## Per-server proxy child
+
+A stdio server runs behind `python -m mcprack.stdio_proxy`, not `fastmcp run`.
+FastMCP refuses to share one stdio transport between clients of different MCP
+eras while it is in use, so the child keeps one transport (one server
+subprocess) per era and closes those not used lately. It uses two private
+FastMCP helpers (`_mirror_front_era_mode`, `_create_client_factory`); run
+`tests/test_stdio_proxy.py` after a FastMCP upgrade. On a developer machine
+check `which -a fastmcp python3`: an old pipx `fastmcp` hides this behaviour.
+
+## LLM gateway upstreams
+
+`llm_gateway.upstreams()` knows two providers: `local` (`LLM_UPSTREAM_*`) and
+`openrouter` (`LLM_OPENROUTER_*`; the key stays server-side). Each `LlmModel`
+has a `provider`; `upstream_for(model)` picks its upstream, and a provider
+without configuration offers no models. `llm sync` works per provider (an
+OpenRouter outage never hides local models); OpenRouter models arrive disabled
+with prices = its list + `LLM_OPENROUTER_MARGIN` and `price_auto=True` (any
+manual price turns it off). OpenRouter requests carry `usage.include`, so the
+ledger keeps `usage.cost` as `upstream_cost_usd` next to our `cost_usd`; the
+web chat uses OpenRouter's `reasoning` parameter instead of `chat_template_kwargs`.
+
+`local` can be several machines (`llm_backends.py`): rows in `llm_backends` with
+their `llm_backend_models` inventory; the `from_env` row is `LLM_UPSTREAM_*`
+(address and key from env, serves every local model until its first sync).
+`provider` stays `local` for all of them - billing and training mode depend on
+it. Every gateway and web chat call goes through `open_upstream()`, which orders
+the candidates (free slot, prompt-cache affinity, loaded model, load,
+priority), fails over only when the machine could not take the call (never after
+a read timeout) and counts calls in `llm_inflight` - in the database because
+each gunicorn worker is a process. Release the `Slot` on every path.
+
+## Training mode ("pay with data")
+
+`training.py` gates collection/billing: active only when `User.training_mode_allowed`
+is set by an admin and the user consented to the current `TRAINING_CONSENT_VERSION`.
+Only local-provider models are collected/free; OpenRouter is billed and never sampled.
+Samples keep request/response content only (no auth headers/secrets); `record_sample`
+never raises and caps size (`TRAINING_SAMPLE_MAX_BYTES`). Consent/version/audit is in
+`training.py`; gateway wiring in `llm_gateway._passthrough/_relay_stream`, web chat in
+`chat._record_llm_usage`. New mutating endpoints must be classified in `reauth.py` and
+`demo.py`.
 
 ## Admin routes and reauth
 
@@ -308,3 +386,11 @@ Behaviour changes go into `README.md` and the matching file under `doc/` in
 the same change; the user manuals live in the sibling repositories
 `../mcprack-doc-en` and `../mcprack-doc-cs`. Run the tests with
 `.venv/bin/python -m pytest`.
+
+Browser tests (Selenium, Firefox + geckodriver, `pip install selenium`) live in
+`tests/e2e/` and are skipped unless `E2E=1`: `make e2e`. They serve a real app
+over a throw-away SQLite DB with fictitious accounts (`e2e_seed.py`) and never
+touch a real instance. `make screenshots` (`tests/e2e/test_screenshots.py`)
+writes `docs/screenshots/{en,cs,sk}/*.png` for the manuals in
+`../mcprack-doc-*`; add a page there by appending to `PAGES`. A failing e2e test
+leaves a screenshot in `tests/e2e/failures/`.

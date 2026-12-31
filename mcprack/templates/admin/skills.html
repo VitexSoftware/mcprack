@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Agent Skills') }} — mcprack{% endblock %}
+{% block content %}
+<section class="section">
+  <h1>{{ _('Agent Skills') }}</h1>
+  <p class="text-muted">{{ _('Skills installed under %(dir)s. Users can select only the enabled ones.', dir=skills_dir) }}</p>
+  {% if skills %}
+  <form method="post" action="{{ url_for('admin.skills') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="table-scroll">
+      <table class="datatable">
+        <thead><tr><th>{{ _('Status') }}</th><th>{{ _('Skill') }}</th><th>{{ _('Description') }}</th></tr></thead>
+        <tbody>
+          {% for skill in skills %}
+          <tr>
+            <td>
+              <div class="segmented" role="radiogroup" aria-label="{{ skill.name }}">
+                <label class="segmented-option segmented-allow">
+                  <input type="radio" name="skill_state_{{ skill.id }}" value="on"{% if skill.enabled %} checked{% endif %}>
+                  <span>{{ _('Enabled') }}</span>
+                </label>
+                <label class="segmented-option segmented-deny">
+                  <input type="radio" name="skill_state_{{ skill.id }}" value="off"{% if not skill.enabled %} checked{% endif %}>
+                  <span>{{ _('Disabled') }}</span>
+                </label>
+              </div>
+            </td>
+            <td>{{ skill.name }}
+              {% if skill.has_scripts %} <span class="badge badge-warning">{{ _('scripts') }}</span>{% endif %}
+              {% if not skill.distributable %} <span class="badge badge-warning">{{ _('too large to sync') }}</span>{% endif %}
+            </td>
+            <td>{{ skill.description }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <button type="submit" class="btn btn-primary">{{ _('Save') }}</button>
+  </form>
+  {% else %}
+  <p class="text-muted">{{ _('No skills are installed.') }}</p>
+  {% endif %}
+</section>
+{% endblock %}

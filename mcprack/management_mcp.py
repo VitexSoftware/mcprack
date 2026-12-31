@@ -107,6 +107,162 @@ TOOLS = [
         "path": "/api/v1/me/selections",
     },
     {
+        "name": "mcprack_get_training_status",
+        "title": "Get Training Mode Status",
+        "description": (
+            "Training mode ('pay with data'): whether it is offered to you, whether you have consented, and how many samples were kept."
+        ),
+        "inputSchema": _schema(),
+        "annotations": READ_ONLY,
+        "method": "GET",
+        "path": "/api/v1/me/training",
+    },
+    {
+        "name": "mcprack_withdraw_training_consent",
+        "title": "Withdraw Training Consent",
+        "description": "Stop collecting your prompts for training. Set delete_data to also remove what was already collected.",
+        "inputSchema": _schema({"delete_data": {"type": "boolean"}}),
+        "annotations": DESTRUCTIVE,
+        "method": "DELETE",
+        "path": "/api/v1/me/training",
+        "query": ("delete_data",),
+    },
+    {
+        "name": "mcprack_list_instances",
+        "title": "List My Server Instances",
+        "description": (
+            "List your private instances of MCP servers (the same server with a different personal configuration)."
+        ),
+        "inputSchema": _schema({"parent_id": {"type": "integer", "description": "Only instances of this server."}}),
+        "annotations": READ_ONLY,
+        "method": "GET",
+        "path": "/api/v1/me/instances",
+        "query": ("parent_id",),
+    },
+    {
+        "name": "mcprack_create_instance",
+        "title": "Create Server Instance",
+        "description": (
+            "Create a private instance of a permitted server, e.g. for a second mailbox. short_name (1-12 characters: a-z, 0-9, _) becomes part of the tool prefix. Then configure the returned id with mcprack_get_configuration_schema and mcprack_set_configuration."
+        ),
+        "inputSchema": _schema({"server_id": {"type": "integer", "description": "MCP server id."}, "short_name": {"type": "string"}, "label": {"type": "string"}, "subscribe": {"type": "boolean"}}, ("server_id", "short_name")),
+        "annotations": CREATE,
+        "method": "POST",
+        "path": "/api/v1/me/servers/{server_id}/instances",
+        "body": ("short_name", "label", "subscribe"),
+    },
+    {
+        "name": "mcprack_update_instance",
+        "title": "Rename Server Instance",
+        "description": (
+            "Change the label of your private instance."
+        ),
+        "inputSchema": _schema({"instance_id": {"type": "integer", "description": "Server id of the instance."}, "label": {"type": "string"}}, ("instance_id", "label")),
+        "annotations": CREATE,
+        "method": "PATCH",
+        "path": "/api/v1/me/instances/{instance_id}",
+        "body": ("label",),
+    },
+    {
+        "name": "mcprack_delete_instance",
+        "title": "Delete Server Instance",
+        "description": (
+            "Delete your private instance including its configuration and secrets."
+        ),
+        "inputSchema": _schema({"instance_id": {"type": "integer", "description": "Server id of the instance."}}, ("instance_id",)),
+        "annotations": DESTRUCTIVE,
+        "method": "DELETE",
+        "path": "/api/v1/me/instances/{instance_id}",
+    },
+    {
+        "name": "mcprack_set_server_icon",
+        "title": "Set My Server Icon",
+        "description": (
+            "Upload your own icon (PNG, JPEG, GIF, WebP or SVG up to 256 KB, base64) shown to you instead of the default one."
+        ),
+        "inputSchema": _schema({"server_id": {"type": "integer", "description": "MCP server id."}, "data_base64": {"type": "string", "description": "The image file, base64 encoded."}}, ("server_id", "data_base64")),
+        "annotations": CREATE,
+        "method": "PUT",
+        "path": "/api/v1/me/servers/{server_id}/icon",
+        "body": ("data_base64",),
+    },
+    {
+        "name": "mcprack_reset_server_icon",
+        "title": "Reset My Server Icon",
+        "description": (
+            "Remove your own icon of a server and use the default one again."
+        ),
+        "inputSchema": _schema({"server_id": {"type": "integer", "description": "MCP server id."}}, ("server_id",)),
+        "annotations": DESTRUCTIVE,
+        "method": "DELETE",
+        "path": "/api/v1/me/servers/{server_id}/icon",
+    },
+    {
+        "name": "mcprack_get_request_timeout",
+        "title": "Get My Request Timeout",
+        "description": (
+            "How long your requests to a server wait: your own value, the effective one, where it "
+            "comes from (user, server, default) and the maximum you may set."
+        ),
+        "inputSchema": _schema({"server_id": {"type": "integer", "description": "MCP server id."}}, ("server_id",)),
+        "annotations": READ_ONLY,
+        "method": "GET",
+        "path": "/api/v1/me/servers/{server_id}/request-timeout",
+    },
+    {
+        "name": "mcprack_set_request_timeout",
+        "title": "Set My Request Timeout",
+        "description": (
+            "Let your own requests to a slow server wait longer (seconds). A call that times out is "
+            "not repeated; a value above the maximum is refused."
+        ),
+        "inputSchema": _schema(
+            {
+                "server_id": {"type": "integer", "description": "MCP server id."},
+                "request_timeout": {"type": "number", "exclusiveMinimum": 0, "description": "Seconds."},
+            },
+            ("server_id", "request_timeout"),
+        ),
+        "annotations": ASSIGN,
+        "method": "PUT",
+        "path": "/api/v1/me/servers/{server_id}/request-timeout",
+        "body": ("request_timeout",),
+    },
+    {
+        "name": "mcprack_reset_request_timeout",
+        "title": "Reset My Request Timeout",
+        "description": "Remove your own request timeout of a server and inherit its value again.",
+        "inputSchema": _schema({"server_id": {"type": "integer", "description": "MCP server id."}}, ("server_id",)),
+        "annotations": DESTRUCTIVE,
+        "method": "DELETE",
+        "path": "/api/v1/me/servers/{server_id}/request-timeout",
+    },
+    {
+        "name": "mcprack_admin_list_instances",
+        "title": "List All Server Instances",
+        "description": (
+            "List the private instances of all users."
+        ),
+        "inputSchema": _schema({"user_id": {"type": "integer"}}),
+        "annotations": READ_ONLY,
+        "method": "GET",
+        "path": "/api/v1/admin/instances",
+        "query": ("user_id",),
+        "admin": True,
+    },
+    {
+        "name": "mcprack_admin_delete_instance",
+        "title": "Delete a User's Server Instance",
+        "description": (
+            "Delete any user's private instance including its configuration."
+        ),
+        "inputSchema": _schema({"instance_id": {"type": "integer", "description": "Server id of the instance."}}, ("instance_id",)),
+        "annotations": DESTRUCTIVE,
+        "method": "DELETE",
+        "path": "/api/v1/admin/instances/{instance_id}",
+        "admin": True,
+    },
+    {
         "name": "mcprack_subscribe",
         "title": "Subscribe to MCP Server",
         "description": "Add a permitted MCP server to the user's selected servers.",
@@ -129,6 +285,75 @@ TOOLS = [
         "annotations": DESTRUCTIVE,
         "method": "DELETE",
         "path": "/api/v1/me/selections/{server_id}",
+    },
+    {
+        "name": "mcprack_list_groups",
+        "title": "List Server Groups",
+        "description": (
+            "List the server groups you can use. A group is a named set of MCP servers behind one "
+            "connector URL (aggregate_url), so it decides which tools a client connected to it sees. "
+            "Only groups with editable=true can be changed."
+        ),
+        "inputSchema": _schema(),
+        "annotations": READ_ONLY,
+        "method": "GET",
+        "path": "/api/v1/groups",
+    },
+    {
+        "name": "mcprack_create_group",
+        "title": "Create Server Group",
+        "description": "Create a private server group from servers you are subscribed to (see mcprack_list_subscriptions).",
+        "inputSchema": _schema(
+            {
+                "name": {"type": "string", "minLength": 1, "maxLength": 100, "description": "Unique name of the group."},
+                "server_ids": {
+                    "type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 50,
+                    "description": "Ids of the MCP servers in the group.",
+                },
+            },
+            ("name", "server_ids"),
+        ),
+        "annotations": CREATE,
+        "method": "POST",
+        "path": "/api/v1/groups",
+        "body": ("name", "server_ids"),
+    },
+    {
+        "name": "mcprack_update_group",
+        "title": "Update Server Group",
+        "description": (
+            "Rename a server group or replace its servers. server_ids is the complete new list: to add "
+            "a server, send the current server_ids from mcprack_list_groups plus the new id. Servers "
+            "left out are removed. The group's URL stays the same; a connected client may have to "
+            "refresh its tool list."
+        ),
+        "inputSchema": _schema(
+            {
+                "group_id": {"type": "integer", "description": "Server group id."},
+                "name": {"type": "string", "minLength": 1, "maxLength": 100, "description": "New name of the group."},
+                "server_ids": {
+                    "type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 50,
+                    "description": "Complete list of server ids; omit to keep the current servers.",
+                },
+            },
+            ("group_id",),
+        ),
+        "annotations": DESTRUCTIVE,
+        "method": "PUT",
+        "path": "/api/v1/groups/{group_id}",
+        "body": ("name", "server_ids"),
+    },
+    {
+        "name": "mcprack_delete_group",
+        "title": "Delete Server Group",
+        "description": "Delete a server group. Clients connected to its URL stop working; the servers and their configuration stay.",
+        "inputSchema": _schema(
+            {"group_id": {"type": "integer", "description": "Server group id."}},
+            ("group_id",),
+        ),
+        "annotations": DESTRUCTIVE,
+        "method": "DELETE",
+        "path": "/api/v1/groups/{group_id}",
     },
     {
         "name": "mcprack_request_access",
@@ -162,7 +387,7 @@ TOOLS = [
             "and whether the server is ready. Never returns values. Ask the user for each "
             "missing_required key (and any optional one they want to change), then store them with "
             "mcprack_set_configuration, listing sensitive keys in secret_keys. A key left out uses "
-            "its default."
+            "its default. If calls to the server time out, see mcprack_set_request_timeout."
         ),
         "inputSchema": _schema(
             {"server_id": {"type": "integer", "description": "MCP server id."}},
@@ -232,12 +457,12 @@ TOOLS = [
             {
                 "client": {
                     "type": "string",
-                    "description": "Client format, for example cline (recommended), claude, claude-code, hermes, cursor, vscode, or copilot.",
+                    "description": "Client format, for example cline (recommended), claude, claude-code, codex, hermes, omp, opencode, cursor, vscode, or copilot.",
                 },
                 "mode": {
                     "type": "string",
-                    "enum": ["aggregate", "servers"],
-                    "description": "Use one aggregate URL or one URL per selected server.",
+                    "enum": ["servers"],
+                    "description": "Config mode. Per-server URLs only (the catch-all aggregate URL was removed; use server groups for a single URL).", 
                 },
                 "auth": {
                     "type": "string",
@@ -260,6 +485,42 @@ TOOLS = [
         "annotations": READ_ONLY,
         "method": "GET",
         "path": "/api/v1/me/agent",
+    },
+    {
+        "name": "mcprack_get_llm_usage",
+        "title": "Get LLM Usage",
+        "description": "The authenticated user's LLM usage: calls, prompt/cached/completion tokens and cost in USD for a month or date range.",
+        "inputSchema": _schema(
+            {
+                "month": {"type": "string", "pattern": "^\\d{4}-\\d{2}$", "description": "Month YYYY-MM; default the current month."},
+                "from": {"type": "string", "format": "date", "description": "First day YYYY-MM-DD (overrides month)."},
+                "to": {"type": "string", "format": "date", "description": "Day YYYY-MM-DD the range ends before (exclusive)."},
+                "group_by": {"type": "string", "enum": ["model", "client", "day", "month"], "description": "How to group the rows; default model."},
+            }
+        ),
+        "annotations": READ_ONLY,
+        "method": "GET",
+        "path": "/api/v1/me/llm/usage",
+        "query": ("month", "from", "to", "group_by"),
+    },
+    {
+        "name": "mcprack_admin_get_llm_usage",
+        "title": "Get All Users LLM Usage",
+        "description": "LLM usage of all users (billing basis), grouped by user by default; user_id narrows to one user.",
+        "inputSchema": _schema(
+            {
+                "month": {"type": "string", "pattern": "^\\d{4}-\\d{2}$", "description": "Month YYYY-MM; default the current month."},
+                "from": {"type": "string", "format": "date", "description": "First day YYYY-MM-DD (overrides month)."},
+                "to": {"type": "string", "format": "date", "description": "Day YYYY-MM-DD the range ends before (exclusive)."},
+                "group_by": {"type": "string", "enum": ["user", "model", "client", "day", "month", "backend"], "description": "How to group the rows; default user."},
+                "user_id": {"type": "integer", "minimum": 1, "description": "Only this user."},
+            }
+        ),
+        "annotations": READ_ONLY,
+        "admin": True,
+        "method": "GET",
+        "path": "/api/v1/admin/llm/usage",
+        "query": ("month", "from", "to", "group_by", "user_id"),
     },
     {
         "name": "mcprack_admin_list_servers",
@@ -309,6 +570,11 @@ TOOLS = [
                 "category": {"type": ["string", "null"]},
                 "env": {"type": "object", "additionalProperties": True},
                 "secrets": {"type": "object", "additionalProperties": True},
+                "request_timeout": {
+                    "type": ["number", "null"],
+                    "exclusiveMinimum": 0,
+                    "description": "Seconds a request to this server waits; null = deployment default.",
+                },
             },
             ("name", "transport"),
         ),
@@ -319,6 +585,7 @@ TOOLS = [
         "body": (
             "name", "label", "description", "transport", "command", "args",
             "url", "enabled", "allow_user_override", "category", "env", "secrets",
+            "request_timeout",
         ),
     },
     {
@@ -343,6 +610,11 @@ TOOLS = [
                     "type": "string",
                     "description": "Aggregate tool prefix; changing it renames every tool of the server for all clients.",
                 },
+                "request_timeout": {
+                    "type": ["number", "null"],
+                    "exclusiveMinimum": 0,
+                    "description": "Seconds a request to this server waits; null = deployment default.",
+                },
             },
             ("server_id",),
         ),
@@ -353,6 +625,7 @@ TOOLS = [
         "body": (
             "label", "description", "transport", "command", "args", "url",
             "enabled", "allow_user_override", "category", "env", "secrets", "tool_prefix",
+            "request_timeout",
         ),
     },
     {
@@ -598,7 +871,7 @@ TOOLS = [
             {
                 "user_id": {"type": "integer"},
                 "client": {"type": "string"},
-                "mode": {"type": "string", "enum": ["aggregate", "servers"]},
+                "mode": {"type": "string", "enum": ["servers"]},
                 "auth": {"type": "string", "enum": ["oauth", "token"]},
             },
             ("user_id", "client"),
@@ -790,15 +1063,21 @@ def _tool_scopes(tool):
             else ("admin:read", "admin:write")
         )
     path = tool["path"]
+    if path.endswith("/request-timeout"):
+        return ("selections:manage",)
     if "/configuration-schema" in path:
         return ("servers:read",)
     if "/overrides/" in path:
         return ("overrides:manage",)
+    if ("/instances" in path or path.endswith("/icon")) and tool["method"] != "GET":
+        return ("selections:manage",)
+    if path.startswith("/api/v1/groups"):
+        return ("chat:access", "servers:read" if tool["method"] == "GET" else "selections:manage")
     if "/selections" in path or "/access-requests/" in path and tool["method"] != "GET":
         return ("selections:manage",)
     if "/config/" in path or path == "/api/v1/me/agent":
         return ("config:read",)
-    if path == "/api/v1/me":
+    if path == "/api/v1/me" or path == "/api/v1/me/llm/usage":
         return ("profile:read",)
     return ("servers:read",)
 

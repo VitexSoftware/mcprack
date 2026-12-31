@@ -27,6 +27,8 @@ HOURS_PER_YEAR = 8760
 # throughput: calibrate only from calls that processed at least this many.
 MIN_CALIBRATION_PROMPT_TOKENS = 256
 MIN_CALIBRATION_COMPLETION_TOKENS = 32
+# The timer changes what users pay: not on the strength of a few calls.
+MIN_AUTO_CALIBRATION_CALLS = 10
 
 
 @dataclass
@@ -96,3 +98,22 @@ def measured_throughput(model_alias, since=None):
     prompt_tps = prompt_tokens / (prompt_ms / 1000) if prompt_tokens and prompt_ms else None
     gen_tps = gen_tokens / (gen_ms / 1000) if gen_tokens and gen_ms else None
     return prompt_tps, gen_tps, {"prompt_calls": prompt_calls or 0, "generation_calls": gen_calls or 0}
+
+
+def auto_calibrate(models, cost, since=None):
+    """Price the local `price_auto` models among `models` from the ledger.
+    A model with too few measured calls keeps its prices. Returns the aliases
+    whose price changed; does not commit."""
+    changed = []
+    for model in models:
+        if not model.price_auto or (model.provider or "local") != "local":
+            continue
+        prompt_tps, gen_tps, calls = measured_throughput(model.alias, since)
+        if not prompt_tps or not gen_tps or min(calls.values()) < MIN_AUTO_CALIBRATION_CALLS:
+            continue
+        prices = cost.prices(prompt_tps, gen_tps)
+        if any(getattr(model, key) != value for key, value in prices.items()):
+            for key, value in prices.items():
+                setattr(model, key, value)
+            changed.append(model.alias)
+    return changed

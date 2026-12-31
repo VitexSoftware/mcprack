@@ -1,6 +1,56 @@
 {% extends "base.html" %}
 {% block title %}{{ _('Server groups') }}{% endblock %}
 {% from "_mascot.html" import empty_state %}
+{% macro server_chip(server, inactive=false, removable=false) %}
+{% set name = server.label or server.name %}
+<span class="group-member{% if inactive %} group-member-inactive{% endif %}" draggable="true" data-server-id="{{ server.id }}">
+  <a class="group-member-link" href="{{ url_for('catalog.server_page', server_uuid=server.uuid) }}" title="{{ name }}{% if inactive %} — {{ _('not subscribed, inactive') }}{% endif %}" draggable="false">
+    <img src="{{ server_icon_url(server) }}" alt="" width="24" height="24" draggable="false">
+    <span class="group-member-name">{{ name }}</span>
+  </a>
+  {% if inactive %}<span class="group-member-state">{{ _('inactive') }}</span>{% endif %}
+  {% if removable %}
+  <button type="button" class="group-member-remove" title="{{ _('Remove %(name)s from the group', name=name) }}" aria-label="{{ _('Remove %(name)s from the group', name=name) }}">×</button>
+  {% endif %}
+</span>
+{% endmacro %}
+{% macro group_card(group) %}
+<article class="group-card" data-group-id="{{ group.id }}">
+  <div class="group-card-head group-view">
+    <h3>{{ group.name }}</h3>
+    <span class="group-scope">
+      {% if group.scope == 'all' %}{{ _('Predefined by an administrator') }}{% elif group.scope == 'users' %}{{ _('Shared') }}{% else %}{{ _('Private') }}{% endif %}
+    </span>
+  </div>
+  {% if not group.mine and group.owner %}<div class="text-muted group-view">{{ group.owner }}</div>{% endif %}
+  <div class="group-servers group-view">
+    <p class="group-servers-title">{{ _('Servers in this group') }} ({{ group.members | length }})</p>
+    <div class="group-members">
+      {% for server in group.members %}
+      {{ server_chip(server, server.id in group.inactive_ids, group.editable) }}
+      {% endfor %}
+    </div>
+    {% if group.unavailable %}
+    <div class="text-muted text-sm">{{ _('%(count)s not available to you', count=group.unavailable) }}</div>
+    {% endif %}
+    {% if group.editable %}
+    <button type="button" class="btn btn-secondary btn-sm group-add" data-group-id="{{ group.id }}">+ {{ _('Add server') }}</button>
+    {% endif %}
+  </div>
+  <div class="group-actions group-view">
+    {% if chat_enabled and group.members %}
+    <a class="btn btn-primary" href="{{ url_for('chat.index', group=group.id) }}">{{ _('Chat') }}</a>
+    {% endif %}
+    {% if group.members %}
+    {% set url = group.aggregate_url_signed or group.aggregate_url %}
+    <button type="button" class="btn btn-secondary group-url-copy" data-url="{{ url }}" data-t-copied="{{ _('Copied') }} ✓" aria-live="polite">{{ _('Copy URL') }}</button>
+    {% endif %}
+    {% if group.editable %}
+    <button type="button" class="btn btn-secondary group-edit-open" data-group-id="{{ group.id }}">{{ _('Edit') }}</button>
+    {% endif %}
+  </div>
+</article>
+{% endmacro %}
 {% block content %}
 <div class="section" id="groups-page"
      data-groups-url="{{ url_for('server_groups') }}"
@@ -20,57 +70,81 @@
      data-t-confirm-delete="{{ _('Delete the group “%(name)s”?', name='{name}') }}"
      data-t-need-name="{{ _('Give the group a name.') }}"
      data-t-need-server="{{ _('A group needs at least one server.') }}"
-     data-t-failed="{{ _('The group could not be saved:') }}">
+     data-t-failed="{{ _('The group could not be saved:') }}"
+     data-t-move-failed="{{ _('The server could not be moved:') }}"
+     data-t-editor-open="{{ _('Save or cancel the open group editor first.') }}"
+     data-t-confirm-empty="{{ _('This is the last server of the group “%(name)s”. Delete the group together with its aggregate URL?', name='{name}') }}">
   <div class="group-card-head">
     <h1>{{ _('Server groups') }}</h1>
-    <button type="button" id="group-new" class="btn btn-primary">{{ _('New group') }}</button>
+    <button type="button" id="group-new" class="btn btn-primary">+ {{ _('New group') }}</button>
   </div>
-  <p class="text-muted text-sm">{{ _('A group is a named set of servers with its own aggregate URL. Use a small group for one kind of task, so the AI client starts with plenty of free context. Your own groups can only contain servers you subscribe to; a group from an administrator may also contain others, shown as inactive. Groups do not change your subscriptions.') }}</p>
-  {% if groups %}
-  <div class="groups-grid">
-    {% for group in groups %}
-    <article class="group-card" data-group-id="{{ group.id }}">
-      <div class="group-card-head group-view">
-        <h2>{{ group.name }}</h2>
-        <span class="text-muted">
-          {% if group.scope == 'all' %}{{ _('Predefined by an administrator') }}{% elif group.scope == 'users' %}{{ _('Shared') }}{% else %}{{ _('Private') }}{% endif %}
-        </span>
-      </div>
-      {% if not group.mine and group.owner %}<div class="text-muted group-view">{{ group.owner }}</div>{% endif %}
-      <div class="group-members group-view">
-        {% for server in group.members %}
-        <a class="group-member{% if server.id in group.inactive_ids %} group-member-inactive{% endif %}" href="{{ url_for('catalog.server_page', server_uuid=server.uuid) }}" title="{{ server.label or server.name }}{% if server.id in group.inactive_ids %} — {{ _('not subscribed, inactive') }}{% endif %}">
-          <img src="{{ url_for('catalog.server_icon', server_id=server.id) }}" alt="{{ server.label or server.name }}" loading="lazy" width="28" height="28">
-        </a>
-        {% endfor %}
-      </div>
-      {% if group.unavailable %}
-      <div class="text-muted group-view">{{ _('%(count)s not available to you', count=group.unavailable) }}</div>
-      {% endif %}
-      {% if group.members %}
-      <div class="group-url-row group-view">
-        <input type="text" class="form-control" readonly aria-label="{{ _('Aggregate URL of the group') }}"
-               value="{{ group.aggregate_url_signed if group.aggregate_url_signed and group.aggregate_url_signed != group.aggregate_url else group.aggregate_url }}">
-        <button type="button" class="btn btn-secondary group-url-copy">{{ _('Copy URL') }}</button>
-        {% if group.aggregate_url_signed and group.aggregate_url_signed != group.aggregate_url %}
-        <small class="text-muted">{{ _('The URL carries your personal access token - do not share it.') }}</small>
-        {% endif %}
-      </div>
-      {% endif %}
-      <div class="group-actions group-view">
-        {% if group.editable %}
-        <button type="button" class="btn btn-secondary group-edit-open" data-group-id="{{ group.id }}">{{ _('Edit') }}</button>
-        {% endif %}
-        {% if chat_enabled and group.members %}
-        <a class="btn btn-primary" href="{{ url_for('chat.index', group=group.id) }}">{{ _('Chat') }}</a>
-        {% endif %}
-      </div>
-    </article>
-    {% endfor %}
-  </div>
-  {% else %}
-  {% call empty_state() %}{{ _('No server groups yet.') }} {{ _('Create one with the New group button.') }}{% endcall %}
+  <p class="groups-lead">{{ _('Build groups of MCP servers and choose which servers belong to each one. Every group has its own URL for your AI client.') }}</p>
+  <details class="group-help text-sm">
+    <summary>{{ _('How groups work') }}</summary>
+    <p class="text-muted">{{ _('A group is a named set of servers with its own aggregate URL. Use a small group for one kind of task, so the AI client starts with plenty of free context. Your own groups can only contain servers you subscribe to; a group from an administrator may also contain others, shown as inactive. Groups do not change your subscriptions.') }}</p>
+  </details>
+  {% for group in groups if group.members and group.aggregate_url_signed and group.aggregate_url_signed != group.aggregate_url %}
+  {% if loop.first %}
+  <p class="text-muted text-sm">{{ _('The group URLs carry your personal access token - do not share them.') }}</p>
   {% endif %}
+  {% endfor %}
+  <p id="group-drag-error" class="group-drag-error" role="alert" hidden></p>
+  <dialog id="group-name-dialog" class="dialog-card" aria-labelledby="group-name-title">
+    <form class="group-editor" novalidate>
+      <h2 id="group-name-title">{{ _('New group') }}</h2>
+      <input type="text" class="form-control" maxlength="100" aria-label="{{ _('Name') }}" placeholder="{{ _('Name') }}">
+      <p class="group-drag-error" role="alert" hidden></p>
+      <div class="group-actions">
+        <button type="submit" class="btn btn-primary">{{ _('Save group') }}</button>
+        <button type="button" class="btn btn-secondary group-name-cancel">{{ _('Cancel') }}</button>
+      </div>
+    </form>
+  </dialog>
+  {% set mine = groups | selectattr('mine') | list %}
+  {% set others = groups | rejectattr('mine') | list %}
+  {% set show_palette = groups or has_subscriptions %}
+  {% if show_palette %}
+  <p class="text-muted text-sm">{{ _('You can also drag servers with the mouse: to another group to move them, with Ctrl to copy, or onto New group to start one.') }}</p>
+  {% endif %}
+  <div class="groups-layout{% if not show_palette %} groups-layout-single{% endif %}">
+    <div class="groups-main">
+      <section aria-labelledby="groups-mine-title">
+        <h2 id="groups-mine-title" class="groups-section-title">{{ _('My groups') }} ({{ mine | length }})</h2>
+        {% if not groups %}
+        {% call empty_state() %}{{ _('No server groups yet.') }} {{ _('Create one with the New group button.') }}{% endcall %}
+        {% elif not mine %}
+        <p id="groups-mine-none" class="text-muted">{{ _('You have no group of your own yet.') }} {{ _('Create one with the New group button.') }}</p>
+        {% endif %}
+        <div class="groups-grid" id="groups-mine">
+          {% for group in mine %}{{ group_card(group) }}{% endfor %}
+        </div>
+      </section>
+      {% if others %}
+      <section aria-labelledby="groups-others-title">
+        <h2 id="groups-others-title" class="groups-section-title">{{ _('Predefined and shared') }} ({{ others | length }})</h2>
+        <div class="groups-grid">
+          {% for group in others %}{{ group_card(group) }}{% endfor %}
+        </div>
+      </section>
+      {% endif %}
+    </div>
+    {% if show_palette %}
+    <aside class="groups-palette">
+      <section id="group-unassigned" class="group-unassigned{% if not unassigned %} group-unassigned-empty{% endif %}" aria-labelledby="group-unassigned-title">
+        <h2 id="group-unassigned-title">{{ _('Not in any group') }} ({{ unassigned | length }})</h2>
+        {% if unassigned %}
+        <p class="text-muted text-sm">{{ _('Drag a server into a group.') }}</p>
+        {% endif %}
+        <div class="group-members">
+          {% for server in unassigned %}{{ server_chip(server) }}{% endfor %}
+        </div>
+        {% if not unassigned %}
+        <div class="text-muted text-sm">{{ _('Every server you subscribe to is in a group. Drop a server here to take it out of a group.') }}</div>
+        {% endif %}
+      </section>
+    </aside>
+    {% endif %}
+  </div>
 </div>
 <script src="{{ url_for('static', filename='groups-editor.js') }}"></script>
 {% endblock %}

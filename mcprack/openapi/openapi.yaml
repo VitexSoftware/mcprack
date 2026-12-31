@@ -244,6 +244,362 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /me/instances:
+    get:
+      operationId: listMyInstances
+      tags: [servers]
+      summary: List the current user's private server instances
+      parameters:
+        - name: parent_id
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /me/servers/{serverId}/instances:
+    post:
+      operationId: createMyInstance
+      tags: [servers]
+      summary: Create a private instance of a server
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [short_name]
+              properties:
+                short_name:
+                  type: string
+                label:
+                  type: string
+                subscribe:
+                  type: boolean
+      responses:
+        "201":
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          description: Invalid short name
+        "403":
+          description: Server not permitted or not instantiable
+        "409":
+          description: Name or prefix already used, or limit reached
+
+  /me/instances/{instanceId}:
+    patch:
+      operationId: renameMyInstance
+      tags: [servers]
+      summary: Rename a private instance
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label]
+              properties:
+                label:
+                  type: string
+      responses:
+        "200":
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found
+    delete:
+      operationId: deleteMyInstance
+      tags: [servers]
+      summary: Delete a private instance with its configuration
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found
+
+  /me/servers/{serverId}/icon:
+    put:
+      operationId: setMyServerIcon
+      tags: [servers]
+      summary: Upload the current user's own icon of a server
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [data_base64]
+              properties:
+                data_base64:
+                  type: string
+      responses:
+        "200":
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          description: Not a supported image or larger than 256 KB
+        "403":
+          description: Server not permitted
+    delete:
+      operationId: resetMyServerIcon
+      tags: [servers]
+      summary: Return to the default icon
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Server not permitted
+
+  /me/servers/{serverId}/request-timeout:
+    get:
+      operationId: getMyRequestTimeout
+      tags: [servers]
+      summary: How long the current user's requests to a server wait
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/RequestTimeout"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Server not permitted
+        "404":
+          description: Not found
+    put:
+      operationId: setMyRequestTimeout
+      tags: [servers]
+      summary: Set the current user's own request timeout
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [request_timeout]
+              properties:
+                request_timeout:
+                  type: number
+                  minimum: 0
+                  exclusiveMinimum: true
+                  description: Seconds, at most MCP_PROXY_USER_REQUEST_TIMEOUT_MAX.
+      responses:
+        "400":
+          description: Not a positive number, or above the maximum
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/RequestTimeout"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Server not permitted
+        "404":
+          description: Not found
+    delete:
+      operationId: resetMyRequestTimeout
+      tags: [servers]
+      summary: Inherit the server's or deployment value again
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/RequestTimeout"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Server not permitted
+        "404":
+          description: Not found
+
+  /me/skills:
+    get:
+      operationId: listMySkills
+      tags: [config]
+      summary: Agent Skills to sync to the user's clients
+      description: The skills the user selected among those an administrator enabled.
+      parameters:
+        - name: scripts
+          in: query
+          required: false
+          description: Include the skill's scripts (1); left out by default.
+          schema: {type: string, enum: ["1"]}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {type: array, items: {type: object, properties: {id: {type: string}, name: {type: string}, description: {type: string}, digest: {type: string}, has_scripts: {type: boolean}}}}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /me/skills/{skillId}:
+    get:
+      operationId: getMySkill
+      tags: [config]
+      summary: All files of one selected skill
+      parameters:
+        - name: scripts
+          in: query
+          required: false
+          description: Include the skill's scripts (1); left out by default.
+          schema: {type: string, enum: ["1"]}
+        - name: skillId
+          in: path
+          required: true
+          schema: {type: string, pattern: "^[a-z0-9][a-z0-9-]{0,63}$"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {type: object, properties: {id: {type: string}, name: {type: string}, description: {type: string}, digest: {type: string}, has_scripts: {type: boolean}, files: {type: array, items: {type: object, properties: {path: {type: string}, content: {type: string}, sha256: {type: string}, kind: {type: string, enum: [text, script]}, executable: {type: boolean}}}}}}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /me/skill-selections:
+    get:
+      operationId: listMySkillSelections
+      tags: [selections]
+      summary: Available skills and whether the user selected them
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {type: array, items: {type: object, properties: {id: {type: string}, name: {type: string}, description: {type: string}, selected: {type: boolean}}}}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      operationId: setMySkillSelections
+      tags: [selections]
+      summary: Replace the user's selected skills
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {skill_ids: {type: array, items: {type: string}}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {type: object, properties: {skill_ids: {type: array, items: {type: string}}}}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /me/skill-selections/{skillId}:
+    post:
+      operationId: selectMySkill
+      tags: [selections]
+      summary: Select a skill
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema: {type: string, pattern: "^[a-z0-9][a-z0-9-]{0,63}$"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {type: object}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: unselectMySkill
+      tags: [selections]
+      summary: Unselect a skill
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema: {type: string, pattern: "^[a-z0-9][a-z0-9-]{0,63}$"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {type: object}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /me/selections:
     get:
       operationId: listMySelections
@@ -412,6 +768,7 @@ paths:
                     properties:
                       recommended_client: {type: string, example: cline}
                       config_path: {type: string, example: /api/v1/me/config/cline}
+                      skills_path: {type: string, example: /api/v1/me/skills}
                       llm:
                         type: object
                         nullable: true
@@ -432,6 +789,100 @@ paths:
                           models:
                             type: array
                             items: {$ref: "#/components/schemas/LlmModel"}
+                      relay:
+                        type: object
+                        properties:
+                          auth:
+                            type: string
+                            enum: [bearer, url]
+                            description: >
+                              "bearer" when relay URLs carry no credential (OAuth
+                              enabled), "url" when they embed their own.
+                          token_ok:
+                            type: boolean
+                            nullable: true
+                            description: >
+                              Whether the calling token allows proxy:access;
+                              null for a browser session.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+
+  /me/training:
+    get:
+      operationId: getMyTraining
+      tags: [llm]
+      summary: Training mode ("pay with data") status
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/TrainingStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+    put:
+      operationId: consentToTraining
+      tags: [llm]
+      summary: Consent to the current training terms
+      description: >
+        Browser session only; a token or an agent cannot consent for a person.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [consent, version]
+              properties:
+                consent: {type: boolean, enum: [true]}
+                version: {type: string, description: The current consent_version.}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/TrainingStatus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: withdrawTrainingConsent
+      tags: [llm]
+      summary: Withdraw training consent
+      parameters:
+        - name: delete_data
+          in: query
+          description: Set to 1 to also delete the collected samples.
+          schema: {type: string}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    allOf:
+                      - $ref: "#/components/schemas/TrainingStatus"
+                      - type: object
+                        properties:
+                          deleted_samples: {type: integer}
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -499,6 +950,305 @@ paths:
         "403":
           $ref: "#/components/responses/InsufficientScope"
 
+  /groups:
+    get:
+      operationId: listServerGroups
+      tags: [chat]
+      summary: Named groups (chat presets) of MCP servers visible to the caller
+      description: >
+        Needs the `chat:access` or `servers:read` scope.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: "#/components/schemas/ServerGroup"}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+    post:
+      operationId: createServerGroup
+      tags: [chat]
+      summary: Create a named group of MCP servers
+      description: >
+        Needs `chat:access` or `selections:manage`; a group shared with everybody
+        needs `chat:access` or `admin:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, server_ids]
+              properties:
+                name: {type: string, maxLength: 100}
+                scope: {type: string, enum: [private, users, all], default: private}
+                server_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: {type: integer}
+                share_with:
+                  type: array
+                  items: {type: string}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      group: {$ref: "#/components/schemas/ServerGroup"}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /groups/{groupId}:
+    parameters:
+      - {name: groupId, in: path, required: true, schema: {type: integer}}
+    put:
+      operationId: updateServerGroup
+      tags: [chat]
+      summary: Update an editable group of MCP servers
+      description: >
+        Needs `chat:access` or `selections:manage`; a group shared with everybody
+        needs `chat:access` or `admin:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string, maxLength: 100}
+                scope: {type: string, enum: [private, users, all]}
+                server_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: {type: integer}
+                share_with:
+                  type: array
+                  items: {type: string}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      group: {$ref: "#/components/schemas/ServerGroup"}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: deleteServerGroup
+      tags: [chat]
+      summary: Delete an editable group of MCP servers
+      description: >
+        Needs `chat:access` or `selections:manage`; a group shared with everybody
+        needs `chat:access` or `admin:write`.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      deleted: {type: integer}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /groups/{groupId}/prepare:
+    post:
+      operationId: prepareGroup
+      tags: [chat]
+      summary: Start the group's MCP servers and report the state of each
+      description: >
+        Returns at once; servers start in the background. Repeat the call every
+        few seconds while `pending` is true. A server which `failed` is started
+        again by a call made a minute or more later, and an idle one may be
+        stopped, so `ready` is not permanent. Servers of the group which its
+        chat leaves out are not listed. Needs the `chat:access` scope.
+      parameters:
+        - {name: groupId, in: path, required: true, schema: {type: integer}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      pending: {type: boolean}
+                      servers:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            server_id: {type: integer}
+                            name: {type: string}
+                            label: {type: string}
+                            state: {type: string, enum: [starting, ready, failed]}
+                            error: {type: string}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /chat/complete:
+    post:
+      operationId: chatCompleteWithGroup
+      tags: [chat]
+      summary: One chat step with the MCP tools of a group (no streaming)
+      description: >
+        `group` restricts the model's tools and subsequent `tool` calls to the
+        named group. An API token must pass it (also on `/chat/tool`) and needs
+        both the `chat:access` and `llm:access` scopes; only a browser session
+        may omit it and use its own server selection.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messages]
+              properties:
+                group: {type: integer, nullable: true}
+                messages:
+                  type: array
+                  items:
+                    type: object
+                    required: [role, content]
+                    properties:
+                      role: {type: string, enum: [user, assistant, tool]}
+                      content: {type: string}
+                      tool_calls: {type: array, items: {type: object}}
+                      tool_call_id: {type: string}
+                model: {type: string}
+                servers: {type: array, items: {type: integer}, nullable: true}
+                reasoning: {type: string}
+                skills: {type: array, items: {type: string}}
+                chat_id: {type: string}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [message]
+                    properties:
+                      message:
+                        type: object
+                        properties:
+                          role: {type: string}
+                          content: {type: string}
+                          tool_calls: {type: array, items: {type: object}}
+                      tools: {type: object}
+                      note: {type: string}
+                      model: {type: string}
+                      reasoning: {type: string}
+                      tool_servers: {type: array, items: {type: integer}, nullable: true}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          description: Context overflow
+        "502":
+          description: Upstream LLM error
+
+  /chat/tool:
+    post:
+      operationId: chatCallTool
+      tags: [chat]
+      summary: Execute one tool returned by /chat/complete in the group's scope
+      description: >
+        The client asks the user before calling it. A persistent approval
+        (`always_approve`) is refused; it can only be given in the web chat.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                group: {type: integer, nullable: true}
+                name: {type: string}
+                arguments: {oneOf: [{type: object}, {type: string}]}
+                servers: {type: array, items: {type: integer}, nullable: true}
+                chat_id: {type: string}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      content: {type: string}
+                      is_error: {type: boolean}
+                      artifacts: {type: array, items: {type: object}}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /me/llm/usage:
     get:
       operationId: getMyLlmUsage
@@ -535,7 +1285,7 @@ paths:
         - {name: month, in: query, schema: {type: string, example: "2026-12"}}
         - {name: from, in: query, schema: {type: string, format: date}}
         - {name: to, in: query, description: exclusive, schema: {type: string, format: date}}
-        - {name: group_by, in: query, schema: {type: string, enum: [user, model, client, day, month]}}
+        - {name: group_by, in: query, schema: {type: string, enum: [user, model, client, day, month, backend]}}
         - {name: user_id, in: query, schema: {type: integer}}
         - {name: usd_czk, in: query, schema: {type: number}}
       responses:
@@ -553,6 +1303,99 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /admin/llm/backends:
+    get:
+      operationId: listAdminLlmBackends
+      tags: [llm]
+      summary: The local llama.cpp backends of the LLM gateway (admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: "#/components/schemas/LlmBackend"}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+    post:
+      operationId: createAdminLlmBackend
+      tags: [llm]
+      summary: Add a backend (admin); run `llm sync` to read its models
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: "#/components/schemas/LlmBackendInput"}
+                - {type: object, required: [name, base_url]}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {$ref: "#/components/schemas/LlmBackend"}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+
+  /admin/llm/backends/{name}:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+    put:
+      operationId: updateAdminLlmBackend
+      tags: [llm]
+      summary: Change a backend (admin); missing fields keep their value
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LlmBackendInput"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {$ref: "#/components/schemas/LlmBackend"}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteAdminLlmBackend
+      tags: [llm]
+      summary: Remove a backend (admin)
+      responses:
+        "200":
+          description: OK
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InsufficientScope"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /admin/llm/models:
     get:
@@ -722,6 +1565,41 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+
+  /admin/instances:
+    get:
+      operationId: listAdminInstances
+      tags: [admin-servers]
+      summary: List every user's private instances
+      parameters:
+        - name: user_id
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /admin/instances/{instanceId}:
+    delete:
+      operationId: deleteAdminInstance
+      tags: [admin-servers]
+      summary: Delete any user's private instance
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found
 
   /admin/servers/{serverId}:
     get:
@@ -937,6 +1815,52 @@ paths:
       summary: List a user's saved chats (admin)
       parameters:
         - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: deleteAdminUserChats
+      tags: [admin-users]
+      summary: Delete a user's saved chats with their files (admin)
+      description: scope=expired applies the user's retention setting; scope=all deletes every saved chat.
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum: [expired, all]
+            default: expired
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: integer
+                  freed_bytes:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/chat-storage:
+    get:
+      operationId: getAdminChatStorage
+      tags: [admin-users]
+      summary: Chat history and file storage per user (admin)
       responses:
         "200":
           description: OK
@@ -1193,6 +2117,56 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/UserDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/training/export:
+    get:
+      operationId: exportTrainingSamples
+      tags: [admin-users]
+      summary: Export all collected training samples (admin)
+      description: >
+        JSON lines. Needs a recent password re-entry in a browser session.
+      parameters:
+        - name: since
+          in: query
+          schema: {type: string, format: date}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/x-ndjson:
+              schema: {type: string}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/users/{userId}/training-samples:
+    delete:
+      operationId: deleteAdminUserTrainingSamples
+      tags: [admin-users]
+      summary: Delete a user's training samples (admin)
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      deleted_samples: {type: integer}
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1677,6 +2651,36 @@ components:
             $ref: "#/components/schemas/ErrorEnvelope"
 
   schemas:
+    RequestTimeout:
+      type: object
+      properties:
+        server_id:
+          type: integer
+        request_timeout:
+          type: number
+          nullable: true
+          description: The user's own value, null when inherited.
+        effective:
+          type: number
+          description: >
+            Seconds a request on the server's own URL waits. Inside the aggregate a server
+            without any value of its own waits longer (the aggregate's backend timeout).
+        source:
+          type: string
+          enum: [user, server, default]
+        maximum:
+          type: number
+          description: Largest value a user may set.
+    TrainingStatus:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        allowed: {type: boolean}
+        active: {type: boolean}
+        consent_version: {type: string}
+        consented_version: {type: string, nullable: true}
+        consented_at: {type: string, format: date-time, nullable: true}
+        samples: {type: integer}
     LlmPricing:
       type: object
       description: Price per million tokens (Cline's `pricing` unit).
@@ -1687,6 +2691,25 @@ components:
         cacheWrite: {type: number}
         currency: {type: string, example: USD}
         unit: {type: string, example: 1M tokens}
+    ServerGroup:
+      type: object
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        scope: {type: string, enum: [private, users, all]}
+        owner: {type: string, nullable: true}
+        mine: {type: boolean}
+        editable: {type: boolean}
+        server_ids: {type: array, items: {type: integer}}
+        server_names: {type: array, items: {type: string}}
+        unavailable: {type: integer}
+        inactive_server_names:
+          type: array
+          items: {type: string}
+          description: servers of the group its chat leaves out (not subscribed, or over the chat's server limit)
+        aggregate_url: {type: string}
+        shared_with: {type: array, items: {type: string}}
+
     LlmModel:
       type: object
       properties:
@@ -1738,6 +2761,31 @@ components:
         completion_tokens: {type: integer}
         cost_usd: {type: number}
         cost_czk: {type: number}
+    LlmBackendInput:
+      type: object
+      properties:
+        name: {type: string, description: "only when creating"}
+        base_url: {type: string, example: "http://10.0.0.2:8080/v1"}
+        api_key: {type: string, writeOnly: true, description: "\"\" removes the stored key"}
+        timeout: {type: number, nullable: true, description: "seconds; null = LLM_UPSTREAM_TIMEOUT"}
+        max_parallel: {type: integer, minimum: 1, description: "calls it works on at once (llama-server --parallel)"}
+        priority: {type: integer, description: "lower is preferred when load is equal"}
+        enabled: {type: boolean}
+    LlmBackend:
+      type: object
+      properties:
+        name: {type: string}
+        base_url: {type: string}
+        api_key_configured: {type: boolean}
+        timeout: {type: number, nullable: true}
+        max_parallel: {type: integer}
+        priority: {type: integer}
+        enabled: {type: boolean}
+        from_env: {type: boolean, description: "configured by LLM_UPSTREAM_*"}
+        models: {type: array, items: {type: string}}
+        inflight: {type: integer}
+        last_sync_at: {type: string, nullable: true, format: date-time}
+        last_error: {type: string, nullable: true}
     LlmUsageSummary:
       type: object
       properties:
@@ -2286,6 +3334,7 @@ components:
             - admin_change
             - login
             - login_failed
+            - skills_download
         result:
           type: string
           enum: [success, error]

@@ -1,13 +1,15 @@
 import json
+import re
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
-from mcprack import health, monitoring, user_proxy
+from mcprack import health, llm_gateway, monitoring, secret_store, user_proxy
 from mcprack.extensions import db
-from mcprack.models import McpServer, User
+from mcprack.models import LlmBackend, McpServer, User
 
 
 @pytest.fixture(autouse=True)
@@ -327,7 +329,7 @@ def test_resolve_server_envs_uses_one_unlock_and_one_list_for_all_servers(app):
 
     def srv(i, name):
         return SimpleNamespace(
-            id=i, name=name, env_config={"E": name}, vault_item=f"MCP-{name}",
+            id=i, name=name, env_config={"E": name}, vault_item=f"MCP-{name}", user_vault_item=f"MCP-{name}",
             vault_item_id=None, env_var_names=["PW"], url=None, auth_env_key=None,
         )
 
@@ -352,3 +354,117 @@ def test_resolve_server_envs_uses_one_unlock_and_one_list_for_all_servers(app):
     assert out[2] == {"E": "b", "PW": "22"}  # per-user override wins
     assert out[3] == {"E": "c"}              # no vault item: empty, no extra lookup
     assert servers[0].vault_item_id == "ida" and servers[2].vault_item_id is None
+
+
+# --- LLM engines ----------------------------------------------------------------------------
+
+
+def _backend(name, url, **kw):
+    row = LlmBackend(name=name, base_url=url, **kw)
+    db.session.add(row)
+    db.session.commit()
+    return row
+
+
+def _models(up, path):
+    if "down" in up["base_url"]:
+        raise OSError("connection refused")
+    return {"data": [{"id": "m1"}, {"id": "m2"}]}
+
+
+@pytest.fixture
+def no_env_llm(app, monkeypatch):
+    """Only what the test configures, and no real network traffic."""
+    app.config.update(LLM_UPSTREAM_BASE_URL="", LLM_OPENROUTER_API_KEY="", LLM_OPENROUTER_API_KEY_FILE="",
+                      RECOMMENDED_LLM_BASE_URL="", RECOMMENDED_LLM_MODEL="")
+    monkeypatch.setattr(llm_gateway, "_upstream_get", _models)
+    return app
+
+
+def test_check_llm_reports_up_and_down_but_not_disabled(no_env_llm):
+    _backend("good", "http://good.example/v1")
+    _backend("bad", "http://down.example/v1")
+    _backend("off", "http://down.example/off", enabled=False)
+    results = {r["id"]: r for r in monitoring.check_llm(no_env_llm)}
+    assert set(results) == {"backend-good", "backend-bad"}
+    assert (results["backend-good"]["ok"], results["backend-good"]["models"]) == (True, 2)
+    assert results["backend-bad"]["ok"] is False
+    assert "connection refused" in results["backend-bad"]["error"]
+
+
+def test_check_llm_reports_env_backend_without_secrets(no_env_llm):
+    no_env_llm.config.update(LLM_UPSTREAM_BASE_URL="http://user:pw@down.example/v1",
+                             LLM_UPSTREAM_API_KEY="sk-very-secret")
+    [result] = monitoring.check_llm(no_env_llm)
+    assert result["base_url"] == "http://down.example/v1"
+    assert "sk-very-secret" not in json.dumps(result) and "pw@" not in json.dumps(result)
+
+
+def test_check_llm_reports_backend_with_unreadable_key(no_env_llm):
+    _backend("locked", "http://good.example/v1", api_key_encrypted="garbage")
+    with patch("mcprack.llm_backends.api_key", side_effect=secret_store.SecretStoreError("bad key")):
+        [result] = monitoring.check_llm(no_env_llm)
+    assert (result["id"], result["ok"]) == ("backend-locked", False)
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("http://down.example/v1", ["recommended"]),
+    ("http://127.0.0.1:11434/v1", []),
+    ("http://localhost:11434/v1", []),
+])
+def test_check_llm_recommended(no_env_llm, url, expected):
+    no_env_llm.config.update(RECOMMENDED_LLM_BASE_URL=url, RECOMMENDED_LLM_MODEL="m1")
+    assert [r["id"] for r in monitoring.check_llm(no_env_llm)] == expected
+
+
+def test_check_llm_does_not_repeat_the_recommended_backend(no_env_llm):
+    no_env_llm.config.update(LLM_UPSTREAM_BASE_URL="http://good.example/v1",
+                             RECOMMENDED_LLM_BASE_URL="http://good.example/v1/", RECOMMENDED_LLM_MODEL="m1")
+    assert len(monitoring.check_llm(no_env_llm)) == 1
+
+
+def _refreshed(app, tmp_path):
+    with patch("mcprack.monitoring._snapshot_paths",
+               return_value=(tmp_path / "m.json", tmp_path / "m.lock")):
+        monitoring._refresh(app, open(tmp_path / "m.lock", "w"))
+    return json.loads((tmp_path / "m.json").read_text())
+
+
+def test_refresh_keeps_llm_when_server_probing_fails(app, tmp_path):
+    down = [{"id": "backend-x", "ok": False}]
+    with patch("mcprack.monitoring.check_servers", side_effect=RuntimeError("no monitoring user")), \
+         patch("mcprack.monitoring.check_llm", return_value=down):
+        snapshot = _refreshed(app, tmp_path)
+    assert (snapshot["llm"], snapshot["llm_failed"]) == (down, 1)
+    assert "no monitoring user" in snapshot["error"]
+
+
+def test_refresh_keeps_servers_when_llm_check_fails(app, tmp_path):
+    servers = {"generated_at": 1, "servers": [{"id": 1}], "total": 1, "failed": 0}
+    with patch("mcprack.monitoring.check_servers", return_value=dict(servers)), \
+         patch("mcprack.monitoring.check_llm", side_effect=OSError("key file")):
+        snapshot = _refreshed(app, tmp_path)
+    assert (snapshot["total"], snapshot["llm"], snapshot["llm_failed"]) == (1, [], 0)
+    assert "key file" in snapshot["llm_error"]
+
+
+def test_zabbix_template_is_consistent():
+    text = (Path(__file__).parent.parent / "zabbix" / "template_mcprack.yaml").read_text()
+    uuids = re.findall(r"uuid: (\S+)", text)
+    assert len(uuids) == len(set(uuids))
+    keys = set(re.findall(r"key: '?([^'\n]+?)'?\n", text))
+    for key in re.findall(r"/MCPrack by HTTP/(mcprack\.[^,)]+)", text):
+        assert key in keys
+
+
+@pytest.mark.parametrize("base_url, api_key, secret", [
+    ("http://bob:s3cretpw@127.0.0.1/v1", "", "s3cretpw"),
+    ("http://127.0.0.1:9/v1", "sk-secret\nkey", "sk-secret"),
+])
+def test_llm_check_error_never_quotes_a_secret(app, base_url, api_key, secret):
+    up = {"base_url": base_url, "api_key": api_key, "timeout": 2.0, "headers": {}}
+    with app.app_context():
+        check = llm_gateway._check_upstream("x", up)
+    assert check["ok"] is False
+    assert check["error"] == "invalid URL or API key format"
+    assert secret not in check["error"]

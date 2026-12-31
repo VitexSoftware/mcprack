@@ -16,6 +16,10 @@ zabbix_export:
         result each. A server whose backend crashed - the relay still answers 200
         but serves no tools - shows up there as ok=0.
 
+        The same report lists every configured LLM engine (enabled backends,
+        OpenRouter, the recommended LLM); an engine that does not list its models
+        raises a trigger.
+
         Setup on the mcprack host: set MONITORING_TOKEN and MONITORING_USER_ID in
         the service environment, then set {$MCPRACK.URL} and the secret macro
         {$MCPRACK.MONITOR_TOKEN} on the Zabbix host.
@@ -259,6 +263,110 @@ zabbix_export:
               tags:
                 - tag: component
                   value: mcprack
+        - uuid: 4685b7d9f24f47d2a7eabf517d1f2772
+          name: 'mcprack LLM engine discovery'
+          type: DEPENDENT
+          key: mcprack.llm.discovery
+          delay: '0'
+          lifetime: 7d
+          master_item:
+            key: mcprack.servers.raw
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.llm
+              error_handler: CUSTOM_VALUE
+              error_handler_params: '[]'
+          lld_macro_paths:
+            - lld_macro: '{#LLMID}'
+              path: $.id
+            - lld_macro: '{#LLMNAME}'
+              path: $.name
+            - lld_macro: '{#LLMURL}'
+              path: $.base_url
+          item_prototypes:
+            - uuid: 86e21d1f23ad4dcd85febd30443247f2
+              name: 'LLM engine {#LLMNAME}: status'
+              type: DEPENDENT
+              key: 'mcprack.llm.ok[{#LLMID}]'
+              delay: '0'
+              history: 30d
+              description: '1 = GET <base_url>/models answered with a model list, 0 = it did not.'
+              valuemap:
+                name: 'mcprack LLM status'
+              master_item:
+                key: mcprack.servers.raw
+              preprocessing:
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var e = (JSON.parse(value).llm || []).filter(function (x) { return x.id === '{#LLMID}'; })[0];
+                      if (!e) throw 'engine not in report';
+                      return e.ok ? 1 : 0;
+                  error_handler: DISCARD_VALUE
+              tags:
+                - tag: component
+                  value: llm
+              trigger_prototypes:
+                - uuid: 155af0fe88d646a1afb4a589daa4a1c6
+                  expression: 'max(/MCPrack by HTTP/mcprack.llm.ok[{#LLMID}],#2)=0'
+                  name: 'LLM engine {#LLMNAME} ({#LLMURL}) is unavailable on {HOST.NAME}'
+                  priority: HIGH
+                  description: >
+                    A configured LLM engine did not list its models in two reports in a
+                    row. Details: item "LLM engine {#LLMNAME}: last error". An engine
+                    stopped on purpose should be disabled in mcprack (Source LLM).
+            - uuid: 390ff491e5bf4a93bdd1f355353a638c
+              name: 'LLM engine {#LLMNAME}: models listed'
+              type: DEPENDENT
+              key: 'mcprack.llm.models[{#LLMID}]'
+              delay: '0'
+              history: 30d
+              master_item:
+                key: mcprack.servers.raw
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.llm[?(@.id=="{#LLMID}")].models.first()'
+                  error_handler: DISCARD_VALUE
+              tags:
+                - tag: component
+                  value: llm
+            - uuid: 65b94957a75644c39fd138f4a230a3f0
+              name: 'LLM engine {#LLMNAME}: latency'
+              type: DEPENDENT
+              key: 'mcprack.llm.latency[{#LLMID}]'
+              delay: '0'
+              history: 30d
+              units: ms
+              master_item:
+                key: mcprack.servers.raw
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.llm[?(@.id=="{#LLMID}")].latency_ms.first()'
+                  error_handler: DISCARD_VALUE
+              tags:
+                - tag: component
+                  value: llm
+            - uuid: 272a68eeb654459cb74c63643346230e
+              name: 'LLM engine {#LLMNAME}: last error'
+              type: DEPENDENT
+              key: 'mcprack.llm.error[{#LLMID}]'
+              delay: '0'
+              history: 30d
+              trends: '0'
+              value_type: TEXT
+              master_item:
+                key: mcprack.servers.raw
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.llm[?(@.id=="{#LLMID}")].error.first()'
+                  error_handler: DISCARD_VALUE
+              tags:
+                - tag: component
+                  value: llm
       valuemaps:
         - uuid: 776a281d8f4944d5a3cf7050215cb164
           name: 'mcprack server status'
@@ -269,6 +377,13 @@ zabbix_export:
               newvalue: OK
             - value: '2'
               newvalue: 'Not configured'
+        - uuid: 455c5b2458d747aeaa2a3c7b2c94d7e9
+          name: 'mcprack LLM status'
+          mappings:
+            - value: '0'
+              newvalue: Unavailable
+            - value: '1'
+              newvalue: OK
     - uuid: e3f52821e8c0487c890654510bb08cb3
       template: 'MCPrack service by Zabbix agent'
       name: 'MCPrack service by Zabbix agent'

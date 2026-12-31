@@ -48,6 +48,17 @@ connects to it, so this isn't something a public admin account should be able
 to change), while catalog browsing/selection/config download keep working
 normally. Restart the service after changing this.
 
+### Branding (optional)
+
+Replace the bundled caterpillar mascot with your own artwork:
+
+    MASCOT_IMAGE=/static/my-mascot.png       # default: /static/caterpillar-small.png
+    MASCOT_HERO_IMAGE=/static/my-hero.png    # default: /static/caterpillar-hero.png
+
+The values are used directly as the `<img src>`. Files referenced as
+`/static/<file>` belong in `/usr/lib/mcprack/mcprack/static/`; empty values
+fall back to the bundled images.
+
 ### Exposing mcprack to the public internet
 
 By default mcprack is intranet-oriented. To run it as an internet-facing
@@ -391,18 +402,16 @@ when `OAUTH_ENABLED=true`, served by `mcprack.service` itself, no
 separate proxy service to install or enable).
 
 The first time a user's client actually connects to that URL, mcprack spawns
-a dedicated `fastmcp` subprocess for that (user, server) pair on demand,
+a dedicated proxy subprocess (`python3 -m mcprack.stdio_proxy`) for that (user, server) pair on demand,
 resolving that user's credentials (their own override if they've set one,
 otherwise the admin's default) at that exact moment — not when the config
 was downloaded. Each user gets their own isolated instance of a server, even
 if several users have it selected at once. Idle instances (no traffic for 15
 minutes) are cleaned up automatically; see Admin → Proxy instances for a live
 list, and `python3-fastmcp` must be installed (see Recommends in
-`debian/control`) for this to work. mcprack finds the binary itself —
-`FASTMCP_BIN` if set, otherwise `PATH`, otherwise `/usr/bin/fastmcp` — and
-reports a spawn failure naming the package when none of those is executable.
-Set `FASTMCP_BIN` in `/etc/mcprack/env` only for a fastmcp outside the
-system path (e.g. in a virtualenv).
+`debian/control`) for this to work.
+Clients of both MCP eras may use one instance at once: each era gets its own
+server subprocess, and one not used lately is closed after a minute.
 
 Cold-spawn timing is tunable via two env vars (see `user_proxy.py`):
 

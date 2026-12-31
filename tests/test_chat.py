@@ -10,7 +10,7 @@ from flask_babel import refresh
 
 from mcprack import chat, probe
 from mcprack.extensions import db
-from mcprack.models import AuditLogEntry, ChatToolApproval, McpServer, User, UserServerPermission, UserServerSelection
+from mcprack.models import AuditLogEntry, ChatHistory, ChatToolApproval, McpServer, User, UserServerPermission, UserServerSelection, Skill
 
 PW = "erin-long-password-1"
 LLM = {"RECOMMENDED_LLM_BASE_URL": "http://llm.test:8080/v1", "RECOMMENDED_LLM_MODEL": "qwen"}
@@ -98,10 +98,113 @@ def test_complete_sends_system_prompt_model_and_the_users_tools(client, erin):
     assert payload["messages"][0]["role"] == "system"
     assert payload["messages"][1:] == [{"role": "user", "content": "hi"}]
     names = [t["function"]["name"] for t in payload["tools"]]
-    assert names == ["zabbix_host_get", "zabbix_host_delete_"]  # server-prefixed, made OpenAI-safe
+    # server-prefixed, made OpenAI-safe, plus the chat's own file tools
+    assert names[:2] == ["zabbix_host_get", "zabbix_host_delete_"]
+    assert {
+        "mcprack_files_list", "mcprack_files_read", "mcprack_files_write",
+        "mcprack_resources_list", "mcprack_resources_read",
+    } <= set(names)
     # tools come from the caller's own chat relay of that server (PUBLIC_BASE_URL)
     url, method, _ = erin["calls"]["mcp"][0]
     assert method == "tools/list" and url.startswith("https://mcprack.example.com/proxy/mcp/chat/")
+
+
+def _enable_skills(app, *slugs):
+    with app.app_context():
+        db.session.add_all([Skill(slug=slug, enabled=True) for slug in slugs])
+        db.session.commit()
+
+
+def test_complete_includes_only_requested_skill_in_system_prompt(app, client, erin, tmp_path):
+    skill = tmp_path / "skills" / "api-design"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text(
+        "---\nname: api-design\ndescription: API design guidance\n---\n\n"
+        "# Contract first\nUse stable interfaces.\n",
+        encoding="utf-8",
+    )
+    other_skill = tmp_path / "skills" / "code-review"
+    other_skill.mkdir()
+    (other_skill / "SKILL.md").write_text(
+        "---\nname: code-review\ndescription: Review code\n---\n\n"
+        "Unselected review instructions.\n",
+        encoding="utf-8",
+    )
+    _enable_skills(app, "api-design")
+    app.config["SKILLS_DIR"] = str(tmp_path)
+    _login(client)
+
+    response = client.post(
+        "/chat/api/complete",
+        json={"messages": [{"role": "user", "content": "Design an API"}], "skills": ["api-design"]},
+    )
+
+    assert response.status_code == 200
+    system = erin["calls"]["llm"][-1]["messages"][0]["content"]
+    assert "# Contract first\nUse stable interfaces." in system
+    assert "API design guidance" not in system
+    assert "Unselected review instructions." not in system
+
+
+def test_complete_rejects_unknown_skill_ids(app, client, erin, tmp_path):
+    app.config["SKILLS_DIR"] = str(tmp_path)
+    _login(client)
+
+    response = client.post(
+        "/chat/api/complete",
+        json={"messages": [{"role": "user", "content": "Hello"}], "skills": ["not-installed"]},
+    )
+
+    assert response.status_code == 400
+    assert erin["calls"]["llm"] == []
+
+
+def test_context_estimate_includes_selected_skill_instructions(app, client, erin, tmp_path):
+    skill = tmp_path / "skills" / "api-design"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text(
+        "---\nname: api-design\ndescription: API design guidance\n---\n\n"
+        + ("Use stable interfaces. " * 100),
+        encoding="utf-8",
+    )
+    _enable_skills(app, "api-design")
+    app.config["SKILLS_DIR"] = str(tmp_path)
+    _login(client)
+
+    baseline = client.post("/chat/api/context", json={"messages": []}).get_json()["used"]
+    selected = client.post(
+        "/chat/api/context", json={"messages": [], "skills": ["api-design"]}
+    ).get_json()["used"]
+
+    assert selected > baseline
+
+
+def test_chat_page_lists_installed_skills_for_selection(app, client, erin, tmp_path):
+    skill = tmp_path / "skills" / "api-design"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text(
+        "---\nname: api-design\ndescription: API design guidance\n---\n\nInstructions.",
+        encoding="utf-8",
+    )
+    _enable_skills(app, "api-design")
+    app.config["SKILLS_DIR"] = str(tmp_path)
+    _login(client)
+
+    html = client.get("/chat/").get_data(as_text=True)
+
+    assert 'id="chat-skills"' in html
+    assert 'value="api-design"' in html
+    assert "API design guidance" in html
+
+
+def test_chat_stays_available_when_skills_directory_is_missing(app, client, erin, tmp_path):
+    app.config["SKILLS_DIR"] = str(tmp_path / "not-installed")
+    _login(client)
+
+    html = client.get("/chat/").get_data(as_text=True)
+
+    assert 'id="chat"' in html
+    assert 'id="chat-skills"' not in html
 
 
 def test_server_strip_payload_contains_status_icon_card_and_tool_identity(app, client, erin):
@@ -175,7 +278,8 @@ def test_tool_limit_reports_omissions_and_can_be_increased(app, client, erin, mo
     assert "omitted" in client.get("/chat/api/tools").get_json()["note"]
     reply = client.post("/chat/api/complete", json={"messages": [{"role": "user", "content": "hi"}]}).get_json()
     assert "omitted" in reply["note"]
-    assert len(erin["calls"]["llm"][-1]["tools"]) == 2
+    sent = [t["function"]["name"] for t in erin["calls"]["llm"][-1]["tools"]]
+    assert [name for name in sent if name.startswith("alpha_")] == ["alpha_one", "alpha_two"]
 
     app.config["CHAT_MAX_TOOLS"] = 3
     servers = client.get("/chat/api/servers").get_json()
@@ -183,7 +287,8 @@ def test_tool_limit_reports_omissions_and_can_be_increased(app, client, erin, mo
     assert servers["note"] is None
     assert any(tool["name"] == "zabbix_problem" for tool in servers["tools"])
     client.post("/chat/api/complete", json={"messages": [{"role": "user", "content": "hi"}]})
-    assert len(erin["calls"]["llm"][-1]["tools"]) == 3
+    sent = [t["function"]["name"] for t in erin["calls"]["llm"][-1]["tools"]]
+    assert len([name for name in sent if name.startswith(("alpha_", "zabbix_"))]) == 3
 
 
 def test_tool_list_warns_when_page_limit_is_exceeded(monkeypatch):
@@ -346,13 +451,176 @@ def test_chat_artifacts_are_private_and_resolvable_for_tools(app, client, erin, 
     })
     assert response.status_code == 200
     resolved = seen[-1]["arguments"]["image_path"]
-    assert resolved.endswith(artifact["id"])
+    assert resolved.endswith(f"/{chat_id}/source.png")
 
     download = client.get(f"/chat/api/artifacts/{chat_id}/{artifact['id']}")
     assert download.status_code == 200 and download.data == b"source image"
 
     with app.test_client() as other:
         assert other.get(f"/chat/api/artifacts/{chat_id}/{artifact['id']}").status_code == 302
+
+    client.post("/chat/api/tool", json={
+        "name": "zabbix_host_get",
+        "arguments": {"image_path": "artifact:" + artifact["id"]},
+        "chat_id": chat_id,
+        "artifact_ids": [artifact["id"]],
+    })
+    assert seen[-1]["arguments"]["image_path"].endswith(f"/{chat_id}/source.png")
+
+
+def test_attached_text_file_reaches_the_llm_as_content(app, client, erin):
+    _login(client)
+    chat_id = "55555555-5555-4555-8555-555555555555"
+    uploaded = client.post(
+        "/chat/api/artifacts/upload",
+        data={"chat_id": chat_id, "file": (BytesIO(b"line one\nline two"), "notes.txt")},
+        content_type="multipart/form-data",
+    )
+    artifact = uploaded.get_json()["artifact"]
+    response = client.post("/chat/api/complete", json={
+        "messages": [{"role": "user", "content": "summarize", "artifact_ids": [artifact["id"]]}],
+        "chat_id": chat_id,
+        "artifact_ids": [artifact["id"]],
+    })
+    assert response.status_code == 200
+    user = erin["calls"]["llm"][-1]["messages"][-1]
+    assert user["role"] == "user" and "artifact_ids" not in user
+    assert "line one\nline two" in user["content"]
+    assert artifact["id"] in user["content"]
+
+    # an older message keeps its text only: content is inlined once, for the
+    # latest message, and the model re-reads a file with the chat file tools
+    erin["calls"]["llm"].clear()
+    client.post("/chat/api/complete", json={
+        "messages": [
+            {"role": "user", "content": "first", "artifact_ids": [artifact["id"]]},
+            {"role": "assistant", "content": "ok"},
+            {"role": "user", "content": "again"},
+        ],
+        "chat_id": chat_id,
+        "artifact_ids": [artifact["id"]],
+    })
+    sent = erin["calls"]["llm"][-1]["messages"]
+    assert "line one" not in sent[1]["content"]
+    assert all("artifact_ids" not in message for message in sent)
+
+
+def test_attached_image_becomes_content_part_for_vision_model(app, client, erin):
+    app.config["RECOMMENDED_LLM_SUPPORTS_VISION"] = "true"
+    _login(client)
+    chat_id = "56565656-5656-4565-8565-565656565656"
+    uploaded = client.post(
+        "/chat/api/artifacts/upload",
+        data={"chat_id": chat_id, "file": (BytesIO(b"png bytes"), "picture.png")},
+        content_type="multipart/form-data",
+    )
+    artifact = uploaded.get_json()["artifact"]
+    client.post("/chat/api/complete", json={
+        "messages": [{"role": "user", "content": "what is this?", "artifact_ids": [artifact["id"]]}],
+        "chat_id": chat_id,
+        "artifact_ids": [artifact["id"]],
+    })
+    user = erin["calls"]["llm"][-1]["messages"][-1]
+    assert isinstance(user["content"], list)
+    assert user["content"][0]["type"] == "text"
+    assert user["content"][1]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+def test_attached_svg_is_text_for_the_model_and_downloaded_not_served_inline(app, client, erin):
+    app.config["RECOMMENDED_LLM_SUPPORTS_VISION"] = "true"
+    _login(client)
+    chat_id = "58585858-5858-4585-8585-585858585858"
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>'
+    uploaded = client.post(
+        "/chat/api/artifacts/upload",
+        data={"chat_id": chat_id, "file": (BytesIO(svg), "icon.svg")},
+        content_type="multipart/form-data",
+    )
+    artifact = uploaded.get_json()["artifact"]
+    assert artifact["mime_type"] == "image/svg+xml"
+    client.post("/chat/api/complete", json={
+        "messages": [{"role": "user", "content": "describe", "artifact_ids": [artifact["id"]]}],
+        "chat_id": chat_id,
+        "artifact_ids": [artifact["id"]],
+    })
+    user = erin["calls"]["llm"][-1]["messages"][-1]
+    # SVG is XML text: it goes into the prompt, not as an image part
+    assert isinstance(user["content"], str) and "<svg" in user["content"]
+    download = client.get(artifact["url"])
+    assert download.data == svg
+    assert download.headers["Content-Disposition"].startswith("attachment")
+
+    png = client.post(
+        "/chat/api/artifacts/upload",
+        data={"chat_id": chat_id, "file": (BytesIO(b"png bytes"), "picture.png")},
+        content_type="multipart/form-data",
+    ).get_json()["artifact"]
+    inline = client.get(png["url"])
+    assert inline.data == b"png bytes"
+    assert not inline.headers["Content-Disposition"].startswith("attachment")
+
+
+def test_attached_artifact_ids_are_validated(client, erin):
+    _login(client)
+    response = client.post("/chat/api/complete", json={
+        "messages": [{"role": "user", "content": "x", "artifact_ids": ["not-a-uuid"]}],
+    })
+    assert response.status_code == 400
+
+
+def test_builtin_chat_file_tools_write_list_and_read(app, client, erin):
+    _login(client)
+    chat_id = "66666666-6666-4666-8666-666666666666"
+    written = client.post("/chat/api/tool", json={
+        "name": "mcprack_files_write",
+        "arguments": {"name": "report.md", "mime_type": "text/markdown", "content": "# Report"},
+        "chat_id": chat_id,
+    })
+    assert written.status_code == 200
+    payload = written.get_json()
+    assert payload["is_error"] is False
+    artifact = payload["artifacts"][0]
+    assert payload["content"].startswith("[Artifact: report.md")
+    assert client.get(artifact["url"]).data == b"# Report"
+
+    listed = client.post("/chat/api/tool", json={
+        "name": "mcprack_files_list", "arguments": {}, "chat_id": chat_id,
+    }).get_json()
+    assert artifact["id"] in listed["content"]
+    read = client.post("/chat/api/tool", json={
+        "name": "mcprack_files_read", "arguments": {"artifact_id": artifact["id"]}, "chat_id": chat_id,
+    }).get_json()
+    assert read["content"] == "# Report"
+
+
+def test_builtin_resource_tools_read_from_mcp_server(app, client, erin, monkeypatch):
+    def resource_rpc(url, method, params=None, **kwargs):
+        if method == "tools/list":
+            return {"tools": TOOLS}
+        if method == "resources/list":
+            return {"resources": [{"uri": "res://a", "name": "A", "mimeType": "text/plain"}]}
+        if method == "resources/read":
+            assert params == {"uri": "res://a"}
+            return {"contents": [
+                {"uri": "res://a", "mimeType": "text/plain", "text": "hello resource"},
+                {"uri": "res://b", "mimeType": "image/png", "blob": "aGVsbG8="},
+            ]}
+        raise AssertionError(method)
+
+    monkeypatch.setattr(probe, "rpc", resource_rpc)
+    _login(client)
+    chat_id = "77777777-7777-4777-8777-777777777777"
+    listed = client.post("/chat/api/tool", json={
+        "name": "mcprack_resources_list", "arguments": {"server": "zabbix"}, "chat_id": chat_id,
+    }).get_json()
+    assert "res://a" in listed["content"]
+    read = client.post("/chat/api/tool", json={
+        "name": "mcprack_resources_read", "arguments": {"server": "zabbix", "uri": "res://a"},
+        "chat_id": chat_id,
+    }).get_json()
+    assert "hello resource" in read["content"]
+    assert read["artifacts"][0]["mime_type"] == "image/png"
+    assert client.get(read["artifacts"][0]["url"]).data == b"hello"
 
 
 def test_chat_artifact_quota_applies_across_user_chats(app, client, erin):
@@ -452,6 +720,301 @@ def test_admin_can_list_and_delete_saved_chat(app, client, erin):
     assert client.delete(
         f"/api/v1/admin/users/{erin['user']}/chats/{chat_id}"
     ).status_code == 204
+
+
+def test_saved_chat_keeps_group_and_resumes_after_sign_in(app, client, erin):
+    _login(client)
+    chat_id = "66666666-6666-4666-8666-666666666666"
+    saved = client.put(
+        f"/chat/api/history/{chat_id}",
+        json={
+            "title": "Grouped",
+            "messages": [{"role": "user", "content": "hello"}],
+            "preset": 7,
+            "servers": [3, 5, 3],
+        },
+    )
+    assert saved.status_code == 200
+    listed = client.get("/chat/api/history").get_json()
+    assert listed["active_chat_id"] == chat_id
+    assert listed["chats"][0]["preset_id"] == 7
+    assert listed["chats"][0]["servers"] == [3, 5]
+    restored = client.get(f"/chat/api/history/{chat_id}").get_json()
+    assert restored["chat"]["preset_id"] == 7
+    assert restored["chat"]["servers"] == [3, 5]
+
+    client.get("/logout")
+    _login(client)
+    assert client.get("/chat/api/history").get_json()["active_chat_id"] == chat_id
+
+
+def test_saved_chat_revision_guards_concurrent_tabs(app, client, erin):
+    _login(client)
+    chat_id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    first = client.put(f"/chat/api/history/{chat_id}", json={
+        "messages": [{"role": "user", "content": "hello"}]})
+    assert first.status_code == 200
+    revision = first.get_json()["chat"]["revision"]
+    assert revision == 1
+
+    updated = client.put(f"/chat/api/history/{chat_id}", json={
+        "revision": revision,
+        "messages": [
+            {"role": "user", "content": "hello"},
+            {"role": "assistant", "content": "Done"},
+        ],
+    })
+    assert updated.status_code == 200
+    assert updated.get_json()["chat"]["revision"] == revision + 1
+
+    # A second tab that still holds the old revision must not overwrite it.
+    stale = client.put(f"/chat/api/history/{chat_id}", json={
+        "revision": revision,
+        "messages": [{"role": "user", "content": "stale tab"}],
+    })
+    assert stale.status_code == 409
+    conflict = stale.get_json()
+    assert conflict["conflict"] is True
+    assert conflict["chat"]["revision"] == revision + 1
+    assert conflict["messages"][1]["content"] == "Done"
+
+    restored = client.get(f"/chat/api/history/{chat_id}").get_json()
+    assert [m["content"] for m in restored["messages"]] == ["hello", "Done"]
+    assert restored["chat"]["revision"] == revision + 1
+
+
+def test_kept_chat_is_named_listed_in_the_menu_and_reopens(app, client, erin):
+    _login(client)
+    chat_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1"
+    saved = client.put(f"/chat/api/history/{chat_id}", json={
+        "messages": [{"role": "user", "content": "hello"}],
+        "preset": 7,
+        "servers": [3, 5],
+        "excluded": [5, 5],
+    })
+    assert saved.status_code == 200
+    assert client.put(f"/chat/api/history/{chat_id}/keep", json={"name": "  "}).status_code == 400
+    kept = client.put(f"/chat/api/history/{chat_id}/keep", json={"name": "Taxes"})
+    assert kept.status_code == 200
+    assert kept.get_json()["chat"]["name"] == "Taxes"
+
+    # The workspace menu on every page lists it under Chat.
+    html = client.get("/").get_data(as_text=True)
+    assert 'id="chat-kept-list"' in html
+    assert "Taxes" in html and f'href="/chat/?chat={chat_id}"' in html
+
+    # /chat/?chat=<id> opens exactly that session.
+    page = client.get(f"/chat/?chat={chat_id}").get_data(as_text=True)
+    assert f'data-initial-chat="{chat_id}"' in page
+
+    restored = client.get(f"/chat/api/history/{chat_id}").get_json()
+    assert restored["chat"]["name"] == "Taxes"
+    assert restored["chat"]["preset_id"] == 7
+    assert restored["chat"]["servers"] == [3, 5]
+    assert restored["chat"]["excluded"] == [5]
+
+    other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2"
+    client.put(f"/chat/api/history/{other}", json={"messages": [{"role": "user", "content": "x"}]})
+    client.put(f"/chat/api/history/{other}/keep", json={"name": "Invoices"})
+    assert client.put(
+        f"/chat/api/history/{other}/keep", json={"name": "Taxes"}
+    ).status_code == 400
+
+
+def test_kept_chats_are_private_to_their_owner(app, client, erin):
+    _login(client)
+    with app.app_context():
+        other = User(username="henry", auth_type="local")
+        other.set_password("henry-long-password-1")
+        db.session.add(other)
+        db.session.flush()
+        db.session.add(ChatHistory(
+            user_id=other.id,
+            chat_id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3",
+            title="Not mine",
+            name="Secret chat",
+            messages_json='[{"role":"user","content":"x"}]',
+        ))
+        db.session.commit()
+    html = client.get("/").get_data(as_text=True)
+    assert 'id="chat-kept-list"' in html
+    assert "Secret chat" not in html
+    # and a foreign chat cannot be kept or opened
+    assert client.put(
+        "/chat/api/history/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3/keep",
+        json={"name": "Mine now"},
+    ).status_code == 404
+
+
+def test_pinned_chat_sorts_first_and_toggles(app, client, erin):
+    _login(client)
+    older = "99999999-9999-4999-8999-999999999991"
+    newer = "99999999-9999-4999-8999-999999999992"
+    for chat_id, text in ((older, "older"), (newer, "newer")):
+        assert client.put(f"/chat/api/history/{chat_id}", json={
+            "messages": [{"role": "user", "content": text}]}).status_code == 200
+    # The most recently touched chat comes first by default.
+    assert [c["chat_id"] for c in client.get("/chat/api/history").get_json()["chats"]] == [newer, older]
+    pinned = client.put(f"/chat/api/history/{older}/pin", json={"pinned": True})
+    assert pinned.status_code == 200
+    assert pinned.get_json()["chat"]["pinned"] is True
+    listed = client.get("/chat/api/history").get_json()["chats"]
+    assert [c["chat_id"] for c in listed] == [older, newer]
+    assert listed[0]["pinned"] is True and listed[1]["pinned"] is False
+    # An empty body toggles the state.
+    toggled = client.put(f"/chat/api/history/{older}/pin", json={})
+    assert toggled.get_json()["chat"]["pinned"] is False
+    assert [c["chat_id"] for c in client.get("/chat/api/history").get_json()["chats"]] == [newer, older]
+
+
+def test_keeping_a_chat_does_not_reorder_the_session_list(app, client, erin):
+    _login(client)
+    older = "99999999-9999-4999-8999-999999999996"
+    newer = "99999999-9999-4999-8999-999999999997"
+    for chat_id, text in ((older, "older"), (newer, "newer")):
+        assert client.put(f"/chat/api/history/{chat_id}", json={
+            "messages": [{"role": "user", "content": text}]}).status_code == 200
+    assert [c["chat_id"] for c in client.get("/chat/api/history").get_json()["chats"]] == [newer, older]
+    # Renaming is not activity: the chat keeps its place in the list.
+    assert client.put(f"/chat/api/history/{older}/keep", json={"name": "Renamed"}).status_code == 200
+    assert [c["chat_id"] for c in client.get("/chat/api/history").get_json()["chats"]] == [newer, older]
+
+
+def test_pin_rejects_foreign_chats_and_malformed_state(app, client, erin):
+    _login(client)
+    chat_id = "99999999-9999-4999-8999-999999999993"
+    client.put(f"/chat/api/history/{chat_id}", json={
+        "messages": [{"role": "user", "content": "mine"}]})
+    assert client.put(f"/chat/api/history/{chat_id}/pin", json={"pinned": "yes"}).status_code == 400
+    assert client.put("/chat/api/history/99999999-9999-4999-8999-999999999994/pin",
+                      json={"pinned": True}).status_code == 404
+    foreign = "99999999-9999-4999-8999-999999999995"
+    with app.app_context():
+        other = User(username="gina", auth_type="local")
+        other.set_password("gina-long-password-1")
+        db.session.add(other)
+        db.session.flush()
+        db.session.add(ChatHistory(
+            user_id=other.id, chat_id=foreign, title="Not mine",
+            messages_json='[{"role":"user","content":"x"}]'))
+        db.session.commit()
+    assert client.put(f"/chat/api/history/{foreign}/pin", json={"pinned": True}).status_code == 404
+
+
+def test_active_chat_can_be_cleared_and_only_owns_chats(app, client, erin):
+    _login(client)
+    chat_id = "77777777-7777-4777-8777-777777777777"
+    client.put(f"/chat/api/history/{chat_id}", json={
+        "messages": [{"role": "user", "content": "hello"}]})
+    assert client.put("/chat/api/history/active", json={"chat_id": None}).status_code == 200
+    assert client.get("/chat/api/history").get_json()["active_chat_id"] is None
+    assert client.put("/chat/api/history/active", json={"chat_id": chat_id}).status_code == 200
+    assert client.get("/chat/api/history").get_json()["active_chat_id"] == chat_id
+    foreign = "88888888-8888-4888-8888-888888888888"
+    with app.app_context():
+        other = User(username="frank", auth_type="local")
+        other.set_password("frank-long-password-1")
+        db.session.add(other)
+        db.session.flush()
+        db.session.add(ChatHistory(
+            user_id=other.id, chat_id=foreign, title="Not mine",
+            messages_json='[{"role":"user","content":"x"}]'))
+        db.session.commit()
+    assert client.put("/chat/api/history/active", json={"chat_id": foreign}).status_code == 404
+
+
+def test_bulk_delete_removes_only_the_callers_chats(app, client, erin):
+    _login(client)
+    first, second = (
+        "99999999-9999-4999-8999-999999999991",
+        "99999999-9999-4999-8999-999999999992",
+    )
+    for chat_id in (first, second):
+        client.put(f"/chat/api/history/{chat_id}", json={
+            "messages": [{"role": "user", "content": "hello"}]})
+    foreign = "99999999-9999-4999-8999-999999999993"
+    with app.app_context():
+        other = User(username="gina", auth_type="local")
+        other.set_password("gina-long-password-1")
+        db.session.add(other)
+        db.session.flush()
+        db.session.add(ChatHistory(
+            user_id=other.id, chat_id=foreign, title="foreign",
+            messages_json='[{"role":"user","content":"x"}]'))
+        db.session.commit()
+    response = client.delete("/chat/api/history", json={"chat_ids": [first]})
+    assert response.status_code == 200
+    assert response.get_json()["deleted"] == 1
+    remaining = [item["chat_id"] for item in client.get("/chat/api/history").get_json()["chats"]]
+    assert remaining == [second]
+    assert client.delete("/chat/api/history", json={"all": True}).get_json()["deleted"] == 1
+    with app.app_context():
+        assert ChatHistory.query.filter_by(chat_id=foreign).one() is not None
+
+
+def test_saved_chat_files_can_be_deleted_without_losing_the_chat(app, client, erin):
+    _login(client)
+    chat_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    client.put(f"/chat/api/history/{chat_id}", json={
+        "messages": [{"role": "user", "content": "hello"}]})
+    uploaded = client.post(
+        "/chat/api/artifacts/upload",
+        data={"chat_id": chat_id, "file": (BytesIO(b"kept for now"), "notes.txt")},
+        content_type="multipart/form-data",
+    )
+    assert uploaded.status_code == 201
+    response = client.delete(f"/chat/api/artifacts/{chat_id}")
+    assert response.status_code == 200
+    assert response.get_json()["freed_bytes"] > 0
+    assert client.get(f"/chat/api/history/{chat_id}").status_code == 200
+    assert client.get(f"/chat/api/artifacts?chat_id={chat_id}").get_json()["artifacts"] == []
+
+
+def test_chat_cleanup_cli_applies_retention(app, erin):
+    from datetime import datetime, timedelta, timezone
+
+    with app.app_context():
+        user = db.session.get(User, erin["user"])
+        user.chat_history_retention_days = 30
+        db.session.add(ChatHistory(
+            user_id=user.id,
+            chat_id="cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            title="old",
+            messages_json='[{"role":"user","content":"x"}]',
+            updated_at=datetime.now(timezone.utc) - timedelta(days=60),
+        ))
+        db.session.commit()
+    runner = app.test_cli_runner()
+    dry = runner.invoke(args=["chat-cleanup", "--dry-run"])
+    assert dry.exit_code == 0
+    assert "would be removed" in dry.output
+    with app.app_context():
+        assert ChatHistory.query.filter_by(user_id=erin["user"]).count() == 1
+    done = runner.invoke(args=["chat-cleanup"])
+    assert done.exit_code == 0
+    with app.app_context():
+        assert ChatHistory.query.filter_by(user_id=erin["user"]).count() == 0
+
+
+def test_admin_chat_storage_page_and_api(app, client, erin):
+    with app.app_context():
+        db.session.add(ChatHistory(
+            user_id=erin["user"], chat_id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            title="Stored", messages_json='[{"role":"user","content":"hello"}]'))
+        admin = User(username="boss-storage", auth_type="local", is_admin=True)
+        admin.set_password("boss-long-password-2")
+        db.session.add(admin)
+        db.session.commit()
+    client.post("/login", data={"username": "boss-storage", "password": "boss-long-password-2"})
+    assert client.get("/admin/chat-storage").status_code == 200
+    listing = client.get("/api/v1/admin/chat-storage").get_json()["data"]
+    assert any(row["user_id"] == erin["user"] and row["chat_count"] == 1 for row in listing)
+    response = client.post(
+        "/admin/chat-storage/purge", data={"user_id": erin["user"], "scope": "all"}
+    )
+    assert response.status_code == 302
+    with app.app_context():
+        assert ChatHistory.query.filter_by(user_id=erin["user"]).count() == 0
 
 
 def test_a_tool_the_user_does_not_have_is_refused(client, erin):
@@ -987,7 +1550,7 @@ def test_llama_cpp_overflow_errors_are_recognised(monkeypatch, detail, counts):
     def fake_urlopen(req, timeout):
         raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(detail.encode()))
 
-    monkeypatch.setattr(chat.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(chat.endpoint_policy, "open_without_redirects", fake_urlopen)
     with pytest.raises(chat.ContextOverflow) as info:
         chat._llm_request({"base_url": "http://llm.test/v1", "api_key": "none"}, {}, 1)
     assert (info.value.used, info.value.limit) == counts

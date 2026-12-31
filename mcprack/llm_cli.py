@@ -10,10 +10,10 @@ import click
 from flask import current_app
 from flask.cli import AppGroup
 
-from . import llm_gateway, llm_pricing, llm_usage
+from . import audit, llm_backends, llm_gateway, llm_pricing, llm_usage
 from .config_formats import parse_efforts
 from .extensions import db
-from .models import LlmModel, User, UserLlmModel
+from .models import LlmBackend, LlmModel, User, UserLlmModel
 
 llm_cli = AppGroup("llm", help="LLM gateway: models, prices and usage.")
 model_cli = AppGroup("model", help="Manage the models the LLM gateway offers.")
@@ -29,6 +29,7 @@ _FIELDS = {
     "price_output": "price_output",
     "price_cache_read": "price_cache_read",
     "sort": "sort",
+    "provider": "provider",
 }
 
 
@@ -47,6 +48,10 @@ def _set_default(model):
 def _model_options(command):
     for option in reversed((
         click.option("--upstream", help="Model id the upstream knows (llama-server preset name)."),
+        click.option("--provider", type=click.Choice(llm_gateway.PROVIDERS),
+                     help="Which upstream serves it: local (default) or openrouter."),
+        click.option("--price-auto/--no-price-auto", "price_auto", default=None,
+                     help="`llm sync` keeps the prices in step with the provider's list (+ margin)."),
         click.option("--name", help="Display name."),
         click.option("--context-window", type=int),
         click.option("--max-input-tokens", type=int),
@@ -71,6 +76,10 @@ def _apply(model, values):
     for option, column in _FIELDS.items():
         if values.get(option) is not None:
             setattr(model, column, values[option])
+    if values.get("price_auto") is not None:
+        model.price_auto = values["price_auto"]
+    elif any(values.get(k) is not None for k in ("price_input", "price_output", "price_cache_read")):
+        model.price_auto = False  # a manual price: sync must not overwrite it
     if values.get("vision") is not None:
         model.supports_vision = values["vision"]
     if values.get("reasoning_efforts") is not None:
@@ -89,11 +98,12 @@ def model_list(as_json):
     models = llm_gateway.all_models(include_disabled=True)
     if as_json:
         click.echo(json.dumps([{**llm_gateway.model_view(m), "upstream_model": m.upstream_model,
-                                "enabled": m.enabled, "available": m.available} for m in models], indent=2))
+                                "enabled": m.enabled, "available": m.available, "provider": m.provider,
+                                "price_auto": m.price_auto} for m in models], indent=2))
         return
     for m in models:
         flags = ("*" if m.is_default else " ") + (" " if m.enabled else "x") + (" " if m.available else "!")
-        click.echo(f"{flags} {m.alias:24} -> {m.upstream_model:40} ctx={m.context_window or '-':>7} "
+        click.echo(f"{flags} {m.provider or 'local':10} {m.alias:24} -> {m.upstream_model:40} ctx={m.context_window or '-':>7} "
                    f"in=${m.price_input:.4f} out=${m.price_output:.4f} cache=${m.price_cache_read:.4f} /1M"
                    + (f" reasoning={','.join(m.efforts()) or '-'}{'+off' if m.thinking_toggle else ''}"
                       if m.efforts() or m.thinking_toggle else ""))
@@ -148,24 +158,127 @@ def model_grant(username, aliases):
 
 @llm_cli.command("sync")
 @click.option("--quiet", is_flag=True, help="Print only when something changed (for timers).")
-def sync(quiet):
+@click.option("--provider", type=click.Choice(llm_gateway.PROVIDERS), help="Sync only this upstream.")
+@click.option("--backend", "backend_name", help="Ask only this local backend.")
+def sync(quiet, provider, backend_name):
     """Reconcile the models with the upstream `GET /models`: new models are
     added disabled, vanished ones are hidden (available=false), nothing else of
     an existing model is touched."""
     try:
-        result = llm_gateway.sync_upstream_models(current_app.config)
+        result = llm_gateway.sync_upstream_models(current_app.config, provider=provider, backend=backend_name)
     except RuntimeError as exc:
         raise click.ClickException(str(exc))
-    changed = result["created"] or result["missing"] or result["restored"]
+    for name, message in result["errors"].items():
+        click.echo(f"{name}: {message}", err=True)
+    changed = result["created"] or result["missing"] or result["restored"] or result["repriced"]
     if quiet and not changed:
         return
     click.echo(f"Upstream lists {result['total']} model(s).")
     for label, key in (("Added (disabled)", "created"), ("Hidden, gone upstream", "missing"),
-                       ("Available again", "restored")):
+                       ("Available again", "restored"), ("Repriced", "repriced")):
         if result[key]:
             click.echo(f"{label}: {', '.join(result[key])}")
     if result["created"]:
         click.echo("Enable and price them: mcprack llm model set <alias> --enable --price-input ... --price-output ...")
+
+
+backend_cli = AppGroup("backend", help="The llama.cpp machines behind the local models.")
+llm_cli.add_command(backend_cli, name="backend")
+
+
+def _backend_options(command):
+    for option in reversed((
+        click.option("--url", "base_url", help="OpenAI-compatible base URL, e.g. http://10.0.0.2:8080/v1."),
+        click.option("--api-key-file", type=click.File("r"), help="File holding the API key ('-' = stdin)."),
+        click.option("--max-parallel", type=int, help="Calls it works on at once (llama-server --parallel)."),
+        click.option("--priority", type=int, help="Lower is preferred when load is equal."),
+        click.option("--timeout", type=float, help="Seconds (default LLM_UPSTREAM_TIMEOUT)."),
+        click.option("--enable/--disable", "enabled", default=None),
+    )):
+        command = option(command)
+    return command
+
+
+def _find_backend(name):
+    llm_backends.list_views()  # creates the row of LLM_UPSTREAM_* when missing
+    row = LlmBackend.query.filter_by(name=name).first()
+    if row is None:
+        raise click.ClickException(f"backend '{name}' not found")
+    return row
+
+
+def _save_backend(row, values, api_key_file, **extra):
+    data = {key: value for key, value in values.items() if value is not None}
+    data.update(extra)
+    if api_key_file is not None:
+        data["api_key"] = api_key_file.read().strip()
+    try:
+        row = llm_backends.save_backend(row, data)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    audit.log_audit_event("admin_change", "success", user=None,
+                          error_message=f"LLM backend '{row.name}' saved (CLI)")
+    return row
+
+
+@backend_cli.command("list")
+@click.option("--json", "as_json", is_flag=True)
+def backend_list(as_json):
+    """Configured backends, what they offer and their load."""
+    views = llm_backends.list_views()
+    if as_json:
+        click.echo(json.dumps(views, indent=2))
+        return
+    if not views:
+        click.echo("No backend: set LLM_UPSTREAM_BASE_URL or add one with 'llm backend add'.")
+    for view in views:
+        state = "enabled" if view["enabled"] else "disabled"
+        click.echo(f"{view['name']}: {view['base_url']} [{state}] running {view['inflight']}/{view['max_parallel']}, "
+                   f"priority {view['priority']}")
+        click.echo(f"  models: {', '.join(view['models']) or '(run llm sync)'}")
+        if view["last_error"]:
+            click.echo(f"  last error: {view['last_error']}")
+
+
+@backend_cli.command("add")
+@click.argument("name")
+@_backend_options
+def backend_add(name, api_key_file, **values):
+    """Add a backend. Then run 'llm sync' to read its models."""
+    _save_backend(None, values, api_key_file, name=name)
+    click.echo(f"Backend '{name}' added; run 'llm sync' to read its models.")
+
+
+@backend_cli.command("set")
+@click.argument("name")
+@_backend_options
+def backend_set(name, api_key_file, **values):
+    """Change a backend; an empty key file removes the key."""
+    _save_backend(_find_backend(name), values, api_key_file)
+    click.echo(f"Backend '{name}' saved.")
+
+
+@backend_cli.command("remove")
+@click.argument("name")
+def backend_remove(name):
+    """Remove a backend."""
+    try:
+        llm_backends.delete_backend(_find_backend(name))
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    audit.log_audit_event("admin_change", "success", user=None, error_message=f"LLM backend '{name}' removed (CLI)")
+    click.echo(f"Backend '{name}' removed.")
+
+
+@backend_cli.command("test")
+@click.argument("name")
+def backend_test(name):
+    """Ask a backend for its models (changes nothing)."""
+    check = llm_backends.check_backend(_find_backend(name))
+    if not check["ok"]:
+        raise click.ClickException(f"{name}: {check['error']}")
+    click.echo(f"{name}: OK in {check['latency_ms']} ms; models: {', '.join(check['models']) or '-'}; "
+               f"loaded: {', '.join(check['loaded']) or '-'}")
 
 
 @llm_cli.command("seed")
@@ -204,11 +317,19 @@ def price_calc(prompt_tps, generation_tps, **overrides):
 @llm_cli.command("calibrate")
 @click.option("--days", type=int, default=30, help="Use the ledger of the last N days.")
 @click.option("--apply", "apply_", is_flag=True, help="Write the prices to the models.")
+@click.option("--auto", "auto", is_flag=True,
+              help="Write prices only to local models with automatic pricing (what the timer runs).")
 @_cost_options
-def calibrate(days, apply_, **overrides):
+def calibrate(days, apply_, auto, **overrides):
     """Compute each model's price from the throughput measured in the ledger."""
     cost = llm_pricing.CostModel.from_config(current_app.config, **overrides)
     since = datetime.now(timezone.utc) - timedelta(days=days)
+    if auto:
+        changed = llm_pricing.auto_calibrate(llm_gateway.all_models(include_disabled=True), cost, since)
+        db.session.commit()
+        if changed:
+            click.echo(f"Repriced: {', '.join(changed)}")
+        return
     click.echo(f"Hourly cost: {cost.hourly_cost_czk():.2f} CZK")
     for model in llm_gateway.all_models(include_disabled=True):
         prompt_tps, gen_tps, calls = llm_pricing.measured_throughput(model.alias, since)
@@ -240,4 +361,5 @@ def usage(month, group_by, usd_czk):
         czk = f"  {row['cost_usd'] * usd_czk:10.2f} CZK" if usd_czk else ""
         click.echo(f"{str(row['key']):30} calls={row['calls']:6} in={row['prompt_tokens']:10} "
                    f"cached={row['cached_tokens']:10} out={row['completion_tokens']:9} "
-                   f"${row['cost_usd']:10.4f}{czk}")
+                   f"${row['cost_usd']:10.4f}{czk}"
+                   + (f"  (upstream ${row['upstream_cost_usd']:.4f})" if row["upstream_cost_usd"] else ""))

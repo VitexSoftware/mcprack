@@ -254,8 +254,29 @@ def test_server_listing_exposes_name_suggestions_and_topics(client, app, manifes
     ]
     assert ["automation", "deployment"] in topic_rows
     assert [] in topic_rows
-    assert f'value="{sid}"' in body
+    assert f'name="server_sub_{sid}"' in body
     assert "/proxy/mcp/" not in body
+
+
+def test_server_listing_shows_what_a_server_is_for(client, app, manifest):
+    _login(client)
+    _server(app)
+    _server(app, "bare", command=None)
+    body = client.get("/servers").get_data(as_text=True)
+    assert '<small class="text-muted">Drive Semaphore UI from an AI assistant.</small>' in body
+    assert "<code>semaphore</code>" not in body
+    assert 'title="semaphore">Semaphore</a>' in body
+    assert 'data-search="Semaphore semaphore Drive Semaphore UI' in body
+    assert "<code>bare</code>" in body  # no metadata at all: the name stays
+
+
+def test_server_listing_prefers_the_administrators_description(client, app, manifest):
+    _login(client)
+    _server(app, description="Our <b>deployments</b>")
+    body = client.get("/servers").get_data(as_text=True)
+    assert "Our &lt;b&gt;deployments&lt;/b&gt;" in body
+    assert "<b>deployments</b>" not in body
+    assert "Drive Semaphore UI" not in body
 
 
 def test_invalid_topics_are_logged_and_not_rendered(app, manifest, caplog):

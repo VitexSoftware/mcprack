@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{{ _('LLM backends') }} — mcprack{% endblock %}
+{% block content %}
+
+<section class="section">
+  <h1>{{ _('LLM backends') }}</h1>
+  <p class="text-muted">{{ _('The llama.cpp servers behind the local models. A model offered by several of them is listed once and its calls are spread between them.') }}</p>
+  <p><a class="btn btn-primary" href="{{ url_for('admin.llm_backend_add') }}">{{ _('Add backend') }}</a></p>
+
+  <div class="table-scroll">
+    <table class="datatable">
+      <thead>
+        <tr>
+          <th>{{ _('Name') }}</th>
+          <th>{{ _('Status') }}</th>
+          <th>{{ _('Running / slots') }}</th>
+          <th>{{ _('Priority') }}</th>
+          <th>{{ _('Models') }}</th>
+          <th>{{ _('Last sync') }}</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in backends %}
+        <tr>
+          <td><code>{{ b.name }}</code>{% if b.from_env %} <span class="badge">LLM_UPSTREAM_*</span>{% endif %}<br><span class="text-muted"><code>{{ b.base_url }}</code></span></td>
+          <td>
+            {% if not b.enabled %}<span class="badge">{{ _('disabled') }}</span>
+            {% else %}<span class="badge badge-success">{{ _('enabled') }}</span>{% endif %}
+            {% if b.last_error %}<br><span class="badge badge-warning">{{ _('failed') }}</span> <span class="text-muted">{{ b.last_error }}</span>{% endif %}
+          </td>
+          <td>{{ b.inflight }} / {{ b.max_parallel }}</td>
+          <td>{{ b.priority }}</td>
+          <td>{% for m in b.models %}<code>{{ m }}</code>{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td>
+          <td>{{ b.last_sync_at[:16]|replace('T', ' ') if b.last_sync_at else '—' }}</td>
+          <td>
+            <a class="btn btn-secondary btn-sm" href="{{ url_for('admin.llm_backend_edit', backend_id=b.id) }}">{{ _('Edit') }}</a>
+            <form method="post" action="{{ url_for('admin.llm_backend_test', backend_id=b.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-secondary btn-sm">{{ _('Test connection') }}</button>
+            </form>
+            {% if b.enabled %}
+            <form method="post" action="{{ url_for('admin.llm_models_sync') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="backend" value="{{ b.name }}">
+              <button type="submit" class="btn btn-secondary btn-sm">{{ _('Load models') }}</button>
+            </form>
+            {% endif %}
+            {% if not b.from_env %}
+            <form method="post" action="{{ url_for('admin.llm_backend_delete', backend_id=b.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-danger btn-sm">{{ _('Delete') }}</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center p-lg">{{ _('No backend yet. Add one, or set LLM_UPSTREAM_BASE_URL.') }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

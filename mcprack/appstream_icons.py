@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -7,6 +8,7 @@ from urllib.parse import urlsplit
 
 
 INDEX_TTL = 300
+_ICON_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _index_cache = None
 _index_time = 0.0
 
@@ -111,6 +113,14 @@ def _resolve_icon_file(icon_name):
             if os.path.isfile(candidate):
                 return candidate
     return None
+
+
+def resolve_icon_name(icon_name):
+    """The file of an icon named by a manifest: a bare theme icon name only,
+    never a path."""
+    if not isinstance(icon_name, str) or not _ICON_NAME.match(icon_name):
+        return None
+    return _resolve_icon_file(icon_name)
 
 
 def _children(component, tag):

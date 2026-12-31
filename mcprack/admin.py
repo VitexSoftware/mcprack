@@ -1,4 +1,4 @@
-from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, url_for, Response
+from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, url_for, Response
 from flask_babel import gettext as _
 from datetime import datetime, timezone
 import logging
@@ -30,7 +30,13 @@ from . import server_changes
 from . import passwords
 from . import appstream_icons
 from . import secret_store
+from . import server_info
+from . import server_instances
+from . import chat_skills
+from . import skills_catalog
+from . import training
 from . import tool_prefix as tool_prefix_rules
+from . import user_icons
 from . import user_proxy
 from . import vaultwarden
 from .auth import admin_required
@@ -168,7 +174,7 @@ def _compute_server_health(servers):
         # reachability, so a large inventory or a slow vault doesn't stall
         # the page.
         try:
-            with vaultwarden.session() as sess:
+            with vaultwarden.read_session() as sess:
                 # One `bw list items` round trip for every server, instead of a
                 # `bw get notes` (several seconds each) per server: with six or
                 # more secret-bearing servers the per-server loop outlasted the
@@ -193,7 +199,12 @@ def _compute_server_health(servers):
 @bp.route("/servers")
 @admin_required
 def servers_list():
-    servers = McpServer.query.order_by(McpServer.name).all()
+    everything = McpServer.query.order_by(McpServer.name).all()
+    # instances right under the server they were created from
+    names = {server.id: server.name for server in everything}
+    servers = sorted(
+        everything, key=lambda s: (names.get(s.parent_id, s.name), s.parent_id is not None, s.name)
+    )
     server_health = _compute_server_health(servers)
     usage_counts = dict(
         db.session.query(UserServerSelection.server_id, func.count(UserServerSelection.user_id))
@@ -354,6 +365,7 @@ def server_new():
         server = McpServer(name=request.form["name"])
         _apply_server_form(server, request.form)
         db.session.add(server)
+        grant_new_server(server)
         db.session.commit()
         _invalidate_health_cache()
         audit.log_audit_event(
@@ -370,6 +382,9 @@ def server_new():
 def server_edit(server_id):
     t_start = time.time()
     server = db.get_or_404(McpServer, server_id)
+    if server.is_instance:
+        flash(_("A private instance inherits its configuration; edit the server it was created from."), "error")
+        return redirect(url_for("admin.server_edit", server_id=server.parent_id))
 
     if request.method == "POST":
         blocked = _demo_mode_blocked()
@@ -493,10 +508,11 @@ def server_edit(server_id):
                 }
             )
 
-    icon_path = appstream_icons.resolve_server_icon_path(server)
-    icon_url = None
-    if appstream_icons.is_safe_icon_path(icon_path):
-        icon_url = url_for("catalog.server_icon", server_id=server.id)
+    has_package_icon = appstream_icons.is_safe_icon_path(appstream_icons.resolve_server_icon_path(server))
+    service_icon = server_info.service_icon_path(server)
+    has_service_icon = bool(service_icon) and appstream_icons.is_safe_icon_path(service_icon)
+    icon_url = user_icons.url(server) if has_package_icon or has_service_icon else None
+    package_icon_url = user_icons.url(server, "package") if has_package_icon and has_service_icon else None
 
     t_render = time.time()
     logger.info(f"server_edit({server.name}): total {t_render - t_start:.2f}s (db {t_db - t_start:.2f}s, secrets {t_secrets_end - t_secrets_start:.2f}s if fetched)")
@@ -509,6 +525,7 @@ def server_edit(server_id):
         server=server,
         env_rows=env_rows,
         icon_url=icon_url,
+        package_icon_url=package_icon_url,
         demo_mode=current_app.config.get("DEMO_MODE", False),
     )
 
@@ -772,6 +789,7 @@ def servers_autodetect():
         server.env_var_names = entry.get("env_var_names", [])
 
         db.session.add(server)
+        grant_new_server(server)
         created.append(server.name)
         existing_names.add(server.name)
 
@@ -781,7 +799,7 @@ def servers_autodetect():
     if created:
         flash(
             f"Autodetected and registered {len(created)} server(s): {', '.join(created)}. "
-            "Set default credentials for each before enabling for wider use.",
+            "All users may use them now; set default credentials for each.",
             "success",
         )
     else:
@@ -801,6 +819,7 @@ def server_delete(server_id):
     # Stop still-running per-user proxies *before* the row goes away, so
     # their proxy_stop audit entries keep a valid server_id.
     user_proxy.stop_server_proxies(server.id)
+    server_instances.teardown_for_deletion(server)
     db.session.delete(server)
     db.session.commit()
     _invalidate_health_cache()
@@ -956,6 +975,7 @@ def _create_install_server(form, install_method):
     server.required_env_keys = list(required_keys)
 
     db.session.add(server)
+    grant_new_server(server)
     db.session.commit()
 
     if secret_values:
@@ -1473,8 +1493,8 @@ def proxy_instances():
     rows = user_proxy.list_proxy_instances()
 
     selections = (
-        UserServerSelection.query.join(User)
-        .join(McpServer)
+        UserServerSelection.query.join(User, User.id == UserServerSelection.user_id)
+        .join(McpServer, McpServer.id == UserServerSelection.server_id)
         .order_by(User.username, McpServer.name)
         .all()
     )
@@ -1513,17 +1533,63 @@ def proxy_instances():
     )
 
 
+@bp.route("/skills", methods=["GET", "POST"])
+@admin_required
+def skills():
+    """Which installed Agent Skills users may choose."""
+    if request.method == "POST":
+        skills_catalog.set_enabled_skills([
+            key.removeprefix("skill_state_")
+            for key, value in request.form.items()
+            if key.startswith("skill_state_") and value == "on"
+        ])
+        db.session.commit()
+        audit.log_audit_event(
+            "admin_change",
+            "success",
+            user=current_user,
+            error_message="enabled skills: " + ", ".join(sorted(skills_catalog.enabled_slugs())),
+        )
+        flash(_("Skills saved."), "success")
+        return redirect(url_for("admin.skills"))
+
+    rows = []
+    enabled = skills_catalog.enabled_slugs()
+    for skill in skills_catalog.installed_skills():
+        bundle = chat_skills.read_skill_bundle(skills_catalog.skills_dir(), skill["id"])
+        rows.append({
+            **skill,
+            "enabled": skill["id"] in enabled,
+            "has_scripts": bool(bundle and bundle["has_scripts"]),
+            "distributable": bundle is not None,
+        })
+    return render_template("admin/skills.html", skills=rows, skills_dir=skills_catalog.skills_dir())
+
+
 @bp.route("/llm")
 @admin_required
 def llm_models():
-    from . import llm_gateway
-    from .models import LlmModel
+    from . import llm_backends, llm_gateway
 
     return render_template(
         "admin/llm_models.html",
         models=llm_gateway.all_models(include_disabled=True),
-        upstream=llm_gateway.upstream(),
+        upstreams=llm_gateway.upstreams(),
+        offering=llm_backends.backends_offering(),
+        backends=llm_backends.targets(),
+        chat_windows=_chat_windows(),
     )
+
+
+def _chat_windows():
+    """One /chat window per model the signed-in administrator can pick in the
+    chat: enabled, available, configured and granted to them."""
+    if not current_app.config.get("CHAT_ENABLED", True) or not current_user.chat_allowed:
+        return []
+    from .chat import _chat_models
+
+    return [{"id": view["id"], "url": url_for("chat.index", model=view["id"], new=1)}
+            for view in _chat_models()]
 
 
 @bp.route("/llm/sync", methods=["POST"])
@@ -1531,17 +1597,244 @@ def llm_models():
 def llm_models_sync():
     from . import llm_gateway
 
+    provider = (request.form.get("provider") or "").strip() or None
+    backend = (request.form.get("backend") or "").strip() or None
     try:
-        result = llm_gateway.sync_upstream_models()
+        result = llm_gateway.sync_upstream_models(provider=provider, backend=backend)
     except RuntimeError as exc:
         flash(str(exc), "error")
     else:
         flash(
             f"Upstream lists {result['total']} model(s): {len(result['created'])} added (disabled), "
-            f"{len(result['missing'])} hidden, {len(result['restored'])} available again.",
+            f"{len(result['missing'])} hidden, {len(result['restored'])} available again, "
+            f"{len(result['repriced'])} repriced.",
             "success",
         )
-    return redirect(url_for("admin.llm_models"))
+        for name, message in result["errors"].items():
+            flash(f"{name}: {message}", "error")
+    return redirect(url_for("admin.llm_backends" if backend else "admin.llm_models"))
+
+
+@bp.route("/llm/diagnostics", methods=["GET", "POST"])
+@admin_required
+def llm_diagnostics():
+    """Status and on-demand connectivity test of the LLM gateway's upstream
+    ("source") LLMs - the page behind System → Source LLM Diagnostics. The POST
+    only asks each upstream for its model list; nothing is changed."""
+    from . import capacity, llm_backends, llm_gateway
+    from .models import LlmModel
+
+    checks = llm_gateway.diagnose() if request.method == "POST" else None
+    inventory = {}
+    for model in LlmModel.query.all():
+        counts = inventory.setdefault(model.provider or "local", {"total": 0, "available": 0, "enabled": 0})
+        counts["total"] += 1
+        counts["available"] += 1 if model.available else 0
+        counts["enabled"] += 1 if model.enabled and model.available else 0
+    backends = llm_backends.targets()
+    return render_template(
+        "admin/llm_diagnostics.html",
+        upstreams=llm_gateway.upstreams(),
+        backends=backends,
+        threads=capacity.thread_report(sum(b.max_parallel for b in backends)),
+        checks=checks,
+        inventory=inventory,
+    )
+
+
+def _llm_backend_form(row):
+    """Save the backend form; True on success, else flashes why not."""
+    from . import llm_backends
+
+    data = {key: request.form[key].strip() for key in ("name", "base_url", "max_parallel", "priority", "timeout")
+            if key in request.form}
+    for key in ("max_parallel", "priority"):
+        if data.get(key) == "":
+            del data[key]
+    data["enabled"] = "enabled" in request.form
+    key = (request.form.get("api_key") or "").strip()
+    if key:
+        data["api_key"] = key
+    elif "remove_api_key" in request.form:
+        data["api_key"] = ""
+    new = row is None
+    try:
+        row = llm_backends.save_backend(row, data)
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return False
+    view = llm_backends.backend_view(row)
+    audit.log_audit_event("admin_change", "success", user=current_user,
+                          error_message=f"LLM backend '{row.name}' {'created' if new else 'updated'} "
+                                        f"({view['base_url']})")
+    flash(_("Backend %(name)s saved. Load its models to start using it.", name=row.name), "success")
+    return True
+
+
+@bp.route("/llm/backends")
+@admin_required
+def llm_backends():
+    """The llama.cpp machines behind the local models of the LLM gateway."""
+    from . import llm_backends as backends
+
+    return render_template("admin/llm_backends.html", backends=backends.list_views())
+
+
+@bp.route("/llm/backends/new", methods=["GET", "POST"])
+@admin_required
+def llm_backend_add():
+    if request.method == "POST":
+        if _llm_backend_form(None):
+            return redirect(url_for("admin.llm_backends"))
+        return render_template("admin/llm_backend_edit.html", backend=None, form=request.form), 400
+    return render_template("admin/llm_backend_edit.html", backend=None, form={})
+
+
+@bp.route("/llm/backends/<int:backend_id>/edit", methods=["GET", "POST"])
+@admin_required
+def llm_backend_edit(backend_id):
+    from . import llm_backends as backends
+    from .models import LlmBackend
+
+    row = db.get_or_404(LlmBackend, backend_id)
+    status = 200
+    if request.method == "POST":
+        if _llm_backend_form(row):
+            return redirect(url_for("admin.llm_backends"))
+        status = 400
+    return render_template("admin/llm_backend_edit.html", backend=backends.backend_view(row),
+                           form=request.form), status
+
+
+@bp.route("/llm/backends/<int:backend_id>/delete", methods=["POST"])
+@admin_required
+def llm_backend_delete(backend_id):
+    from . import llm_backends as backends
+    from .models import LlmBackend
+
+    row = db.get_or_404(LlmBackend, backend_id)
+    name = row.name
+    try:
+        backends.delete_backend(row)
+    except ValueError as exc:
+        flash(str(exc), "error")
+    else:
+        audit.log_audit_event("admin_change", "success", user=current_user,
+                              error_message=f"LLM backend '{name}' removed")
+        flash(_("Backend %(name)s removed.", name=name), "success")
+    return redirect(url_for("admin.llm_backends"))
+
+
+@bp.route("/llm/backends/<int:backend_id>/test", methods=["POST"])
+@admin_required
+def llm_backend_test(backend_id):
+    from . import llm_backends as backends
+    from .models import LlmBackend
+
+    check = backends.check_backend(db.get_or_404(LlmBackend, backend_id))
+    if check["ok"]:
+        flash(_("%(name)s answered in %(ms)s ms. Models: %(models)s", name=check["name"], ms=check["latency_ms"],
+                models=", ".join(check["models"]) or "—"), "success")
+    else:
+        flash(f"{check['name']}: {check['error']}", "error")
+    return redirect(url_for("admin.llm_backends"))
+
+
+def _form_number(name, cast, errors, label, minimum=0):
+    """A numeric form field: None when blank, else cast(value); errors collects messages."""
+    raw = (request.form.get(name) or "").strip().replace(",", ".")
+    if not raw:
+        return None
+    try:
+        value = cast(raw)
+    except ValueError:
+        errors.append(_("%(field)s must be a number.", field=label))
+        return None
+    if value < minimum:
+        errors.append(_("%(field)s must not be negative.", field=label))
+        return None
+    return value
+
+
+@bp.route("/llm/<int:model_id>/edit", methods=["GET", "POST"])
+@admin_required
+def llm_model_edit(model_id):
+    """Enable, price and describe a model of the LLM gateway (what
+    `mcprack llm model set` does on the command line)."""
+    from .llm_cli import _apply
+    from .models import LlmModel
+
+    model = db.get_or_404(LlmModel, model_id)
+    if request.method == "POST":
+        errors = []
+        values = {
+            "name": (request.form.get("display_name") or "").strip() or None,
+            "context_window": _form_number("context_window", int, errors, _("Context window")),
+            "max_input_tokens": _form_number("max_input_tokens", int, errors, _("Max input tokens")),
+            "max_output_tokens": _form_number("max_output_tokens", int, errors, _("Max output tokens")),
+            "sort": _form_number("sort", int, errors, _("Sort"), minimum=-10**6),
+            "vision": "supports_vision" in request.form,
+            "thinking_toggle": "thinking_toggle" in request.form,
+            "reasoning_efforts": request.form.get("reasoning_efforts") or "",
+            "enabled": "enabled" in request.form,
+            "make_default": "is_default" in request.form,
+        }
+        prices_changed = False
+        for key, label in (("price_input", _("Input price")), ("price_output", _("Output price")),
+                           ("price_cache_read", _("Cache-read price"))):
+            price = _form_number(key, float, errors, label)
+            if price is not None and price != getattr(model, key):
+                values[key] = price
+                prices_changed = True
+        # A manual price takes the model off automatic pricing (llm sync).
+        values["price_auto"] = "price_auto" in request.form and not prices_changed
+        if values["enabled"] and not model.available:
+            errors.append(_("The upstream no longer lists this model; it cannot be enabled."))
+        if errors:
+            for message in errors:
+                flash(message, "error")
+            return render_template("admin/llm_model_edit.html", model=model), 400
+        was_enabled = model.enabled
+        _apply(model, values)
+        db.session.commit()
+        audit.log_audit_event(
+            "admin_change",
+            "success",
+            user=current_user,
+            error_message=f"updated LLM model '{model.alias}'"
+            + (" (enabled)" if model.enabled and not was_enabled else "")
+            + (" (disabled)" if was_enabled and not model.enabled else "")
+            + (" (prices changed)" if prices_changed else ""),
+        )
+        flash(_("Model %(alias)s saved.", alias=model.alias), "success")
+        return redirect(url_for("admin.llm_models"))
+    return render_template("admin/llm_model_edit.html", model=model)
+
+
+@bp.route("/llm/<int:model_id>/state", methods=["POST"])
+@admin_required
+def llm_model_state(model_id):
+    """The ON/OFF switch of the model list."""
+    from .models import LlmModel
+
+    model = db.get_or_404(LlmModel, model_id)
+    state = request.form.get("state")
+    if state not in ("on", "off"):
+        abort(400)
+    enabled = state == "on"
+    if enabled and not model.available:
+        abort(409)
+    if enabled != model.enabled:
+        model.enabled = enabled
+        db.session.commit()
+        audit.log_audit_event(
+            "admin_change",
+            "success",
+            user=current_user,
+            error_message=f"updated LLM model '{model.alias}' ({'enabled' if enabled else 'disabled'})",
+        )
+    return jsonify({"enabled": model.enabled, "chat_windows": _chat_windows()})
 
 
 @bp.route("/proxy-instances/stop/<int:user_id>/<int:server_id>", methods=["POST"])
@@ -1591,6 +1884,8 @@ def user_new():
         user.set_password(password)
         db.session.add(user)
         db.session.commit()
+        if training.enabled() and request.form.get("training_mode_allowed") == "on":
+            training.set_allowed(user, True, current_user)
         audit.log_audit_event(
             "admin_change",
             "success",
@@ -1639,6 +1934,30 @@ def set_user_server_permissions(user, available_servers, permission_overrides):
         )
 
 
+def grant_new_server(server):
+    """A newly registered server is usable by everybody who has an account at
+    that moment (vitex#427); accounts created later are granted as before, and
+    nobody is subscribed. Call once, for a new row only, so that a later
+    update never overrides a deny. Caller commits."""
+    db.session.flush()
+    strict = current_app.config["STRICT_SERVER_PERMISSIONS"]
+    with_acl = {row[0] for row in db.session.query(UserServerPermission.user_id).distinct()}
+    for user in User.query.all():
+        # Without STRICT_SERVER_PERMISSIONS a user with no rows already sees
+        # every server, and a first row would hide all the others.
+        if strict or user.id in with_acl:
+            db.session.add(
+                UserServerPermission(user_id=user.id, server_id=server.id, is_allowed=True)
+            )
+
+
+def _selected_instance_ids(user):
+    """The user's subscribed private instances: the permission forms and
+    templates do not list them, so saving must not drop them."""
+    selected = {row.server_id for row in UserServerSelection.query.filter_by(user_id=user.id).all()}
+    return selected & {server.id for server in server_instances.owned(user)}
+
+
 def apply_template_to_user(user, template):
     """Replace user's server ACL + selection with what `template` defines.
     Never touches UserServerOverride rows — any per-user credentials the
@@ -1646,7 +1965,7 @@ def apply_template_to_user(user, template):
     still be edited/reset afterwards. Caller commits. Shared by the
     Admin → Users "Apply template" action and the `mcprack template apply`
     CLI command."""
-    available_servers = McpServer.query.filter_by(enabled=True).all()
+    available_servers = McpServer.query.filter_by(enabled=True, parent_id=None).all()
     entries = {e.server_id: e for e in template.entries}
 
     permission_overrides = {server_id: e.is_allowed for server_id, e in entries.items()}
@@ -1655,7 +1974,7 @@ def apply_template_to_user(user, template):
     selected_ids = {
         server_id for server_id, e in entries.items() if e.is_allowed and e.is_selected
     }
-    catalog.set_user_selection(user.id, selected_ids)
+    catalog.set_user_selection(user.id, selected_ids | _selected_instance_ids(user))
     user.config_template_id = template.id
 
 
@@ -1663,7 +1982,7 @@ def apply_template_to_user(user, template):
 @admin_required
 def user_edit(user_id):
     user = db.get_or_404(User, user_id)
-    available_servers = McpServer.query.filter_by(enabled=True).order_by(McpServer.name).all()
+    available_servers = McpServer.query.filter_by(enabled=True, parent_id=None).order_by(McpServer.name).all()
     permission_map = get_effective_permission_map(user, available_servers)
 
     if request.method == "POST":
@@ -1705,9 +2024,12 @@ def user_edit(user_id):
         submitted_selected_ids = {
             int(sid) for sid in request.form.getlist("selected_server_id")
         }
-        catalog.set_user_selection(user.id, submitted_selected_ids)
+        catalog.set_user_selection(user.id, submitted_selected_ids | _selected_instance_ids(user))
 
         db.session.commit()
+        # the checkbox is only on the form while the feature is switched on
+        if training.enabled():
+            training.set_allowed(user, request.form.get("training_mode_allowed") == "on", current_user)
         audit.log_audit_event(
             "admin_change",
             "success",
@@ -1724,20 +2046,30 @@ def user_edit(user_id):
         row.server_id for row in UserServerOverride.query.filter_by(user_id=user.id).all()
     }
     templates = ConfigTemplate.query.order_by(ConfigTemplate.name).all()
-    saved_chats = ChatHistory.query.filter_by(user_id=user.id).order_by(
-        ChatHistory.updated_at.desc()
-    ).all()
+    server_topics = {server.id: catalog.server_info.topics(server) for server in available_servers}
+    saved_chats_total = ChatHistory.query.filter_by(user_id=user.id).count()
+    saved_chats = (
+        ChatHistory.query.filter_by(user_id=user.id)
+        .order_by(ChatHistory.updated_at.desc())
+        .limit(20)
+        .all()
+    )
 
     return render_template(
         "admin/user_form.html",
+        training_state=training.status(user),
         user=user,
         available_servers=available_servers,
+        servers=available_servers,
+        server_topics=server_topics,
+        available_topics=sorted({t for topics in server_topics.values() for t in topics}),
         permission_map=permission_map,
         selected_ids=selected_ids,
         override_ids=override_ids,
         templates=templates,
         clients=list(catalog.RENDERERS.keys()),
         saved_chats=saved_chats,
+        saved_chats_total=saved_chats_total,
     )
 
 
@@ -1754,6 +2086,8 @@ def user_delete_chat(user_id, chat_id):
         return jsonify(error={"code": "not_found", "message": "saved chat not found"}), 404
     chat_artifacts.remove_chat(user.id, chat_id)
     db.session.delete(history)
+    if user.chat_active_id == chat_id:
+        user.chat_active_id = None
     db.session.commit()
     audit.log_audit_event(
         "admin_change",
@@ -1762,6 +2096,52 @@ def user_delete_chat(user_id, chat_id):
         error_message=f"saved chat '{chat_id}' of user '{user.username}' deleted",
     )
     return jsonify(deleted=True)
+
+
+@bp.route("/chat-storage")
+@admin_required
+def chat_storage():
+    """Per-user chat history and file storage, so an administrator can see
+    and free what the chat keeps."""
+    rows = chat_artifacts.storage_overview()
+    return render_template(
+        "admin/chat_storage.html",
+        rows=rows,
+        total_bytes=sum(row["usage_bytes"] for row in rows),
+        total_chats=sum(row["chat_count"] for row in rows),
+    )
+
+
+@bp.route("/chat-storage/purge", methods=["POST"])
+@admin_required
+def chat_storage_purge():
+    user = db.get_or_404(User, request.form.get("user_id", type=int))
+    scope = request.form.get("scope", "expired")
+    if scope not in ("expired", "all"):
+        flash("Unknown cleanup scope.", "error")
+        return redirect(url_for("admin.chat_storage"))
+    before = chat_artifacts.storage_usage(user.id)
+    if scope == "all":
+        rows = ChatHistory.query.filter_by(user_id=user.id).all()
+        for row in rows:
+            chat_artifacts.remove_chat(user.id, row.chat_id)
+            db.session.delete(row)
+        user.chat_active_id = None
+        db.session.commit()
+        count = len(rows)
+    else:
+        from .chat import expire_saved_history
+
+        count = expire_saved_history(user)
+    freed = max(0, before - chat_artifacts.storage_usage(user.id))
+    audit.log_audit_event(
+        "admin_change",
+        "success",
+        user=current_user,
+        error_message=f"chat storage of '{user.username}' cleaned ({scope}): {count} chats",
+    )
+    flash(f"Removed {count} chat(s) of '{user.username}', {freed} bytes freed.", "success")
+    return redirect(url_for("admin.chat_storage"))
 
 
 @bp.route("/users/<int:user_id>/revoke-tokens", methods=["POST"])
@@ -1781,6 +2161,16 @@ def user_revoke_tokens(user_id):
         f"All tokens of '{user.username}' were revoked. They must download a new configuration.",
         "success",
     )
+    return redirect(url_for("admin.user_edit", user_id=user_id))
+
+
+@bp.route("/users/<int:user_id>/training-delete", methods=["POST"])
+@admin_required
+def user_training_delete(user_id):
+    """Delete everything collected from a user in training mode."""
+    user = db.get_or_404(User, user_id)
+    removed = training.delete_samples(user, actor=current_user)
+    flash(_("%(count)s collected samples deleted.", count=removed), "success")
     return redirect(url_for("admin.user_edit", user_id=user_id))
 
 
@@ -1946,7 +2336,7 @@ def _apply_template_form(template, form, available_servers):
 @bp.route("/templates/new", methods=["GET", "POST"])
 @admin_required
 def template_new():
-    available_servers = McpServer.query.filter_by(enabled=True).order_by(McpServer.name).all()
+    available_servers = McpServer.query.filter_by(enabled=True, parent_id=None).order_by(McpServer.name).all()
     if request.method == "POST":
         name = request.form.get("name", "").strip()
         if not name:
@@ -1976,7 +2366,7 @@ def template_new():
 @admin_required
 def template_edit(template_id):
     template = db.get_or_404(ConfigTemplate, template_id)
-    available_servers = McpServer.query.filter_by(enabled=True).order_by(McpServer.name).all()
+    available_servers = McpServer.query.filter_by(enabled=True, parent_id=None).order_by(McpServer.name).all()
 
     if request.method == "POST":
         _apply_template_form(template, request.form, available_servers)
@@ -2024,7 +2414,7 @@ def user_config_view(user_id, client):
         target_user=target_user,
         client=client,
         filename=filename,
-        config_json=config_json,
+        config_json=catalog.client_config_text(client, config_json)[0],
     )
 
 
@@ -2052,9 +2442,10 @@ def user_config_download(user_id, client):
         user=target_user,
         error_message=f"downloaded by admin '{current_user.username}'",
     )
+    content, mimetype = catalog.client_config_text(client, config_json)
     return Response(
-        config_json,
-        mimetype="application/json",
+        content,
+        mimetype=mimetype,
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 

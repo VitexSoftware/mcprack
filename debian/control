@@ -7,6 +7,7 @@ Build-Depends:
  dh-python,
  python3-babel,
  python3-flask-babel,
+ python3-openapi-spec-validator <!nocheck>,
 Standards-Version: 4.7.0
 Homepage: https://github.com/VitexSoftware/mcprack
 Rules-Requires-Root: no
@@ -22,7 +23,9 @@ Depends:
  python3-flask-sqlalchemy,
  python3-flask-login,
  python3-flask-migrate,
- python3-flask-wtf,
+# VitexSoftware build of Flask-WTF; Debian ships the same library as
+# python3-flaskext.wtf, the only one there is for forky.
+ python3-flask-wtf | python3-flaskext.wtf,
  python3-flask-limiter,
  python3-flask-babel,
  python3-markdown-it,
@@ -31,17 +34,22 @@ Depends:
  python3-ldap3,
  python3-authlib,
  python3-cryptography,
+ python3-dotenv,
  python3-uvicorn (>= 0.34),
  bw-cli,
  gunicorn,
  logrotate,
  libjs-jquery,
  libjs-jquery-datatables,
+# postinst creates the mcprack system user; forky no longer pulls it in.
+ adduser,
  debconf | debconf-2.0,
  dbconfig-common,
  dbconfig-sqlite3 | dbconfig-pgsql | dbconfig-mysql,
 Recommends:
  python3-fastmcp (>= 4.1.4),
+ python3-argon2,
+ python3-httpx2,
 # QR code on /account/mfa; without it the page shows only the key
  python3-segno,
 # Vaultwarden backend for the secret store. Older Vaultwarden lacks the
@@ -51,6 +59,9 @@ Recommends:
 # BW_SERVER may point at a remote Vaultwarden or be unset (local
 # encrypted fallback store).
  vaultwarden (>= 1.37.3-1.5~),
+# Optional Agent Skills catalog used by the web chat when users select
+# instructions from SKILLS_DIR; mcprack continues to work without it.
+ agent-skills,
 # The per-user aggregate (composition_proxy.py) reaches every backend through
 # fastmcp's streamable-HTTP client. python3-mcp 2.3 calls
 # httpx2.EventSource(response, max_event_size=...), which httpx2 < 2.10.0 does
@@ -77,7 +88,12 @@ Suggests:
  mcprack-sync-cline,
  mcp-server-abraflexi,
  mcp-server-adb,
+ mcp-server-bgmusic,
+ mcprack-mcp-server-bgmusic,
  mcp-server-blender,
+ mcp-server-sculta,
+ mcprack-mcp-server-sculta,
+ mcp-server-casebook,
  mcp-server-cc-token-saver,
  mcp-server-cnb-cache,
  mcp-server-datovka,
@@ -114,6 +130,7 @@ Suggests:
  mcp-server-zabbix,
  mcprack-mcp-server-abraflexi,
  mcprack-mcp-server-adb,
+ mcprack-mcp-server-casebook,
  mcprack-mcp-server-cc-token-saver,
  mcprack-mcp-server-cnb-cache,
  mcprack-mcp-server-datovka,
@@ -154,7 +171,7 @@ Description: MCP and LLM gateway with server catalog, per-user access and client
  authentication), browse the catalog, subscribe to the servers they are
  permitted to use and get one aggregate MCP endpoint, served by mcprack's
  built-in per-user proxy, together with a ready-made configuration for
- Cline, Claude Code/Desktop, Cursor, VS Code / GitHub Copilot or Hermes.
+ Cline, Claude Code/Desktop, Cursor, VS Code / GitHub Copilot, OpenAI Codex or Hermes.
  .
  mcprack also runs an OpenAI-compatible LLM gateway (/llm/v1) in front of
  local models: per-user keys, model grants, usage and cost accounting, plus

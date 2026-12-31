@@ -18,16 +18,19 @@ RUN apt-get update || true \
         adduser \
         mcprack \
         python3-pymysql \
-        abraflexi-mcp-server \
-        mastodon-mcp-server \
-        mcp-email-server \
+        mcp-server-abraflexi \
+        mcp-server-cnb-cache \
+        mcp-server-datetime \
         mcp-server-datovka \
+        mcp-server-email \
         mcp-server-filesystem \
-        multiflexi-mcp-server \
-        netbox-mcp-server \
-        redmine-mcp-server \
-        semaphore-mcp-server \
-        zabbix-mcp-server \
+        mcp-server-judr \
+        mcp-server-mastodon \
+        mcp-server-multiflexi \
+        mcp-server-netbox \
+        mcp-server-redmine \
+        mcp-server-semaphore \
+        mcp-server-zabbix \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
@@ -44,6 +47,9 @@ RUN apt-get update || true \
 # older apt package leaves url_for targets that the installed code lacks
 # (500 on every page that extends base.html with admin menu links).
 COPY mcprack/ /usr/lib/mcprack/mcprack/
+# COPY keeps the checkout's file modes; files written with umask 077 would be
+# unreadable for the mcprack user.
+RUN chmod -R a+rX /usr/lib/mcprack/mcprack
 
 EXPOSE 8913
 
@@ -52,11 +58,14 @@ EXPOSE 8913
 # (docs/AUDIT-2026-11.md C-03).
 USER mcprack
 
+# Threaded workers are required: the aggregate proxy re-enters mcprack while
+# the client request holds a thread. 120 s stays above CHAT_LLM_TIMEOUT.
 ENTRYPOINT ["gunicorn", \
     "--bind", "127.0.0.1:8913", \
     "--workers", "4", \
-    "--worker-class", "sync", \
+    "--worker-class", "gthread", \
+    "--threads", "8", \
     "--worker-tmp-dir", "/dev/shm", \
-    "--timeout", "30", \
+    "--timeout", "120", \
     "--chdir", "/usr/lib/mcprack", \
     "wsgi:application"]

@@ -117,8 +117,8 @@ def test_user_override_set_list_reset(app):
         assert "No individual credentials set" in result.output
 
 
-def test_user_config_show_for_network_server_uses_aggregate(app):
-    """CLI preview also emits the same aggregate URL as the web UI."""
+def test_user_config_show_for_network_server_uses_the_relay(app):
+    """CLI preview emits the same per-server relay URL as the web UI."""
     with app.app_context():
         user = _make_user("alice")
         server = McpServer(
@@ -133,11 +133,16 @@ def test_user_config_show_for_network_server_uses_aggregate(app):
         db.session.add(UserServerSelection(user_id=user.id, server_id=server.id))
         db.session.commit()
 
+        # A real CLI has no request to take the host from.
+        app.config["PUBLIC_BASE_URL"] = "https://mcprack.test"
         runner = app.test_cli_runner()
         result = runner.invoke(args=["user", "config", "show", "alice", "copilot"])
         assert result.exit_code == 0, result.output
         payload = json.loads(result.output)
-        assert "/proxy/mcp/aggregate/" in payload["servers"]["mcprack"]["url"]
+        url = payload["servers"]["httpsvc"]["url"]
+        assert "/proxy/mcp/" in url and url.endswith(f"/{server.id}")
+        assert url.startswith("https://mcprack.test/")
+        assert "https://example.test" not in url
 
 
 def test_user_config_show_uses_public_base_url_for_stdio_server(app):
@@ -156,7 +161,7 @@ def test_user_config_show_uses_public_base_url_for_stdio_server(app):
             result = runner.invoke(args=["user", "config", "show", "alice", "copilot"])
             assert result.exit_code == 0, result.output
             payload = json.loads(result.output)
-            assert payload["servers"]["mcprack"]["url"].startswith("https://mcprack.example.test/")
+            assert payload["servers"]["jenkins"]["url"].startswith("https://mcprack.example.test/")
         finally:
             app.config["PUBLIC_BASE_URL"] = ""
 
@@ -194,6 +199,7 @@ def test_user_config_download_writes_file(app, tmp_path):
         db.session.commit()
 
         out_file = tmp_path / "out.json"
+        app.config["PUBLIC_BASE_URL"] = "https://mcprack.test"
         runner = app.test_cli_runner()
         result = runner.invoke(
             args=["user", "config", "download", "alice", "copilot", "--out", str(out_file)]
@@ -201,7 +207,7 @@ def test_user_config_download_writes_file(app, tmp_path):
         assert result.exit_code == 0, result.output
         assert out_file.exists()
         payload = json.loads(out_file.read_text())
-        assert list(payload["servers"]) == ["mcprack"]
+        assert list(payload["servers"]) == ["httpsvc"]
 
 
 def test_template_create_set_servers_show_apply_delete(app):

@@ -38,16 +38,6 @@ def test_stop_pid_escalates_to_sigkill_and_tolerates_a_dead_pid(state_dir):
     assert kill.call_count == 2  # SIGTERM, then SIGKILL after the deadline
 
 
-def test_resolve_fastmcp_bin_uses_the_debian_default_when_not_on_path(app):
-    app.config["FASTMCP_BIN"] = ""
-    with app.app_context(), patch(
-        "mcprack.user_proxy.shutil.which", return_value=None
-    ), patch(
-        "mcprack.user_proxy.os.access",
-        side_effect=lambda path, mode: path == "/usr/bin/fastmcp",
-    ):
-        assert user_proxy._resolve_fastmcp_bin() == "/usr/bin/fastmcp"
-
 
 def test_read_recent_log_swallows_unreadable_paths(tmp_path):
     # a directory cannot be opened for reading, a missing file cannot either
@@ -68,13 +58,12 @@ def _spawn_failure_patches():
         patch("mcprack.user_proxy.subprocess.Popen", return_value=_fake_proc()),
         patch("mcprack.user_proxy._probe_upstream_health", return_value=False),
         patch("mcprack.user_proxy._pid_running", return_value=False),
-        patch("mcprack.user_proxy._resolve_fastmcp_bin", return_value="/usr/bin/fastmcp"),
     )
 
 
 def test_spawn_failure_without_log_points_at_the_log_file(state_dir):
     patches = _spawn_failure_patches()
-    with patches[0], patches[1], patches[2], patches[3]:
+    with patches[0], patches[1], patches[2]:
         with pytest.raises(user_proxy.UserProxyError, match="check its log at"):
             user_proxy.ensure_user_server_proxy(
                 user_id=1, server_id=11, server_name="broken",
@@ -88,7 +77,7 @@ def test_spawn_failure_with_log_includes_its_tail(state_dir):
     paths["log"].write_text("ModuleNotFoundError: No module named 'jira'\n")
 
     patches = _spawn_failure_patches()
-    with patches[0], patches[1], patches[2], patches[3]:
+    with patches[0], patches[1], patches[2]:
         with pytest.raises(user_proxy.UserProxyError, match="Last log lines") as excinfo:
             user_proxy.ensure_user_server_proxy(
                 user_id=1, server_id=11, server_name="jira",

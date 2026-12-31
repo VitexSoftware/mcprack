@@ -1,4 +1,5 @@
 import os
+import re
 from urllib.parse import urlsplit
 
 import click
@@ -10,6 +11,7 @@ from flask_migrate import stamp
 from sqlalchemy import inspect, text
 from werkzeug.exceptions import SecurityError
 
+from . import user_icons
 from .config import Config
 from .extensions import babel, csrf, db, limiter, login_manager, migrate
 from .secret_store import INSECURE_DEFAULT_SECRET_KEY
@@ -100,6 +102,12 @@ def get_locale():
         return loc
     # Otherwise, detect from browser/accept headers
     return request.accept_languages.best_match(["cs", "sk", "en"]) or "en"
+
+
+DOCS_URLS = {
+    "cs": "https://vitexsoftware.com/mcprack-doc-cs/",
+    "en": "https://vitexsoftware.com/mcprack-doc-en/",
+}
 
 
 def create_app(config_object=Config):
@@ -216,10 +224,18 @@ def create_app(config_object=Config):
         ):
             response.headers["Access-Control-Allow-Origin"] = "*"
             response.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
-            response.headers["Access-Control-Allow-Headers"] = (
-                "Content-Type, Accept, Authorization, Mcp-Session-Id, "
-                "Mcp-Protocol-Version, Last-Event-ID"
-            )
+            allowed = [
+                "Content-Type", "Accept", "Authorization", "Mcp-Session-Id",
+                "Mcp-Protocol-Version", "Mcp-Method", "Mcp-Name", "Last-Event-ID",
+            ]
+            # CORS has no prefix wildcard: echo the Mcp-Param-* names the preflight asks for
+            requested = request.headers.get("Access-Control-Request-Headers", "")
+            allowed += [
+                name for name in (part.strip() for part in requested.split(","))
+                if re.fullmatch(r"mcp-param-[A-Za-z0-9_.-]+", name, re.IGNORECASE)
+            ]
+            response.headers["Access-Control-Allow-Headers"] = ", ".join(allowed)
+            response.vary.add("Access-Control-Request-Headers")
             response.headers["Access-Control-Expose-Headers"] = "Mcp-Session-Id"
             response.headers["Access-Control-Max-Age"] = "86400"
         return response
@@ -361,6 +377,9 @@ def create_app(config_object=Config):
                      methods=["GET", "POST"])
     app.add_url_rule("/servers/groups/<int:preset_id>", endpoint="server_group", view_func=chat_module.preset,
                      methods=["PUT", "DELETE"])
+    # drag & drop on /groups: one server between groups, in one transaction
+    app.add_url_rule("/servers/groups/move", endpoint="server_group_move",
+                     view_func=chat_module.preset_move, methods=["POST"])
     # Bearer-token requests carry no ambient cookie for a forged cross-site
     # request to exploit, and no browser JS calls into /api/v1/* exist today
     # - see api.py's module docstring for the full rationale.
@@ -438,6 +457,11 @@ def create_app(config_object=Config):
     from .version import get_version
 
     app.jinja_env.globals["app_version"] = get_version()
+    app.jinja_env.globals["server_icon_url"] = user_icons.url
+    app.jinja_env.globals["docs_urls"] = DOCS_URLS
+    # Same resolution as Babel uses, so the language switcher shows the language
+    # actually rendered (not only an explicit session choice).
+    app.jinja_env.globals["current_locale"] = lambda: str(get_locale())
 
     register_cli(app)
     register_static_routes(app)
@@ -475,9 +499,10 @@ def register_static_routes(app):
 
     @app.route("/health/servers")
     def health_servers():
-        """Per-server end-to-end status for Zabbix (see monitoring.py).
+        """Per-server and per-LLM-engine status for Zabbix (see monitoring.py).
         Bearer-token protected and disabled unless MONITORING_TOKEN is set;
-        reports names, booleans, tool counts and short error strings only."""
+        reports names, booleans, counts, LLM addresses (without credentials)
+        and short error strings - never a key."""
         import hmac
 
         from flask import abort, jsonify
@@ -656,3 +681,34 @@ def register_cli(app):
             error_message=f"audit-archive: purged {count} entries older than {cutoff.date()} to {path}",
         )
         click.echo(f"Archived {count} entries to {path} and removed them from the database.")
+
+    @app.cli.command("chat-cleanup")
+    @click.option("--dry-run", is_flag=True, help="Only report what would be removed.")
+    def chat_cleanup(dry_run):
+        """Apply every user's chat retention and remove expired chat files."""
+        from datetime import datetime, timedelta, timezone
+
+        from . import chat, chat_artifacts, training
+        from .models import ChatHistory, User
+
+        chats = 0
+        freed = 0
+        for user in User.query.order_by(User.id).all():
+            before = chat_artifacts.storage_usage(user.id)
+            if dry_run:
+                days = int(user.chat_history_retention_days or 0)
+                if days > 0:
+                    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+                    chats += ChatHistory.query.filter(
+                        ChatHistory.user_id == user.id,
+                        ChatHistory.updated_at < cutoff,
+                    ).count()
+                continue
+            chats += chat.expire_saved_history(user)
+            freed += max(0, before - chat_artifacts.storage_usage(user.id))
+        samples = training.purge_expired(dry_run=dry_run)
+        if dry_run:
+            click.echo(f"{chats} chat(s) and {samples} training sample(s) older than their retention would be removed.")
+            return
+        freed += chat_artifacts.cleanup_expired()
+        click.echo(f"Removed {chats} chat(s), {samples} training sample(s) and {freed} bytes of chat files.")

@@ -4,45 +4,87 @@
 
 <section class="section">
   <h1>{{ _('LLM models') }}</h1>
-  <p class="text-muted">{{ _('Models the LLM gateway offers. Models found on the upstream are added disabled; enable them and set prices with "mcprack llm model set".') }}</p>
+  <p class="text-muted">{{ _('Models the LLM gateway offers. Models found on the upstream are added disabled; enable them and set their prices with Edit (or "mcprack llm model set").') }}</p>
 
-  {% if upstream %}
+  {% if upstreams %}
+  {% for name, up in upstreams.items() %}
   <form method="post" action="{{ url_for('admin.llm_models_sync') }}" class="mb-md">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit" class="btn btn-primary">{{ _('Load models from upstream') }}</button>
-    <span class="text-muted"><code>{{ upstream.base_url }}</code></span>
+    <input type="hidden" name="provider" value="{{ name }}">
+    <button type="submit" class="btn btn-primary">{{ _('Load models from upstream') }}: {{ name }}</button>
+    {% if name == 'local' and backends|length > 1 %}
+    <a href="{{ url_for('admin.llm_backends') }}">{{ _('%(count)s backends', count=backends|length) }}</a>
+    {% else %}
+    <span class="text-muted"><code>{{ up.base_url }}</code></span>
+    {% endif %}
   </form>
+  {% endfor %}
   {% else %}
-  <p class="text-muted">{{ _('The LLM gateway has no upstream configured (LLM_UPSTREAM_BASE_URL).') }}</p>
+  <p class="text-muted">{{ _('The LLM gateway has no upstream configured (LLM_UPSTREAM_BASE_URL, LLM_OPENROUTER_API_KEY).') }}</p>
   {% endif %}
 
+  <div class="mb-md">
+    <button type="button" class="btn btn-secondary" id="llm-open-chats" data-windows='{{ chat_windows|tojson }}'
+            data-confirm="{{ _('Open {count} chat windows?') }}"
+            data-blocked="{{ _('The browser blocked {count} chat windows. Allow pop-ups for this site and press the button again.') }}"
+            {{ '' if chat_windows else 'disabled' }}>
+      {{ _('Open a chat with each model') }} (<span id="llm-chat-count">{{ chat_windows|length }}</span>)
+    </button>
+  </div>
+
   <div class="table-scroll">
-    <table class="datatable">
+    <table class="datatable" id="llm-models-table" data-csrf="{{ csrf_token() }}">
       <thead>
         <tr>
           <th>{{ _('Alias') }}</th>
+          <th>{{ _('Provider') }}</th>
           <th>{{ _('Upstream id') }}</th>
+          <th>{{ _('Backends') }}</th>
           <th>{{ _('Status') }}</th>
+          <th>{{ _('Context') }}</th>
+          <th>{{ _('Price in / out per 1M') }}</th>
           <th>{{ _('Last seen upstream') }}</th>
+          <th></th>
         </tr>
       </thead>
       <tbody>
         {% for m in models %}
         <tr>
           <td><code>{{ m.alias }}</code>{% if m.is_default %} ★{% endif %}</td>
+          <td>{{ m.provider or 'local' }}{% if m.provider and m.provider not in upstreams %} <span class="badge badge-warning">{{ _('not configured') }}</span>{% endif %}</td>
           <td><code>{{ m.upstream_model }}</code></td>
           <td>
-            {% if not m.available %}<span class="badge badge-warning">{{ _('gone upstream') }}</span>
-            {% elif m.enabled %}<span class="badge badge-success">{{ _('enabled') }}</span>
-            {% else %}<span class="badge">{{ _('disabled') }}</span>{% endif %}
+            {% set served = offering.get(m.upstream_model, []) if (m.provider or 'local') == 'local' else [] %}
+            {% for name, context in served %}<code>{{ name }}</code>{% if context and m.context_window and context < m.context_window %} <span class="badge badge-warning">{{ _('context %(n)s', n=context) }}</span>{% endif %}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}
           </td>
+          <td>
+            <div class="segmented" role="radiogroup" aria-label="{{ m.alias }}"
+                 data-url="{{ url_for('admin.llm_model_state', model_id=m.id) }}">
+              <label class="segmented-option segmented-allow">
+                <input type="radio" name="model_state_{{ m.id }}" value="on" {{ "checked" if m.enabled else "" }} {{ "disabled" if not m.available and not m.enabled else "" }}>
+                <span>{{ _('Enabled') }}</span>
+              </label>
+              <label class="segmented-option segmented-deny">
+                <input type="radio" name="model_state_{{ m.id }}" value="off" {{ "checked" if not m.enabled else "" }}>
+                <span>{{ _('Disabled') }}</span>
+              </label>
+            </div>
+            {% if not m.available %}<span class="badge badge-warning">{{ _('gone upstream') }}</span>{% endif %}
+          </td>
+          <td>{{ m.context_window or '—' }}</td>
+          <td>${{ '%g' % m.price_input }} / ${{ '%g' % m.price_output }}{% if m.price_auto %} <span class="badge">{{ _('auto') }}</span>{% endif %}</td>
           <td>{{ m.upstream_seen_at.strftime('%Y-%m-%d %H:%M') if m.upstream_seen_at else '—' }}</td>
+          <td><a class="btn btn-secondary btn-sm" href="{{ url_for('admin.llm_model_edit', model_id=m.id) }}">{{ _('Edit') }}</a></td>
         </tr>
         {% else %}
-        <tr><td colspan="4" class="text-center p-lg">{{ _('No models yet.') }}</td></tr>
+        <tr><td colspan="9" class="text-center p-lg">{{ _('No models yet.') }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  <p id="llm-model-status" class="text-sm text-muted" role="status" aria-live="polite"
+     data-saved="{{ _('Saved.') }}" data-error="{{ _('Saving failed.') }}"></p>
 </section>
+
+<script src="{{ url_for('static', filename='llm-models.js') }}"></script>
 {% endblock %}

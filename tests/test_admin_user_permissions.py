@@ -104,3 +104,23 @@ def test_user_edit_preselects_the_access_the_user_actually_has(app, client):
         rf'name="server_access_{server_id}" value="(allow|deny)"\s+checked', body
     )
     assert checked == ["deny"]
+
+
+def test_user_edit_server_table_has_name_and_topic_filters(app, client):
+    user_id = _login_admin(client)
+    with app.app_context():
+        db.session.add(
+            McpServer(
+                name="webdriver", label="Webdriver", transport="stdio",
+                command="/bin/true", enabled=True,
+            )
+        )
+        db.session.commit()
+
+    body = client.get(f"/admin/users/{user_id}/edit").data.decode()
+
+    assert 'id="server-name-filter"' in body
+    assert 'id="server-topic-filter"' in body
+    assert 'id="server-selection-table"' in body
+    assert 'data-server-name="webdriver"' in body
+    assert "catalog-selection.js" in body

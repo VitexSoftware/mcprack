@@ -5,12 +5,14 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 
-from sqlalchemy import func
+from sqlalchemy import case, func
 
 from .extensions import db
 from .models import LlmUsage, User
 
-GROUPS = ("user", "model", "client", "day", "month")
+GROUPS = ("user", "model", "client", "day", "month", "backend")
+# say something about the installation, not about the caller: administrators only
+ADMIN_GROUPS = ("user", "backend")
 
 
 def month_range(month=None):
@@ -46,6 +48,9 @@ def _group_column(group_by):
         return func.substr(func.cast(LlmUsage.created_at, db.String), 1, 10)
     if group_by == "month":
         return func.substr(func.cast(LlmUsage.created_at, db.String), 1, 7)
+    if group_by == "backend":
+        # "" = not through a local backend (OpenRouter) or from before the column
+        return func.coalesce(LlmUsage.backend, "")
     raise ValueError(f"unknown group_by '{group_by}'")
 
 
@@ -60,6 +65,8 @@ def summary(start, end, group_by="model", user_id=None):
         func.coalesce(func.sum(LlmUsage.cached_tokens), 0),
         func.coalesce(func.sum(LlmUsage.completion_tokens), 0),
         func.coalesce(func.sum(LlmUsage.cost_usd), 0.0),
+        func.coalesce(func.sum(LlmUsage.upstream_cost_usd), 0.0),
+        func.coalesce(func.sum(case((LlmUsage.billing_mode == "training", 1), else_=0)), 0),
     ).filter(LlmUsage.created_at >= start, LlmUsage.created_at < end)
     if group_by == "user":
         query = query.outerjoin(User, User.id == LlmUsage.user_id)
@@ -74,15 +81,28 @@ def summary(start, end, group_by="model", user_id=None):
             "cached_tokens": int(row[3]),
             "completion_tokens": int(row[4]),
             "cost_usd": round(float(row[5]), 6),
+            # what the upstream reported charging (OpenRouter), for the margin check
+            "upstream_cost_usd": round(float(row[6]), 6),
+            # calls paid with data instead of money (training.py)
+            "training_calls": int(row[7]),
         }
         for row in rows
     ]
 
 
 def totals(rows):
-    total = {"calls": 0, "prompt_tokens": 0, "cached_tokens": 0, "completion_tokens": 0, "cost_usd": 0.0}
+    total = {"calls": 0, "prompt_tokens": 0, "cached_tokens": 0, "completion_tokens": 0, "cost_usd": 0.0,
+             "upstream_cost_usd": 0.0, "training_calls": 0}
     for row in rows:
         for name in total:
             total[name] += row[name]
     total["cost_usd"] = round(total["cost_usd"], 6)
+    total["upstream_cost_usd"] = round(total["upstream_cost_usd"], 6)
     return total
+
+
+def without_upstream(rows, total):
+    """Rows and total without `upstream_cost_usd` (what the upstream charged):
+    an internal figure for checking our margin, not for users."""
+    clean = [{k: v for k, v in row.items() if k != "upstream_cost_usd"} for row in rows]
+    return clean, {k: v for k, v in total.items() if k != "upstream_cost_usd"}

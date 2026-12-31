@@ -34,6 +34,16 @@ SENSITIVE_ENDPOINTS = frozenset(
         # what the service user runs, and what gets installed for it
         "admin.server_new",
         "admin.server_edit",
+        "admin.llm_model_edit",
+        "admin.llm_model_state",
+        # a backend receives the prompts: who may be one needs a fresh sign-in
+        "admin.llm_backend_add",
+        "admin.llm_backend_edit",
+        "admin.llm_backend_delete",
+        "api.admin_llm_backend_create",
+        "api.admin_llm_backend_update",
+        "api.admin_llm_backend_delete",
+        "admin.skills",
         "admin.server_delete",
         "admin.servers_autodetect",
         "admin.install_pip",
@@ -45,6 +55,7 @@ SENSITIVE_ENDPOINTS = frozenset(
         "admin.user_edit",
         "admin.user_mfa_reset",
         "admin.user_delete_chat",
+        "admin.chat_storage_purge",
         # granting access to a denied MCP server changes a user's privileges
         "admin.access_request_resolve",
         # opens a connection to an administrator-chosen directory host with a
@@ -57,12 +68,16 @@ SENSITIVE_ENDPOINTS = frozenset(
         "api.admin_servers",
         "api.admin_server_update",
         "api.admin_server_delete",
+        "api.admin_instance_delete",
         "api.admin_users",
         "api.admin_user_update",
         "api.admin_user_delete",
+        "api.admin_user_training_delete",
         "api.admin_user_chat_delete",
+        "api.admin_user_chats_delete",
         "api.admin_user_mfa_reset",
         "api.admin_access_request_resolve",
+        "admin.user_training_delete",
     }
 )
 
@@ -70,6 +85,8 @@ SENSITIVE_ENDPOINTS = frozenset(
 REVIEWED_NOT_SENSITIVE = {
     "management_mcp.endpoint": "bearer-only; mutating calls dispatch through classified REST endpoints",
     "admin.otel_wizard_test": "sends a test telemetry signal",
+    "admin.llm_backend_test": "read-only connectivity probe of a configured backend",
+    "admin.llm_diagnostics": "read-only connectivity probe of the configured LLM upstreams",
     "admin.proxy_instance_stop": "stops a running proxy; harmless",
     "admin.llm_models_sync": "adds upstream models disabled and hides vanished ones; exposes nothing",
     "admin.server_test_stdio": "starts an already registered command, registers nothing",

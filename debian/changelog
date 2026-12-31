@@ -1,4 +1,149 @@
-mcprack (1.12.0-1) unstable; urgency=medium
+mcprack (1.15.0-1) unstable; urgency=medium
+
+  * New per-user macro {MCPRACK_USER_UID} for server environment variables, so
+    a server can keep the data of each user apart; "mcprack user uid" prints it. Users cannot override
+    REA_ variables. Refs vitex#436
+  * Long MCP URLs are cut at the start instead of the end, so the part that
+    tells them apart stays visible.
+  * The home page is now a dashboard: what needs attention, own MCP servers
+    with their state, the last contact of the AI client and first steps for a
+    new user. Refs vitex#438
+  * Server groups page: own groups come first, members are shown with their
+    names and can be added or removed on the card, servers without a group
+    stay beside the groups. Refs vitex#439
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 31 Dec 2026 20:00:00 +0100
+
+mcprack (1.14.0-1) UNRELEASED; urgency=medium
+
+  * Send Bitwarden-Client-Version from the native Vaultwarden API client.
+    Vaultwarden 1.38 refused the login without it (HTTP 400), so reads fell
+    back to the slow bw CLI and other requests failed as "Vaultwarden is
+    busy". Refs vitex#429
+  * /health/servers reports every configured LLM engine and the Zabbix
+    template raises a trigger when one is unavailable. Refs vitex#428
+  * A newly registered or installed MCP server is now allowed for all
+    existing users (not subscribed for them). Refs vitex#427
+  * MCP servers page: show what each server is for instead of its technical
+    name, which stays in the tooltip and the table search. Refs vitex#426
+  * Skills page: the same On/Off switch as on the other pages, saved at once
+    (also fixes the selection lost on other table pages).
+  * Server groups page: drag server icons between groups (Ctrl copies), from
+    the new "Not in any group" area, or onto New group to create a group with
+    the server. Refs vitex#423
+  * Management MCP server: tools mcprack_list_groups, mcprack_create_group,
+    mcprack_update_group and mcprack_delete_group. /api/v1/groups can be read
+    with servers:read and changed with selections:manage; groups shared with
+    everybody still need chat:access or admin:write.
+  * A relayed request that timed out is never sent again, so a tool call cannot
+    run twice. It is repeated once only when the relay could not connect, or
+    the connection dropped and the method has no side effects. Refs vitex#422
+  * A user's own request timeout applies through the aggregate endpoint too.
+    Without any setting a server waits 20 s inside the aggregate (was 10 s);
+    direct server URLs keep 10 s. Refs vitex#422
+  * A hung server with a long user timeout no longer delays the aggregate's
+    tools/list. Refs vitex#422
+  * The own request timeout can be read, set and reset over
+    /api/v1/me/servers/<id>/request-timeout and the MCP tools
+    mcprack_{get,set,reset}_request_timeout. Refs vitex#422
+  * MCP: mcprack_admin_create_server and mcprack_admin_update_server accept
+    request_timeout. Refs vitex#422
+  * Aggregate: every group also offers mcprack__find_tools,
+    mcprack__call_read_tool and mcprack__call_tool, so a client that keeps an
+    old tool list reaches the tools the group has now. Switch:
+    AGGREGATE_STABLE_TOOLS (default true). The tool prefix "mcprack" is
+    reserved; a server that had it is renamed. Refresh connected connectors
+    once after the upgrade.
+  * A request no longer fails with "ExceptionGroup" when clients of both MCP
+    eras use one server at once: the per-server proxy child is now
+    mcprack.stdio_proxy (one stdio backend per era) instead of "fastmcp run".
+    FASTMCP_BIN is no longer used. The aggregate reports the reason inside an
+    exception group. Refs vitex#420
+  * Security: users can no longer override SCULTA_MCP_ROOT, SCULTA_MCP_LOG,
+    SCULTA_READ_ONLY and BLENDER_BIN. Refs vitex#408
+  * Endless notification streams no longer take up all gunicorn threads:
+    subscriptions/listen is refused, streams with only keep-alives are closed
+    after MCP_PROXY_STREAM_SILENCE_TIMEOUT, and GET on the aggregate answers
+    405. Refs vitex#414
+  * API: POST /api/v1/groups/<id>/prepare starts the servers of a group in
+    the background and reports the state of each. Refs vitex#405
+  * A healthy MCP server is reused while a long tool call runs on it, instead
+    of the new request giving up on the lock. Refs vitex#404
+  * LLM gateway: model synchronisation takes the context window of local
+    models from llama.cpp (ctx-size per parallel slot) where none is set.
+  * LLM gateway: vision of local models follows what llama.cpp reports.
+  * LLM gateway: a daily timer reprices local models that have automatic
+    pricing from their measured speed (`mcprack llm calibrate --auto`).
+  * Ship and enable mcprack.llm-sync.timer, which was never installed.
+  * Security: users can no longer override FS_ROOT or FS_READONLY; overrides
+    stored earlier are ignored. Refs vitex#392
+  * New macro {MCPRACK_CHAT_FILES}: the folder of the user's web chat files,
+    meant for FS_ROOT of mcp-server-filesystem. Files such a server writes
+    appear in the chat. Refs vitex#392
+  * Chat files are stored under their real names and moved from
+    /run/mcprack/chat-artifacts (lost on restart) to
+    /var/lib/mcprack/chat-artifacts.
+  * `mcprack server create --default-env` presets variables without
+    overriding the administrator's.
+  * Deleting a user removes the user's chat files.
+  * Security: harden the chat files agents can write to. Legacy chats are
+    converted only once, hidden files count against the quota and expire,
+    file names cannot add lines to the prompt and nothing is written through
+    a linked chat folder. Refs vitex#392
+  * API: server groups (/api/v1/groups) and chat with the MCP tools of a group
+    (/api/v1/chat/*) for tokens with the new chat:access scope, which also
+    need llm:access for a chat step. Refs vitex#402
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 24 Dec 2026 22:26:25 +0100
+
+mcprack (1.13.0-1) UNRELEASED; urgency=medium
+
+  * The MCP relay and its CORS preflight pass the stateless MCP (2026-07-28)
+    headers Mcp-Method, Mcp-Name and Mcp-Param-*. Refs vitex#390
+  * The Terminal application token preset includes proxy:access, and
+    GET /api/v1/me/agent says whether the calling token may use the MCP relay.
+  * Show the logo of the target service (serviceIcon in server.json) in
+    server listings instead of the package icon, which the server page keeps
+    as a badge; /icon/server/<id>?kind=package serves it.
+  * Support OpenAI Codex as a client: config.toml [mcp_servers] tables on the
+    web, in the API and CLI, `codex mcp add` commands and a client page entry
+    pointing at mcprack-sync-codex.
+  * Sync Agent Skills to clients: administrators enable skills, users select
+    them, /api/v1/me/skills delivers them (scripts only on request).
+  * The web chat now offers only administrator-enabled skills.
+  * Discover and let users select installed Agent Skills in the web chat;
+    recommend the optional agent-skills package.
+  * API tokens page: new purpose "Terminal application (mcprack-tui)", so
+    that a user can issue a token for mcprack-tui in the web UI (vitex#374).
+  * Users can create private instances of a server with their own
+    configuration (database migration add_user_server_instances) and upload
+    their own server icons; both also via the REST API and mcprack-management.
+  * The web footer links both the Czech and the English manual.
+  * Experimental BW_BACKEND=api reads secrets directly from the Vaultwarden
+    HTTP API instead of running the slow bw CLI, which still handles writes
+    and remains the fallback. Recommends python3-argon2 and python3-httpx2.
+  * Configuration macros in server env values: {MCPRACK_LLM_URL} expands to
+    PUBLIC_BASE_URL + /llm/v1 and {MCPRACK_LLM_KEY} to a personal LLM gateway
+    key of the user the server instance runs for (minted on first spawn,
+    reused while valid), so an MCP server such as cc-token-saver uses the
+    gateway and its tokens are counted per user in llm_usage.
+  * The LLM gateway serves models from several llama.cpp servers (LLM backends:
+    admin UI, API, CLI; database migration add_llm_backends). The same model id
+    on more machines is one model with load spreading, prompt-cache affinity
+    and failover. LLM_UPSTREAM_* keeps working as the backend "local".
+  * Source LLM Diagnostics warns when gunicorn has too few threads
+    (GUNICORN_THREADS).
+  * Security: LLM backend requests do not follow redirects, the destination is
+    checked and a stored API key is not sent to a changed origin;
+    percent-encoded or IDNA-disguised hosts can no longer get past the cloud
+    metadata address block.
+  * Training mode: group captured calls into sessions and replay them step by
+    step against other local models (`mcprack training replay-run`, run by
+    mcprack.training-replay.timer), with automatic checks of the answers.
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Fri, 18 Dec 2026 23:27:25 +0100
+
+mcprack (1.11.0-1) UNRELEASED; urgency=medium
 
   * LLM gateway /llm/v1: OpenAI-compatible proxy in front of llama-
     server (router mode). Users pick a model from llm_models (per-user

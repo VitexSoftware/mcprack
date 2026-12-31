@@ -12,6 +12,8 @@ request to ride on, so CSRF protection has nothing to add for them, and no
 browser JS calls into this API exist today either.
 """
 
+import base64
+import binascii
 import copy
 import functools
 import json
@@ -21,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 import yaml
-from flask import Blueprint, abort, current_app, g, jsonify, request
+from flask import Blueprint, Response, abort, current_app, g, jsonify, request, stream_with_context
 from flask_login import current_user
 
 from . import accounts
@@ -30,10 +32,15 @@ from . import admin
 from . import audit
 from . import catalog
 from . import chat_artifacts
+from . import chat_skills
 from . import env_detection
 from . import env_policy
 from . import mfa
 from . import server_changes
+from . import server_instances
+from . import skills_catalog
+from . import training
+from . import user_icons
 from . import passwords
 from . import secret_store
 from . import vaultwarden
@@ -44,6 +51,7 @@ from .models import (
     ApiToken,
     AuditLogEntry,
     ChatHistory,
+    ChatPreset,
     ConfigTemplate,
     LlmModel,
     McpServer,
@@ -202,6 +210,8 @@ def _user_summary(user):
         "auth_type": user.auth_type,
         "is_admin": user.is_admin,
         "chat_allowed": bool(user.chat_allowed),
+        "training_mode_allowed": bool(user.training_mode_allowed),
+        "training_active": training.active(user),
         "chat_artifact_quota_mb": user.chat_artifact_quota_mb,
         "chat_history_retention_days": user.chat_history_retention_days,
         "is_active": user.is_active,
@@ -230,6 +240,8 @@ def _server_summary(server):
         "category": server.category,
         "enabled": server.enabled,
         "allow_user_override": server.allow_user_override,
+        "parent_id": server.parent_id,
+        "is_instance": server.is_instance,
     }
 
 
@@ -647,7 +659,7 @@ def servers_list():
 def me_catalog():
     """The server registry exactly as a logged-in user sees it in the web UI:
     permitted, denied and disabled entries remain visible with explicit state."""
-    servers = McpServer.query.order_by(McpServer.category, McpServer.name).all()
+    servers = catalog.visible_servers_query(current_user.id).order_by(McpServer.category, McpServer.name).all()
     return api_ok([_catalog_server_entry(server, current_user) for server in servers])
 
 
@@ -712,6 +724,8 @@ def me_access_requests_list():
 @api_scope_required("selections:manage")
 def me_access_request(server_id):
     server = db.get_or_404(McpServer, server_id)
+    if server.is_instance:
+        abort(404)
     if not server.enabled:
         return api_error(409, "server_disabled", "The server is disabled")
     if catalog._server_permission_allowed(current_user.id, server.id):
@@ -772,6 +786,7 @@ def admin_servers():
             return api_error(400, "invalid_request", str(exc))
 
         db.session.add(server)
+        admin.grant_new_server(server)
         db.session.commit()
         secrets_error = admin._apply_server_secrets(server, data.get("env", {}), data.get("secrets", {}))
         db.session.commit()
@@ -820,6 +835,10 @@ def admin_server_detail(server_id):
 @api_admin_required
 def admin_server_update(server_id):
     server = db.get_or_404(McpServer, server_id)
+    if server.is_instance:
+        return api_error(
+            409, "inherited", f"A private instance inherits its configuration; update server {server.parent_id}"
+        )
     data = request.get_json(silent=True) or {}
 
     update = _server_update_data(server, data)
@@ -881,6 +900,7 @@ def admin_server_delete(server_id):
     # Stop still-running per-user proxies *before* the row goes away, so
     # their proxy_stop audit entries keep a valid server_id.
     admin.user_proxy.stop_server_proxies(server.id)
+    server_instances.teardown_for_deletion(server)
     db.session.delete(server)
     db.session.commit()
     admin._invalidate_health_cache()
@@ -982,6 +1002,166 @@ def me_selection_change(server_id):
         selected = False
     db.session.commit()
     return api_ok({"server_id": server_id, "selected": selected})
+
+
+# --- current user's private instances and icons ------------------------------
+
+def _instance_entry(instance, owner=False):
+    entry = {
+        **_server_summary(instance),
+        "parent_name": instance.parent.name,
+        "selected": UserServerSelection.query.filter_by(
+            user_id=instance.owner_user_id, server_id=instance.id
+        ).first()
+        is not None,
+    }
+    if owner:
+        entry["owner_user_id"] = instance.owner_user_id
+        entry["owner"] = instance.owner.username
+    return entry
+
+
+def _own_instance(instance_id):
+    instance = db.session.get(McpServer, instance_id)
+    if instance is None or not instance.is_instance or instance.owner_user_id != current_user.id:
+        abort(404)
+    return instance
+
+
+@bp.route("/me/instances", methods=["GET"])
+@api_login_required
+@api_scope_required("servers:read")
+def me_instances():
+    parent_id = request.args.get("parent_id", type=int)
+    return api_ok(
+        [
+            _instance_entry(instance)
+            for instance in server_instances.owned(current_user)
+            if parent_id is None or instance.parent_id == parent_id
+        ]
+    )
+
+
+@bp.route("/me/servers/<int:server_id>/instances", methods=["POST"])
+@api_login_required
+@api_scope_required("selections:manage")
+def me_instance_create(server_id):
+    parent = db.get_or_404(McpServer, server_id)
+    data = request.get_json(silent=True) or {}
+    short_name, label = data.get("short_name"), data.get("label")
+    subscribe = data.get("subscribe", True)
+    if not isinstance(short_name, str) or not isinstance(label, (str, type(None))) or not isinstance(subscribe, bool):
+        return api_error(400, "invalid_request", "short_name and label must be strings, subscribe a boolean")
+    try:
+        instance = server_instances.create(parent, current_user, short_name, label, subscribe=subscribe)
+    except server_instances.InstanceError as exc:
+        return api_error(exc.status, "instance_error", str(exc))
+    db.session.commit()
+    audit.log_audit_event(
+        "admin_change", "success", user=current_user, server=instance, error_message="private instance created via API"
+    )
+    return api_ok(_instance_entry(instance), status=201)
+
+
+@bp.route("/me/instances/<int:instance_id>", methods=["PATCH", "DELETE"])
+@api_login_required
+@api_scope_required("selections:manage")
+def me_instance(instance_id):
+    instance = _own_instance(instance_id)
+    if request.method == "DELETE":
+        name = instance.name
+        server_instances.delete(instance)
+        audit.log_audit_event(
+            "admin_change", "success", user=current_user, server_name=name,
+            error_message="private instance deleted via API",
+        )
+        return "", 204
+    data = request.get_json(silent=True) or {}
+    label = data.get("label")
+    if not isinstance(label, str):
+        return api_error(400, "invalid_request", "label must be a string")
+    try:
+        server_instances.rename(instance, label)
+    except server_instances.InstanceError as exc:
+        return api_error(exc.status, "instance_error", str(exc))
+    db.session.commit()
+    return api_ok(_instance_entry(instance))
+
+
+@bp.route("/me/servers/<int:server_id>/icon", methods=["PUT", "DELETE"])
+@api_login_required
+@api_scope_required("selections:manage")
+def me_server_icon(server_id):
+    """The caller's own icon for a server they may use."""
+    server = db.get_or_404(McpServer, server_id)
+    if not catalog._server_permission_allowed(current_user.id, server.id):
+        return api_error(403, "forbidden", "This server is not permitted")
+    if request.method == "DELETE":
+        user_icons.reset(current_user, server)
+        db.session.commit()
+        return "", 204
+    encoded = (request.get_json(silent=True) or {}).get("data_base64")
+    if not isinstance(encoded, str):
+        return api_error(400, "invalid_request", "data_base64 must be a string")
+    if len(encoded) > user_icons.MAX_BYTES * 2:
+        return api_error(400, "invalid_request", f"The icon is larger than {user_icons.MAX_BYTES // 1024} KB")
+    try:
+        row = user_icons.save(current_user, server, base64.b64decode("".join(encoded.split()), validate=True))
+    except user_icons.IconError as exc:
+        return api_error(400, "invalid_request", str(exc))
+    except (binascii.Error, ValueError):
+        return api_error(400, "invalid_request", "data_base64 is not valid base64")
+    db.session.commit()
+    return api_ok({"server_id": server.id, "mimetype": row.mimetype, "size": len(row.data)})
+
+
+@bp.route("/me/servers/<int:server_id>/request-timeout", methods=["GET", "PUT", "DELETE"])
+@api_login_required
+@api_scope_required("selections:manage")
+def me_server_request_timeout(server_id):
+    """How long the caller's requests to one server wait."""
+    server = catalog._visible_or_404(db.session.get(McpServer, server_id))
+    if not catalog._server_permission_allowed(current_user.id, server.id):
+        return api_error(403, "forbidden", "This server is not permitted")
+    if request.method in ("PUT", "DELETE"):
+        value = None
+        if request.method == "PUT":
+            data = request.get_json(silent=True)
+            try:
+                value = catalog.parse_user_request_timeout(
+                    data.get("request_timeout") if isinstance(data, dict) else None
+                )
+            except ValueError as exc:
+                return api_error(400, "invalid_request", str(exc))
+        catalog.set_user_request_timeout(current_user, server, value)
+        db.session.commit()
+    return api_ok(catalog.request_timeout_info(server, current_user))
+
+
+@bp.route("/admin/instances", methods=["GET"])
+@api_admin_required
+def admin_instances():
+    query = McpServer.query.filter(McpServer.parent_id.isnot(None))
+    user_id = request.args.get("user_id", type=int)
+    if user_id is not None:
+        query = query.filter(McpServer.owner_user_id == user_id)
+    return api_ok([_instance_entry(i, owner=True) for i in query.order_by(McpServer.name).all()])
+
+
+@bp.route("/admin/instances/<int:instance_id>", methods=["DELETE"])
+@api_admin_required
+def admin_instance_delete(instance_id):
+    instance = db.session.get(McpServer, instance_id)
+    if instance is None or not instance.is_instance:
+        abort(404)
+    name = instance.name
+    server_instances.delete(instance)
+    admin._invalidate_health_cache()
+    audit.log_audit_event(
+        "admin_change", "success", user=current_user, server_name=name,
+        error_message="private instance deleted by an administrator via API",
+    )
+    return "", 204
 
 
 # --- admin: a user's selections ----------------------------------------------
@@ -1155,6 +1335,97 @@ def admin_user_override_delete(user_id, server_id):
     return "", 204
 
 
+# --- current user's Agent Skills ---------------------------------------------
+
+def _include_scripts() -> bool:
+    return request.args.get("scripts") == "1"
+
+
+@bp.route("/me/skills", methods=["GET"])
+@api_login_required
+@api_scope_required("config:read")
+def me_skills():
+    """The skills the user's clients should have: selected and enabled."""
+    result = []
+    for skill in skills_catalog.user_skills(current_user.id):
+        bundle = chat_skills.read_skill_bundle(skills_catalog.skills_dir(), skill["id"], _include_scripts())
+        if bundle is None:
+            current_app.logger.warning("Skill %s cannot be distributed (over the bundle limits?)", skill["id"])
+            continue
+        result.append({key: bundle[key] for key in ("id", "name", "description", "digest", "has_scripts")})
+    return api_ok(result)
+
+
+@bp.route("/me/skills/<skill_id>", methods=["GET"])
+@api_login_required
+@api_scope_required("config:read")
+def me_skill(skill_id):
+    """All files of one selected skill; scripts only with ?scripts=1."""
+    bundle = None
+    if skill_id in {skill["id"] for skill in skills_catalog.user_skills(current_user.id)}:
+        bundle = chat_skills.read_skill_bundle(skills_catalog.skills_dir(), skill_id, _include_scripts())
+    if bundle is None:
+        return api_error(404, "not_found", "No such skill in your selection")
+    audit.log_audit_event(
+        "skills_download",
+        "success",
+        user=current_user,
+        error_message=f"skill '{skill_id}'" + (" with scripts" if _include_scripts() else ""),
+    )
+    return api_ok(bundle)
+
+
+def _skill_entries():
+    selected = skills_catalog.selected_slugs(current_user.id)
+    return [{**skill, "selected": skill["id"] in selected} for skill in skills_catalog.available_skills()]
+
+
+@bp.route("/me/skill-selections", methods=["GET"])
+@api_login_required
+@api_scope_required("selections:manage")
+def me_skill_selections_list():
+    """Every skill the user may choose, with whether it is selected."""
+    return api_ok(_skill_entries())
+
+
+@bp.route("/me/skill-selections", methods=["PUT"])
+@api_login_required
+@api_scope_required("selections:manage")
+def me_skill_selections_set():
+    data = request.get_json(silent=True)
+    submitted = data.get("skill_ids") if isinstance(data, dict) else None
+    if not isinstance(submitted, list) or not all(isinstance(item, str) for item in submitted):
+        return api_error(400, "invalid_request", "skill_ids must be a list of skill IDs")
+    final = skills_catalog.set_user_skill_selection(current_user.id, submitted)
+    db.session.commit()
+    return api_ok({"skill_ids": sorted(final)})
+
+
+@bp.route("/me/skill-selections/<skill_id>", methods=["POST", "DELETE"])
+@api_login_required
+@api_scope_required("selections:manage")
+def me_skill_selection_change(skill_id):
+    if skill_id not in {skill["id"] for skill in skills_catalog.available_skills()}:
+        return api_error(403, "forbidden", "This skill is not installed or enabled")
+    selected = {e["id"] for e in _skill_entries() if e["selected"]}
+    if request.method == "POST":
+        selected.add(skill_id)
+    else:
+        selected.discard(skill_id)
+    skills_catalog.set_user_skill_selection(current_user.id, selected)
+    db.session.commit()
+    return api_ok({"skill_id": skill_id, "selected": request.method == "POST"})
+
+
+def _client_config_payload(client, filename, config_json):
+    """`config` is always JSON; `text` is added where the client's file is not."""
+    payload = {"filename": filename, "config": json.loads(config_json)}
+    text, mimetype = catalog.client_config_text(client, config_json)
+    if mimetype != "application/json":
+        payload["text"] = text
+    return payload
+
+
 # --- current user's client config -------------------------------------------
 
 @bp.route("/me/config/<client>", methods=["GET"])
@@ -1175,7 +1446,12 @@ def me_config(client):
         return api_error(404, "no_config", error_message)
 
     audit.log_audit_event("config_download", "success", user=current_user)
-    return api_ok({"filename": filename, "config": json.loads(config_json)})
+    payload = _client_config_payload(client, filename, config_json)
+    group = catalog._resolve_preset(current_user, request.args.get("preset"))
+    if group is not None:
+        # Tells mcprack-sync-* that the answer covers this group only.
+        payload["group"] = group.id
+    return api_ok(payload)
 
 
 @bp.route("/me/agent", methods=["GET"])
@@ -1185,7 +1461,10 @@ def me_agent():
     """The agent setup this mcprack recommends: which client format to use and
     which LLM it should talk to (RECOMMENDED_AGENT / RECOMMENDED_LLM_*, or the
     LLM gateway with the models this user may use and their prices).
-    `llm` is null when no LLM is advertised."""
+    `llm` is null when no LLM is advertised. `relay` tells a client whether the
+    token it asks with may also be used on the MCP relay: `auth` is "bearer"
+    when the relay URLs carry no credential (OAuth enabled), `token_ok` is null
+    for a browser session."""
     from .config_formats import recommended_llm
 
     cfg = current_app.config
@@ -1194,9 +1473,19 @@ def me_agent():
         {
             "recommended_client": client,
             "config_path": f"/api/v1/me/config/{client}",
+            "skills_path": "/api/v1/me/skills",
             "llm": recommended_llm(cfg, user=current_user),
+            "relay": _relay_access(cfg),
         }
     )
+
+
+def _relay_access(cfg):
+    token = getattr(g, "api_token", None)
+    return {
+        "auth": "bearer" if cfg.get("OAUTH_ENABLED") else "url",
+        "token_ok": None if token is None else token.allows_any(("proxy:access",)),
+    }
 
 
 # --- LLM gateway: personal key, models, usage --------------------------------
@@ -1232,6 +1521,209 @@ def me_llm_models():
     return api_ok([llm_gateway.model_view(m) for m in llm_gateway.allowed_models(current_user)])
 
 
+# --- Server groups and chat with MCP tools -----------------------------------
+# The browser chat at /chat/api/* is session-only; these /api/v1 routes expose
+# the same engine to Bearer tokens carrying chat:access (e.g. mcprack-tui).
+
+def _chat_error(data, status):
+    codes = {400: "invalid_request", 401: "unauthorized", 403: "forbidden",
+             404: "not_found", 409: "conflict", 413: "context_overflow", 502: "upstream_error"}
+    return api_error(status, codes.get(status, "chat_error"), data["error"])
+
+
+def _chat_group_scope(body, user):
+    """Resolve an optional `group` id to the caller's visible preset server ids.
+
+    Returns (server_ids_or_None, error_response). A group id is authorization:
+    the chat and its tools may only reach servers of a preset the caller can
+    see, even if the request also names other `servers`."""
+    from . import chat
+
+    raw = body.get("group")
+    if raw is None or raw == "" or raw == 0 or raw == "0":
+        # A token never reaches the whole selection: it names a group.
+        if getattr(g, "api_token", None) is not None:
+            return None, api_error(400, "invalid_request", "an API token must name a group")
+        return None, None
+    try:
+        group_id = int(raw)
+    except (TypeError, ValueError):
+        return None, api_error(400, "invalid_request", "malformed group id")
+    preset = next((p for p in chat._visible_presets(user) if p.id == group_id), None)
+    if preset is None:
+        return None, api_error(404, "not_found", "no such group")
+    return list(preset.server_ids), None
+
+
+def _group_view(view):
+    """A group as the API returns it. `inactive_server_names` are servers of the
+    group which its chat leaves out (not subscribed, or over the chat's server
+    limit). Without the signed aggregate URL: that is
+    a credential of the user which outlives, and reaches further than, the API
+    token asking. Token clients send `aggregate_url` with a Bearer header."""
+    from . import chat
+
+    active = {server.id for server in chat._scope_servers(current_user, view["server_ids"])}
+    result = {key: value for key, value in view.items() if key != "aggregate_url_signed"}
+    result["inactive_server_names"] = [
+        name for server_id, name in zip(view["server_ids"], view["server_names"]) if server_id not in active
+    ]
+    return result
+
+
+def _may_change_group_for_everybody():
+    """A group with scope "all" is an administrative object. A credential that
+    only manages its user's own selection (selections:manage, e.g. the
+    management MCP server of an administrator who still owes a second factor)
+    does not reach it."""
+    token = getattr(g, "api_token", None)
+    return token is None or token.allows_any(("chat:access", "admin:write"))
+
+
+_GROUP_FOR_EVERYBODY = "changing a group shared with everybody needs the chat:access or admin:write scope"
+
+
+@bp.route("/groups", methods=["GET"])
+@api_login_required
+@api_scope_required("chat:access", "servers:read", "config:read")
+def groups_list():
+    from . import chat
+
+    views = chat._presets_payload(current_user)
+    token = getattr(g, "api_token", None)
+    if token is not None and not token.allows_any(("chat:access", "servers:read")):
+        # config:read alone: mcprack-sync-* only needs to offer the groups.
+        return api_ok([{"id": view["id"], "name": view["name"]} for view in views])
+    return api_ok([_group_view(view) for view in views])
+
+
+@bp.route("/groups", methods=["POST"])
+@api_login_required
+@api_scope_required("chat:access", "selections:manage")
+def groups_create():
+    from . import chat
+
+    if ChatPreset.query.filter_by(owner_id=current_user.id).count() >= chat.MAX_PRESETS_PER_USER:
+        return api_error(400, "invalid_request", f"you can keep at most {chat.MAX_PRESETS_PER_USER} presets")
+    try:
+        data = chat._preset_from_body(request.get_json(silent=True) or {}, current_user)
+    except chat.ChatError as exc:
+        return api_error(400, "invalid_request", str(exc))
+    if data["scope"] == "all" and not _may_change_group_for_everybody():
+        return api_error(403, "insufficient_scope", _GROUP_FOR_EVERYBODY)
+    if ChatPreset.query.filter_by(owner_id=current_user.id, name=data["name"]).first():
+        return api_error(409, "conflict", "you already have a preset with this name")
+    preset = ChatPreset(owner_id=current_user.id)
+    chat._apply(preset, data)
+    db.session.add(preset)
+    db.session.commit()
+    chat._audit_preset("created", preset)
+    return api_ok({"group": _group_view(chat._one_preset_view(preset, current_user))}, status=201)
+
+
+@bp.route("/groups/<int:group_id>", methods=["PUT"])
+@api_login_required
+@api_scope_required("chat:access", "selections:manage")
+def groups_update(group_id):
+    from . import chat
+
+    item = db.session.get(ChatPreset, group_id)
+    if item is None or not chat._can_edit(item, current_user):
+        return api_error(404, "not_found", "no such group")
+    try:
+        data = chat._preset_from_body(request.get_json(silent=True) or {}, current_user, preset=item)
+    except chat.ChatError as exc:
+        return api_error(400, "invalid_request", str(exc))
+    if "all" in (item.scope, data["scope"]) and not _may_change_group_for_everybody():
+        return api_error(403, "insufficient_scope", _GROUP_FOR_EVERYBODY)
+    clash = ChatPreset.query.filter(
+        ChatPreset.owner_id == item.owner_id, ChatPreset.name == data["name"], ChatPreset.id != item.id
+    ).first()
+    if clash:
+        return api_error(409, "conflict", "a preset with this name already exists")
+    chat._apply(item, data)
+    db.session.commit()
+    chat._audit_preset("updated", item)
+    return api_ok({"group": _group_view(chat._one_preset_view(item, current_user))})
+
+
+@bp.route("/groups/<int:group_id>", methods=["DELETE"])
+@api_login_required
+@api_scope_required("chat:access", "selections:manage")
+def groups_delete(group_id):
+    from . import chat
+
+    item = db.session.get(ChatPreset, group_id)
+    if item is None or not chat._can_edit(item, current_user):
+        return api_error(404, "not_found", "no such group")
+    if item.scope == "all" and not _may_change_group_for_everybody():
+        return api_error(403, "insufficient_scope", _GROUP_FOR_EVERYBODY)
+    chat._audit_preset("deleted", item)
+    db.session.delete(item)
+    db.session.commit()
+    return api_ok({"deleted": group_id})
+
+
+@bp.route("/groups/<int:group_id>/prepare", methods=["POST"])
+@api_login_required
+@api_scope_required("chat:access")
+@limiter.limit(lambda: current_app.config.get("CHAT_TOOL_RATE_LIMIT", "120 per minute"))
+def groups_prepare(group_id):
+    """Start the group's servers in the background and report where each is."""
+    from . import chat, group_prepare
+
+    preset = next((p for p in chat._visible_presets(current_user) if p.id == group_id), None)
+    if preset is None:
+        return api_error(404, "not_found", "no such group")
+    servers = group_prepare.prepare(current_user, chat._scope_servers(current_user, list(preset.server_ids)))
+    return api_ok({"servers": servers, "pending": any(s["state"] == "starting" for s in servers)})
+
+
+@bp.route("/chat/complete", methods=["POST"])
+@api_login_required
+@api_scope_required("chat:access")
+@api_scope_required("llm:access")  # and, not or: a chat step spends LLM tokens
+@limiter.limit(lambda: current_app.config.get("CHAT_RATE_LIMIT", "60 per minute"))
+def chat_complete():
+    """One chat step with the tools of a group (a browser session may use its selection)."""
+    from . import chat
+
+    body = request.get_json(silent=True) or {}
+    servers, failed = _chat_group_scope(body, current_user)
+    if failed:
+        return failed
+    if servers is not None:
+        body["servers"] = servers
+    data, status = chat._complete_data(current_user, body, allow_api=True)
+    if "error" in data:
+        return _chat_error(data, status)
+    return api_ok(data)
+
+
+@bp.route("/chat/tool", methods=["POST"])
+@api_login_required
+@api_scope_required("chat:access")
+@limiter.limit(lambda: current_app.config.get("CHAT_TOOL_RATE_LIMIT", "120 per minute"))
+def chat_tool():
+    """Run one tool returned by /api/v1/chat/complete, in the same group scope."""
+    from . import chat
+
+    body = request.get_json(silent=True) or {}
+    # A persistent approval also lets the browser chat run the tool without
+    # asking; only the user can give it, there.
+    if body.get("always_approve", False) is not False:
+        return api_error(403, "forbidden", "persistent tool approvals can only be given in the web chat")
+    servers, failed = _chat_group_scope(body, current_user)
+    if failed:
+        return failed
+    if servers is not None:
+        body["servers"] = servers
+    data, status = chat._tool_data(current_user, body, allow_api=True)
+    if "error" in data:
+        return _chat_error(data, status)
+    return api_ok(data)
+
+
 def _usage_query_args():
     from . import llm_usage
 
@@ -1245,16 +1737,19 @@ def _usage_query_args():
     return (start, end, group_by), None
 
 
-def _usage_body(rows, start, end, group_by):
+def _usage_body(rows, start, end, group_by, internal=True):
     from . import llm_usage
 
+    total = llm_usage.totals(rows)
+    if not internal:
+        rows, total = llm_usage.without_upstream(rows, total)
     body = {
         "from": start.date().isoformat(),
         "to": end.date().isoformat(),
         "group_by": group_by,
         "currency": "USD",
         "rows": rows,
-        "total": llm_usage.totals(rows),
+        "total": total,
     }
     rate = request.args.get("usd_czk", type=float)
     if rate:
@@ -1277,10 +1772,72 @@ def me_llm_usage():
     if error:
         return error
     start, end, group_by = args
-    if group_by == "user":
+    if group_by in llm_usage.ADMIN_GROUPS:
         group_by = "model"
     rows = llm_usage.summary(start, end, group_by=group_by, user_id=current_user.id)
-    return api_ok(_usage_body(rows, start, end, group_by))
+    return api_ok(_usage_body(rows, start, end, group_by, internal=False))
+
+
+@bp.route("/me/training", methods=["GET"])
+@api_login_required
+@api_scope_required("profile:read")
+def me_training():
+    """Training mode ("pay with data"): whether it is offered and active."""
+    return api_ok(training.status(current_user))
+
+
+@bp.route("/me/training", methods=["PUT"])
+@api_login_required
+def me_training_consent():
+    """Consent to the current terms. Browser session only: consent is the
+    person's own act, not something a token holder or an agent gives for them."""
+    if getattr(g, "api_token", None) is not None:
+        return api_error(403, "session_required", "Consent can only be given by signing in yourself")
+    data = request.get_json(silent=True) or {}
+    if data.get("consent") is not True or str(data.get("version") or "") != training.consent_version():
+        return api_error(400, "invalid_request", "send consent=true and the current consent_version as version")
+    if not training.consent(current_user):
+        return api_error(403, "forbidden", "Training mode is not offered to this account")
+    return api_ok(training.status(current_user))
+
+
+@bp.route("/me/training", methods=["DELETE"])
+@api_login_required
+@api_scope_required("selections:manage")
+def me_training_withdraw():
+    """Withdraw consent; ?delete_data=1 also removes the collected samples."""
+    delete = request.args.get("delete_data", "").lower() in ("1", "true", "yes")
+    removed = training.withdraw(current_user, delete=delete)
+    return api_ok({**training.status(current_user), "deleted_samples": removed})
+
+
+@bp.route("/admin/training/export", methods=["GET"])
+@api_admin_required
+def admin_training_export():
+    """All collected samples as JSON lines; ?since=YYYY-MM-DD."""
+    from . import reauth
+
+    # a GET, but it hands out everybody's prompts: not for a stale session
+    if reauth.needed():
+        return reauth.api_refusal()
+    since = request.args.get("since")
+    if since:
+        try:
+            since = datetime.strptime(since, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        except ValueError:
+            return api_error(400, "invalid_request", "since must be YYYY-MM-DD")
+    return Response(
+        stream_with_context(training.export_samples(since=since or None, actor=current_user)),
+        mimetype="application/x-ndjson",
+        headers={"Content-Disposition": "attachment; filename=training-samples.jsonl"},
+    )
+
+
+@bp.route("/admin/users/<int:user_id>/training-samples", methods=["DELETE"])
+@api_admin_required
+def admin_user_training_delete(user_id):
+    user = db.get_or_404(User, user_id)
+    return api_ok({"deleted_samples": training.delete_samples(user, actor=current_user)})
 
 
 @bp.route("/admin/llm/usage", methods=["GET"])
@@ -1305,6 +1862,7 @@ _LLM_MODEL_FIELDS = {
     "upstream_model": str, "display_name": str, "context_window": int, "max_input_tokens": int,
     "max_output_tokens": int, "supports_vision": bool, "price_input": float, "price_output": float,
     "price_cache_read": float, "enabled": bool, "sort": int, "thinking_toggle": bool,
+    "price_auto": bool,
 }
 
 
@@ -1312,10 +1870,19 @@ def _llm_model_admin_view(model):
     from . import llm_gateway
 
     return {**llm_gateway.model_view(model), "upstream_model": model.upstream_model, "enabled": model.enabled,
-            "sort": model.sort}
+            "sort": model.sort, "provider": model.provider or "local", "price_auto": bool(model.price_auto)}
 
 
 def _apply_llm_model(model, data):
+    from . import llm_gateway
+
+    if "provider" in data:
+        provider = str(data["provider"] or "").strip().lower()
+        if provider not in llm_gateway.PROVIDERS:
+            return api_error(400, "invalid_request", f"provider must be one of: {', '.join(llm_gateway.PROVIDERS)}")
+        model.provider = provider
+    if "price_auto" not in data and any(k in data for k in ("price_input", "price_output", "price_cache_read")):
+        model.price_auto = False  # a manual price: `llm sync` must not overwrite it
     if "reasoning_efforts" in data:
         efforts = data["reasoning_efforts"]
         if efforts is not None and not isinstance(efforts, (str, list)):
@@ -1398,6 +1965,93 @@ def admin_llm_model_delete(alias):
     return api_ok({"deleted": alias})
 
 
+# --- admin: the LLM gateway's local backends ---------------------------------
+
+_LLM_BACKEND_FIELDS = ("name", "base_url", "api_key", "timeout", "max_parallel", "priority", "enabled")
+
+
+def _save_llm_backend(row):
+    """Create or update from the JSON body; (row, None) or (None, error)."""
+    from . import llm_backends
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return None, api_error(400, "invalid_request", "send a JSON object")
+    unknown = sorted(set(data) - set(_LLM_BACKEND_FIELDS) - (set() if row is None else {"name"}))
+    if unknown:
+        return None, api_error(400, "invalid_request", f"unknown field(s): {', '.join(unknown)}")
+    if row is not None and data.get("name", row.name) != row.name:
+        return None, api_error(400, "invalid_request", "a backend cannot be renamed")
+    try:
+        return llm_backends.save_backend(row, data), None
+    except ValueError as exc:
+        db.session.rollback()
+        return None, api_error(400, "invalid_request", str(exc))
+
+
+def _llm_backend_by_name(name):
+    from . import llm_backends
+    from .models import LlmBackend
+
+    llm_backends.list_views()  # creates the row of LLM_UPSTREAM_* when missing
+    return LlmBackend.query.filter_by(name=name).first()
+
+
+@bp.route("/admin/llm/backends", methods=["GET"])
+@api_admin_required
+def admin_llm_backends():
+    from . import llm_backends
+
+    return api_ok(llm_backends.list_views())
+
+
+@bp.route("/admin/llm/backends", methods=["POST"])
+@api_admin_required
+def admin_llm_backend_create():
+    from . import llm_backends
+
+    row, error = _save_llm_backend(None)
+    if error:
+        return error
+    audit.log_audit_event("admin_change", "success", user=current_user,
+                          error_message=f"LLM backend '{row.name}' created ({row.base_url})")
+    return api_ok(llm_backends.backend_view(row), status=201)
+
+
+@bp.route("/admin/llm/backends/<name>", methods=["PUT", "PATCH"])
+@api_admin_required
+def admin_llm_backend_update(name):
+    from . import llm_backends
+
+    row = _llm_backend_by_name(name)
+    if row is None:
+        return api_error(404, "not_found", "Backend not found")
+    row, error = _save_llm_backend(row)
+    if error:
+        return error
+    view = llm_backends.backend_view(row)
+    audit.log_audit_event("admin_change", "success", user=current_user,
+                          error_message=f"LLM backend '{name}' updated ({view['base_url']})")
+    return api_ok(view)
+
+
+@bp.route("/admin/llm/backends/<name>", methods=["DELETE"])
+@api_admin_required
+def admin_llm_backend_delete(name):
+    from . import llm_backends
+
+    row = _llm_backend_by_name(name)
+    if row is None:
+        return api_error(404, "not_found", "Backend not found")
+    try:
+        llm_backends.delete_backend(row)
+    except ValueError as exc:
+        return api_error(400, "invalid_request", str(exc))
+    audit.log_audit_event("admin_change", "success", user=current_user,
+                          error_message=f"LLM backend '{name}' removed")
+    return api_ok({"deleted": name})
+
+
 # --- admin: a user's client config -------------------------------------------
 
 @bp.route("/admin/users/<int:user_id>/config/<client>", methods=["GET"])
@@ -1425,7 +2079,7 @@ def admin_user_config(user_id, client):
         user=target_user,
         error_message=f"downloaded via API by admin '{current_user.username}'",
     )
-    return api_ok({"filename": filename, "config": json.loads(config_json)})
+    return api_ok(_client_config_payload(client, filename, config_json))
 
 
 # --- admin: users ------------------------------------------------------------
@@ -1464,6 +2118,8 @@ def admin_users():
         user.set_password(password)
         db.session.add(user)
         db.session.commit()
+        if data.get("training_mode_allowed"):
+            training.set_allowed(user, True, current_user)
         audit.log_audit_event(
             "admin_change", "success", user=current_user, error_message=f"user '{user.username}' created via API"
         )
@@ -1487,15 +2143,65 @@ def admin_user_chats(user_id):
     rows = ChatHistory.query.filter_by(user_id=user_id).order_by(
         ChatHistory.updated_at.desc()
     ).all()
+
+    def _count(row):
+        try:
+            return len(json.loads(row.messages_json))
+        except (TypeError, ValueError):
+            return 0
+
     return api_ok([
         {
             "chat_id": row.chat_id,
             "title": row.title,
+            "message_count": _count(row),
+            "preset_id": row.preset_id,
+            "servers": json.loads(row.servers_json) if row.servers_json else None,
             "created_at": _iso(row.created_at),
             "updated_at": _iso(row.updated_at),
         }
         for row in rows
     ])
+
+
+@bp.route("/admin/users/<int:user_id>/chats", methods=["DELETE"])
+@api_admin_required
+def admin_user_chats_delete(user_id):
+    """Delete a user's saved chats, with their files: scope=expired applies
+    their retention setting, scope=all deletes everything."""
+    user = db.get_or_404(User, user_id)
+    scope = (request.args.get("scope") or "expired").strip()
+    if scope not in ("expired", "all"):
+        return api_error(400, "invalid_request", "scope must be 'expired' or 'all'")
+    before = chat_artifacts.storage_usage(user.id)
+    if scope == "all":
+        rows = ChatHistory.query.filter_by(user_id=user.id).all()
+        for row in rows:
+            chat_artifacts.remove_chat(user.id, row.chat_id)
+            db.session.delete(row)
+        user.chat_active_id = None
+        db.session.commit()
+        count = len(rows)
+    else:
+        from .chat import expire_saved_history
+
+        count = expire_saved_history(user)
+    freed = max(0, before - chat_artifacts.storage_usage(user.id))
+    audit.log_audit_event(
+        "admin_change",
+        "success",
+        user=current_user,
+        error_message=f"chat storage of user {user_id} cleaned via API ({scope}): {count} chats",
+    )
+    return api_ok({"deleted": count, "freed_bytes": freed})
+
+
+@bp.route("/admin/chat-storage", methods=["GET"])
+@api_admin_required
+def admin_chat_storage():
+    rows = chat_artifacts.storage_overview()
+    keys = ("user_id", "username", "chat_count", "usage_bytes", "quota_bytes", "retention_days")
+    return api_ok([{key: row[key] for key in keys} for row in rows])
 
 
 @bp.route("/admin/users/<int:user_id>/chats/<chat_id>", methods=["DELETE"])
@@ -1509,8 +2215,11 @@ def admin_user_chat_delete(user_id, chat_id):
     row = ChatHistory.query.filter_by(user_id=user_id, chat_id=chat_id).one_or_none()
     if row is None:
         return api_error(404, "not_found", "saved chat not found")
+    user = db.session.get(User, user_id)
     chat_artifacts.remove_chat(user_id, chat_id)
     db.session.delete(row)
+    if user is not None and user.chat_active_id == chat_id:
+        user.chat_active_id = None
     db.session.commit()
     audit.log_audit_event(
         "admin_change",
@@ -1557,7 +2266,7 @@ def admin_user_update(user_id):
     if data.get("password") and user.auth_type == "local":
         user.set_password(data["password"])
     if "permissions" in data:
-        available_servers = McpServer.query.filter_by(enabled=True).order_by(McpServer.name).all()
+        available_servers = McpServer.query.filter_by(enabled=True, parent_id=None).order_by(McpServer.name).all()
         try:
             overrides = {int(k): bool(v) for k, v in (data.get("permissions") or {}).items()}
         except (TypeError, ValueError):
@@ -1565,6 +2274,8 @@ def admin_user_update(user_id):
         admin.set_user_server_permissions(user, available_servers, overrides)
 
     db.session.commit()
+    if "training_mode_allowed" in data:
+        training.set_allowed(user, data["training_mode_allowed"], current_user)
     audit.log_audit_event(
         "admin_change", "success", user=current_user, error_message=f"user '{user.username}' updated via API"
     )
@@ -1642,8 +2353,10 @@ def admin_user_delete(user_id):
     user = db.get_or_404(User, user_id)
     username = user.username
     accounts.stop_processes(user)  # before the row goes, so audit entries keep a valid user_id
+    server_instances.teardown_all(user.owned_servers)
     db.session.delete(user)
     db.session.commit()
+    chat_artifacts.remove_user(user_id)
     audit.log_audit_event(
         "admin_change", "success", user_id=current_user.id, error_message=f"user '{username}' deleted via API"
     )

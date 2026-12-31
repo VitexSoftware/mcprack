@@ -108,26 +108,69 @@ Any user allowed to use a server can also set **Your request timeout
 `MCP_PROXY_USER_REQUEST_TIMEOUT_MAX` (default 900 s) and is removed with *Use
 default timeout*. The reverse proxy must allow requests at least that long.
 
+The same value can be read, set and reset with
+`/api/v1/me/servers/<id>/request-timeout` and the management MCP tools
+`mcprack_get_request_timeout`, `mcprack_set_request_timeout` and
+`mcprack_reset_request_timeout`; a value above the maximum is refused. It also
+applies inside the aggregate endpoint, where it lengthens tool calls but not the
+listing of tools. A call that times out is not repeated.
+
 The server strip under the chat shows only the servers the user subscribed to.
 
 ### Chat files, quotas and saved chats
 
 Chat files are private MCprack storage, not links to intranet MCP backends.
-The model uses `artifact_id` values; MCprack resolves them to a same-host path
-for stdio servers or a short-lived signed download URL for network servers.
-Standard MCP image content is stored as an artifact and shown inline.
+Files you attach are sent with that message: text files (SVG included) go
+into the prompt, raster images to a model marked `supports_vision`, and any
+file stays available to tools by `artifact_id`. MCprack resolves an
+`artifact_id` (or `artifact:<id>`)
+to a same-host path for stdio servers or a short-lived signed download URL for
+network servers; `CHAT_ARTIFACT_BACKEND_BASE_URL` sets the base of that URL for
+backends that cannot use `PUBLIC_BASE_URL`. Standard MCP image content is
+stored as an artifact and shown inline.
+
+The model also gets a few tools of the chat itself, next to the MCP servers'
+tools: `mcprack_files_list`, `mcprack_files_read` and `mcprack_files_write`
+(list, read and save files of this chat - a saved file can be downloaded by the
+user and passed to tools later) and `mcprack_resources_list` /
+`mcprack_resources_read` (pull a resource of a selected MCP server into the
+chat). Reads are read-only; saving a file needs the usual approval.
 
 The default total quota is `CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES` (256 MiB) per
 user. Admin → Users → edit can override it in MB, leave it blank to inherit the
-default, or set `0` to disable files. Context and quota progress bars share the
-composer row at equal width.
+default, or set `0` to disable files. `CHAT_ARTIFACT_INLINE_MAX_BYTES` bounds how
+much of one text file reaches the prompt and
+`CHAT_ARTIFACT_INLINE_IMAGE_MAX_BYTES` how large an image may be for a vision
+model. Context and quota progress bars share the composer row at equal width.
 
-Chats remain tab-local until the user clicks **Save chat**. Once saved, that
-chat keeps its files, can be reopened later, and autosaves after completed
-turns. Users choose saved-chat retention and can delete chats. Administrators
-can delete a user's saved chat from the user editor or with
-`DELETE /api/v1/admin/users/{id}/chats/{chat_id}`; the history and all files
-are removed together.
+A stdio server whose environment uses `{MCPRACK_CHAT_FILES}` works on these
+files directly: the chat tells the model which folder belongs to the current
+chat, and files the server writes there are offered for download. Files are
+stored under their real names; their metadata is kept in
+`<CHAT_ARTIFACT_DIR>/.meta`, out of the server's reach. The quota does not stop
+such a server from writing (the model is warned), and files left outside a
+saved chat expire after `CHAT_ARTIFACT_TTL_SECONDS`. `FS_ROOT` and
+`FS_READONLY` can only be set by an administrator.
+
+The conversation lives on the server (the browser keeps only UI preferences)
+and is saved after every step - the user's message, each assistant reply,
+each tool result - so a closed tab or a crash loses at most the reply still in
+flight. Chats reopen where the user left them after a new sign-in, in any tab
+or device, and a stale tab cannot overwrite a newer version: its save is
+refused (HTTP 409, `revision`) and it reloads the server's state. A chat also
+remembers its server group and the servers left out of it, so reopening
+restores the same working set. **Keep** gives a chat a name (`PUT
+/chat/api/history/{chat_id}/keep` with `{"name": ...}`); named chats are listed
+under Chat in the Workspace menu and open via `/chat/?chat={chat_id}`. Names
+are per user and unique. A chat keeps its files, remembers the server group
+it ran with, and can be reopened later. Users choose chat retention and can
+delete one chat, several or all chats, or only a chat's files. Administrators
+can purge chats from Admin → Chat storage (per user, with the storage each
+one uses), the user editor or with
+`DELETE /api/v1/admin/users/{id}/chats/{chat_id}` /
+`DELETE /api/v1/admin/users/{id}/chats?scope=expired|all`; the history and all
+files are removed together. `mcprack chat-cleanup` applies every user's
+retention and removes expired files from the command line.
 
 ### Which values count as secret
 
@@ -157,6 +200,46 @@ Rule 3 is a default, not a trap. To move a key back to plain storage, send
 an explicit `secret_keys` array on the API `PUT` (an empty array clears
 everything rule 3 would have kept), or untick the box in the web editor.
 `mcprack user override reset` followed by a fresh `set` also works.
+
+### Configuration macros
+
+A value may be a macro instead of a fixed string (both in the admin's server
+configuration and in a user's override):
+
+- `{MCPRACK_CHAT_FILES}` — the folder holding the files of the web chats of the
+  user the server instance runs for (`<CHAT_ARTIFACT_DIR>/u<id>`, one
+  subfolder per chat). Use it as `FS_ROOT` of `mcp-server-filesystem`. Only
+  stdio servers can use it.
+
+- `{MCPRACK_USER_UID}` — identifier of the user the server instance runs for,
+  `<id>-<creation time>`; `mcprack user uid <name>` prints it. It is never
+  reused, unlike the numeric id. For a server that keeps the data of several
+  users apart, as `mcp-server-rea` does with `REA_TENANT=u{MCPRACK_USER_UID}`. Only stdio
+  servers can use it. Users cannot set any `REA_*` variable themselves.
+
+- `{MCPRACK_LLM_URL}` — the LLM gateway address, `PUBLIC_BASE_URL` +
+  `/llm/v1`. It is expanded every time the configuration is read; the macro
+  stays stored, so it follows a change of `PUBLIC_BASE_URL`.
+- `{MCPRACK_LLM_KEY}` — a personal LLM gateway key of the user the server
+  instance runs for. It is minted at the first spawn of that user's instance
+  and reused while the token is valid (the raw key lives only in the private
+  proxy state under `/run/mcprack`), so the gateway ledger `llm_usage` counts
+  the server's calls to that user. It appears on `/account/llm` as
+  `llm:mcp-<server name>` and can be revoked there; the next spawn mints a
+  new one. Only stdio servers (started by mcprack as a local command) get it.
+
+Example for an agent tool that speaks the OpenAI API:
+
+```bash
+OPENAI_BASE_URL={MCPRACK_LLM_URL}
+OPENAI_API_KEY={MCPRACK_LLM_KEY}
+LOCAL_MODEL_NAME=qwen3.5-27b
+```
+
+An unknown macro is left untouched, so a typo stays visible in the process
+environment. `{MCPRACK_LLM_KEY}` needs a configured gateway
+(`LLM_UPSTREAM_*` or `LLM_OPENROUTER_*`), and both macros need
+`PUBLIC_BASE_URL`.
 
 ## Quick path: template + fine-tuning
 
@@ -201,6 +284,9 @@ Admin → All Users → edit the user → **Server access & config selection**
 table: pick **Allow**/**Deny** per server, and tick **Included in config**
 for the subset that should be in their generated config. A denied server
 is automatically excluded from the saved selection even if it was ticked.
+Above the table, the same name search and topic filter as on `/servers` narrow
+the list; filtering only hides rows, so hidden servers keep their settings and
+are saved with the form.
 
 ### Set individual credentials for one user on one server
 
@@ -267,22 +353,19 @@ Every command has `--help` for the full option list.
 
 ### `PUBLIC_BASE_URL` and `mcprack user config show/download`
 
-Some servers are stdio-implemented tools proxied over HTTP for remote
-clients (see the main README's "Remote access to stdio MCP servers"
-section) — their config entry needs a real, absolute URL back to this
-mcprack instance. A browser download can infer that URL from the actual
-HTTP request; a CLI invocation has no such request to infer it from. If
-`mcprack user config show/download` is used for a user who has any
-stdio-implemented, non-network server selected, set `PUBLIC_BASE_URL` in
-`/etc/mcprack/env` first:
+Every server in a generated config points at mcprack's proxy (see the main
+README's "Remote access to stdio MCP servers" section), so each entry needs a
+real, absolute URL back to this mcprack instance. A browser download can infer
+that URL from the actual HTTP request; a CLI invocation has no such request to
+infer it from. Set `PUBLIC_BASE_URL` in `/etc/mcprack/env` before using
+`mcprack user config show/download`:
 
 ```bash
 PUBLIC_BASE_URL=https://mcprack.example.com
 ```
 
 Without it, the command fails with a clear error instead of producing a
-config with a broken URL. Servers with a real `http`/`sse` URL of their
-own don't need this at all for the CLI — but when `OAUTH_ENABLED=true`,
+config with a broken URL. When `OAUTH_ENABLED=true`,
 set `PUBLIC_BASE_URL` anyway: it is also the OAuth issuer advertised in
 `/.well-known/oauth-authorization-server` and Protected Resource Metadata,
 so clients must see the same origin they will call.

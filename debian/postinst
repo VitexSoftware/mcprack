@@ -188,11 +188,21 @@ PROXY_TOKEN_MAX_AGE_SECONDS=7776000
 # Aggregate tool names are <tool_prefix>__<tool>; the old <name>_<id>_<tool>
 # names stay callable while this is true (vitex#218). Set false once clients moved.
 #AGGREGATE_LEGACY_TOOL_NAMES=true
+# mcprack__find_tools / call_read_tool / call_tool in every aggregate, for
+# clients that keep an old tool list.
+#AGGREGATE_STABLE_TOOLS=true
 #CHAT_TOOL_APPROVAL_DAYS=90
+
+# --- Branding ---
+# Mascot images used in empty states, on the auth pages and on the error page.
+# Paths are used as <img src> directly; custom artwork usually goes to
+# /usr/lib/mcprack/mcprack/static/ and is referenced as /static/<file>.
+#MASCOT_IMAGE=/static/caterpillar-small.png
+#MASCOT_HERO_IMAGE=/static/caterpillar-hero.png
 
 # --- Recommended agent and LLM (Cline CLI + mcprack-sync-cline) ---
 # Advertised to users (catalog page, GET /api/v1/me/agent) and written into
-# Cline by `mcprack-sync-cline sync`. The key is given to every user.
+# Cline by 'mcprack-sync-cline sync'. The key is given to every user.
 #RECOMMENDED_AGENT=cline
 #RECOMMENDED_LLM_BASE_URL=http://10.11.182.105:8080/v1
 #RECOMMENDED_LLM_MODEL=/var/lib/llm/Qwen3.5-9B-Q6_K.gguf

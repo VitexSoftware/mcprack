@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}{{ _('LLM backend') }} — mcprack{% endblock %}
+{% block content %}
+
+<section class="section">
+  <h1>{% if backend %}{{ _('LLM backend') }} <code>{{ backend.name }}</code>{% else %}{{ _('Add backend') }}{% endif %}</h1>
+  {% set from_env = backend and backend.from_env %}
+
+  <form method="post" class="form-card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    {% if not backend %}
+    <div class="form-group">
+      <label for="name">{{ _('Name') }}</label>
+      <input type="text" id="name" name="name" maxlength="60" required value="{{ form.get('name', '') }}">
+    </div>
+    {% endif %}
+
+    {% if from_env %}
+    <p class="text-muted">{{ _('The address and key of this backend come from LLM_UPSTREAM_BASE_URL and LLM_UPSTREAM_API_KEY.') }} <code>{{ backend.base_url }}</code></p>
+    {% else %}
+    <div class="form-group">
+      <label for="base_url">{{ _('Base URL') }}</label>
+      <input type="url" id="base_url" name="base_url" maxlength="500" required placeholder="http://10.0.0.2:8080/v1" value="{{ form.get('base_url', backend.base_url if backend else '') }}">
+    </div>
+    <div class="form-group">
+      <label for="api_key">{{ _('API key') }}</label>
+      <input type="password" id="api_key" name="api_key" autocomplete="new-password" placeholder="{{ _('unchanged') if backend and backend.api_key_configured else '' }}">
+      {% if backend and backend.api_key_configured %}
+      <div class="checkbox-group"><label><input type="checkbox" name="remove_api_key"> {{ _('Remove the stored key') }}</label></div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="form-group">
+      <label for="max_parallel">{{ _('Calls at once') }}</label>
+      <input type="number" id="max_parallel" name="max_parallel" min="1" max="1000" value="{{ form.get('max_parallel', backend.max_parallel if backend else 2) }}">
+      <span class="text-muted">{{ _('The --parallel value of llama-server.') }}</span>
+    </div>
+    <div class="form-group">
+      <label for="priority">{{ _('Priority') }}</label>
+      <input type="number" id="priority" name="priority" min="-1000" max="1000" value="{{ form.get('priority', backend.priority if backend else 0) }}">
+      <span class="text-muted">{{ _('Lower is preferred when load is equal.') }}</span>
+    </div>
+    <div class="form-group">
+      <label for="timeout">{{ _('Timeout (seconds)') }}</label>
+      <input type="number" id="timeout" name="timeout" min="1" max="86400" step="any" value="{{ form.get('timeout', '%g' % backend.timeout if backend and backend.timeout else '') }}">
+      <span class="text-muted">{{ _('Empty: LLM_UPSTREAM_TIMEOUT.') }}</span>
+    </div>
+    <div class="checkbox-group">
+      <label><input type="checkbox" name="enabled" {{ 'checked' if (('enabled' in form) if form else (backend.enabled if backend else true)) else '' }}> {{ _('Enabled') }}</label>
+    </div>
+
+    <button type="submit" class="btn btn-primary">{{ _('Save') }}</button>
+    <a class="btn btn-secondary" href="{{ url_for('admin.llm_backends') }}">{{ _('Cancel') }}</a>
+  </form>
+</section>
+{% endblock %}

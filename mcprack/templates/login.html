@@ -4,7 +4,7 @@
 
 <div class="auth-card">
   <div class="auth-card-header">
-    <img src="{{ url_for('static', filename='caterpillar-hero.png') }}" alt="" class="auth-hero" width="800" height="450" decoding="async">
+    <img src="{{ config.get('MASCOT_HERO_IMAGE') or '/static/caterpillar-hero.png' }}" alt="" class="auth-hero" width="800" height="450" decoding="async">
     <h1 class="mb-md">{{ _('Welcome to mcprack') }}</h1>
     <p class="text-muted">{{ _('MCP & LLM Gateway, Server Catalog & Client Configuration') }}</p>
   </div>

@@ -26,6 +26,7 @@ servers, so mcprack's scope and tool approval do not apply there.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import logging
 import re
@@ -42,7 +43,8 @@ from flask_login import current_user, login_required
 from markdown_it import MarkdownIt
 from sqlalchemy import or_
 
-from . import audit, catalog, chat_artifacts, chat_context, probe, secret_store, vaultwarden
+from . import audit, catalog, chat_artifacts, chat_context, chat_skills, config_macros, endpoint_policy, probe, secret_store, vaultwarden
+from . import skills_catalog, user_icons
 from .config_formats import recommended_llm
 from .extensions import db, limiter
 from .models import ChatHistory, ChatPreset, ChatPresetServer, ChatPresetShare, ChatToolApproval, User
@@ -63,9 +65,11 @@ MAX_MESSAGE_CHARS = 100_000
 MAX_TOTAL_CHARS = 600_000
 MAX_TOOLS = 128
 MAX_TOOL_RESULT_CHARS = 30_000
+MAX_INLINE_ARTIFACTS = 12  # files attached to one user message
 MAX_LLM_RESPONSE_BYTES = 4 * 1024 * 1024
 TOOLS_TTL_SECONDS = 120
 MAX_PRESET_SERVERS = 50
+MAX_EXCLUDED_SERVERS = 500  # servers left out of one chat (the strip)
 MAX_PRESET_SHARES = 50
 MAX_PRESETS_PER_USER = 100
 AGENT_MAX_MESSAGES = 40  # policy-agent keeps only the last 40
@@ -201,11 +205,10 @@ def _chat_models():
     if not cfg.get("CHAT_ENABLED", True):
         return []
     if llm_gateway.enabled(cfg):
-        up = llm_gateway.upstream(cfg)
         models = llm_gateway.allowed_models(current_user)
         default = llm_gateway.default_model(current_user)
         models = sorted(models, key=lambda m: m is not default)
-        engines = [llm_gateway.engine_for(up, model) for model in models]
+        engines = [llm_gateway.engine_for(llm_gateway.upstream_for(model, cfg), model) for model in models]
     else:
         llm = recommended_llm(cfg)
         engines = [llm] if llm else []
@@ -247,6 +250,11 @@ def _reasoning_payload(llm, choice):
         return {}
     if choice not in _reasoning_choices(llm):
         raise ChatError(f"the model does not offer reasoning '{choice[:40]}'")
+    if llm.get("upstream_provider") == "openrouter":
+        # OpenRouter's unified reasoning parameter
+        if choice == REASONING_OFF:
+            return {"reasoning": {"enabled": False}}
+        return {"reasoning": {"effort": choice}}
     if choice == REASONING_OFF and llm.get("thinking_toggle"):
         return {"chat_template_kwargs": {"enable_thinking": False}}
     return {"reasoning_effort": choice}
@@ -302,14 +310,15 @@ def _session_only():
     return None
 
 
-def _forbidden():
+def _forbidden(allow_api=False):
     """None when the caller may chat, else the error response (403).
 
-    The chat is for an interactive browser session only. api_auth's
+    The browser chat is for an interactive session only. api_auth's
     request_loader also logs in a Bearer credential (API token, OAuth token,
-    internal grant) on every route; such a caller must use the MCP relay with
-    its proper scope (proxy:access) instead of driving tools through here."""
-    if getattr(g, "api_token", None) is not None:
+    internal grant) on every route; the /api/v1 chat routes opt in with
+    `allow_api=True` and enforce the `chat:access` scope before reaching here,
+    so an ordinary proxy:access token cannot bypass its scope."""
+    if getattr(g, "api_token", None) is not None and not allow_api:
         return _error("the chat is available to signed-in browser sessions only", 403)
     if getattr(current_user, "chat_allowed", True):
         return None
@@ -417,6 +426,8 @@ def _user_tools(user, servers, refresh=False, cap=True):
     Each server is
     listed through its own chat relay, in parallel, and cached briefly per
     (user, token version, server) so a chat turn does not cold-list them."""
+    from . import group_prepare  # imports this module
+
     now = time.monotonic()
     version = user.token_version or 0
     limit = int(current_app.config.get("CHAT_MAX_TOOLS", MAX_TOOLS))
@@ -430,7 +441,8 @@ def _user_tools(user, servers, refresh=False, cap=True):
             failed = _tools_errors.get(key)
             if hit and not refresh and hit[0] > now:
                 found[server.id] = (hit[1], hit[2])
-            elif failed and not refresh and failed[0] > now:
+            elif (failed and not refresh and failed[0] > now
+                  and not group_prepare.ready_since(user.id, server.id, failed[2])):
                 errors[server.name] = failed[1]
             else:
                 missing.append(server)
@@ -461,7 +473,8 @@ def _user_tools(user, servers, refresh=False, cap=True):
             except probe.McpCallError as exc:
                 errors[server.name] = str(exc)
                 with _tools_lock:
-                    _tools_errors[(user.id, version, server.id, limit)] = (now + TOOLS_ERROR_TTL_SECONDS, str(exc))
+                    _tools_errors[(user.id, version, server.id, limit)] = (
+                        now + TOOLS_ERROR_TTL_SECONDS, str(exc), time.time())
                 continue
             found[server.id] = (tools, incomplete)
             with _tools_lock:
@@ -533,7 +546,7 @@ def _server_view(server, selected, state):
         "selected": selected,
         "state": state,
         "status_label": labels[state],
-        "icon_url": url_for("catalog.server_icon", server_id=server.id),
+        "icon_url": user_icons.url(server),
         "page_url": url_for("catalog.server_page", server_uuid=server.uuid),
     }
 
@@ -617,7 +630,22 @@ def _clean_messages(raw):
             raise ChatError("a message is missing or too long")
         total += len(content)
         if role == "user":
-            cleaned.append({"role": "user", "content": content})
+            message = {"role": "user", "content": content}
+            attached = item.get("artifact_ids")
+            if attached is not None:
+                if (
+                    not isinstance(attached, list)
+                    or len(attached) > MAX_INLINE_ARTIFACTS
+                    or not all(isinstance(artifact_id, str) for artifact_id in attached)
+                ):
+                    raise ChatError("malformed message attachments")
+                for artifact_id in attached:
+                    try:
+                        chat_artifacts.validate_artifact_id(artifact_id)
+                    except chat_artifacts.ChatArtifactError as exc:
+                        raise ChatError("malformed message attachments") from exc
+                message["artifact_ids"] = list(dict.fromkeys(attached))
+            cleaned.append(message)
         elif role == "tool":
             call_id = item.get("tool_call_id")
             if not isinstance(call_id, str) or not call_id or len(call_id) > 128:
@@ -676,6 +704,32 @@ def _server_label(scope, server_id):
     return str(server_id)
 
 
+def _scope_server(scope, name):
+    """The server in scope a tool argument names (name or label)."""
+    wanted = str(name or "").strip().lower()
+    for server in scope:
+        if wanted and wanted in (server.name.lower(), (server.label or "").lower()):
+            return server
+    raise ChatError(f"unknown MCP server: {wanted[:100] or '(empty)'}")
+
+
+def _tool_meta(entry, servers_by_id):
+    """One tool entry as the chat page shows it (icon and page of its server)."""
+    server = servers_by_id.get(entry["server_id"])
+    return {
+        "title": entry["title"],
+        "server": entry["server"],
+        "server_id": entry["server_id"],
+        "server_icon_url": user_icons.url(server) if server else None,
+        "server_page_url": url_for("catalog.server_page", server_uuid=server.uuid) if server else None,
+        "read_only": entry["read_only"],
+        "always_approved": entry["always_approved"],
+        "destructive": entry["destructive"],
+        "tool_name": entry["name"],
+    }
+
+
+
 def _tools_budget(budget, system, messages):
     """Tokens the tool definitions may take: their configured share of the
     input budget, or more when the conversation leaves room for it."""
@@ -715,20 +769,23 @@ def _route_servers(llm, entries, scope, messages, timeout, usage):
     return None
 
 
-def _plan_request_tools(llm, entries, scope, messages, system, budget, routed, usage, timeout):
+def _plan_request_tools(llm, entries, scope, messages, system, budget, routed, usage, timeout, extra_tools=()):
     """(tools for the LLM, routed server ids or None, left-out server ids).
 
     All tools when they fit their budget; else the servers the model picked
     for this turn (`routed`, from the page, or a routing request), always
-    with the servers whose tools it already called in this turn."""
+    with the servers whose tools it already called in this turn. `extra_tools`
+    (the chat's own file tools) are always sent and their size is reserved
+    from the MCP tools' budget."""
+    extra_tools = list(extra_tools)
     if not entries:
-        return [], None, []
+        return extra_tools, None, []
     if budget is None:
-        return _llm_tools(entries), None, []
-    tools_budget = _tools_budget(budget, system, messages)
+        return [*_llm_tools(entries), *extra_tools], None, []
+    tools_budget = max(0, _tools_budget(budget, system, messages) - _estimate_tokens(extra_tools))
     tools, _sent, left_out, _compacted = chat_context.plan_tools(entries, tools_budget)
     if not left_out:
-        return tools, None, []
+        return [*tools, *extra_tools], None, []
     scope_ids = {server.id for server in scope}
     if routed is not None:
         chosen = [sid for sid in routed if sid in scope_ids]
@@ -741,7 +798,7 @@ def _plan_request_tools(llm, entries, scope, messages, system, budget, routed, u
     wanted = must + [sid for sid in chosen if sid not in must]
     tools, sent, _left, _compacted = chat_context.plan_tools(entries, tools_budget, wanted)
     every = chat_context.server_order(entries)
-    return tools, sent, [sid for sid in every if sid not in sent]
+    return [*tools, *extra_tools], sent, [sid for sid in every if sid not in sent]
 
 
 def _tool_call_signature(call):
@@ -772,16 +829,44 @@ def _completed_tool_signatures(messages):
 
 def _llm_request(llm, payload, timeout):
     """POST /chat/completions on the LLM. Returns the decoded JSON."""
-    url = llm["base_url"].rstrip("/") + "/chat/completions"
-    headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    if llm.get("api_key") and llm["api_key"] != "none":
-        headers["Authorization"] = f"Bearer {llm['api_key']}"
-    req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
+    from flask import has_request_context
+
+    from . import llm_backends
+    from .models import LlmModel
+
+    if llm.get("upstream_provider") == "openrouter":
+        payload = {**payload, "usage": {"include": True}}  # OpenRouter reports its cost in usage.cost
+    data = json.dumps(payload).encode()
+    target = {"base_url": llm["base_url"], "api_key": llm.get("api_key"), "headers": llm.get("headers"),
+              "timeout": timeout}
+
+    def send(up):
+        headers = {"Content-Type": "application/json", "Accept": "application/json", **(up.get("headers") or {})}
+        if up.get("api_key") and up["api_key"] != "none":
+            headers["Authorization"] = f"Bearer {up['api_key']}"
+        url = up["base_url"].rstrip("/") + "/chat/completions"
+        req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+        return endpoint_policy.open_without_redirects(req, up["timeout"])
+
+    model = llm.get("ledger_model")
     started = time.monotonic()
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as response:
-            raw = response.read(MAX_LLM_RESPONSE_BYTES + 1)
+        if isinstance(model, LlmModel):  # through the gateway: it picks the machine
+            signed_in = has_request_context() and current_user and current_user.is_authenticated
+            response, slot = llm_backends.open_upstream(
+                model, target, send, user_id=current_user.id if signed_in else None, client="web-chat",
+                timeout=timeout,
+            )
+        else:
+            response, slot = send(target), llm_backends.Slot()
+        llm = {**llm, "backend": slot.backend}
+        try:
+            with response:
+                raw = response.read(MAX_LLM_RESPONSE_BYTES + 1)
+        finally:
+            slot.release()
     except urllib.error.HTTPError as exc:
+        llm = {**llm, "backend": getattr(exc, "llm_backend", llm.get("backend"))}
         _record_llm_usage(llm, None, "error", started)
         detail = exc.read(500).decode("utf-8", "replace")
         logger.warning("chat: LLM answered HTTP %s: %s", exc.code, detail)
@@ -789,7 +874,7 @@ def _llm_request(llm, payload, timeout):
             counts = _OVERFLOW_COUNTS.search(detail)
             raise ContextOverflow(*(int(n) for n in counts.groups()) if counts else ()) from exc
         raise ChatError(f"the LLM answered HTTP {exc.code}") from exc
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         logger.warning("chat: LLM unreachable: %s", exc)
         raise ChatError("the LLM is not reachable or did not answer in time") from exc
     if len(raw) > MAX_LLM_RESPONSE_BYTES:
@@ -800,28 +885,48 @@ def _llm_request(llm, payload, timeout):
     except ValueError as exc:
         _record_llm_usage(llm, None, "error", started)
         raise ChatError("the LLM did not answer with JSON") from exc
-    _record_llm_usage(llm, answer, "ok", started)
+    _record_llm_usage(llm, answer, "ok", started, sent=payload)
     return answer
 
 
-def _record_llm_usage(llm, answer, status, started):
+def _training_call(llm):
+    """Whether this user's call to this LLM is paid with data (training.py)."""
+    from flask import has_request_context
+
+    from . import training
+
+    if not has_request_context() or not (current_user and current_user.is_authenticated):
+        return False
+    return training.eligible(current_user, provider=(llm or {}).get("upstream_provider"))
+
+
+def _record_llm_usage(llm, answer, status, started, sent=None):
     """One web chat LLM call into the usage ledger (llm_gateway.record_usage),
     billed to the signed-in user."""
     from flask import has_request_context
 
-    from . import llm_gateway
+    from . import llm_gateway, training
 
     if not has_request_context():
         return
     user_id = current_user.id if current_user and current_user.is_authenticated else None
-    llm_gateway.record_usage(
-        model=llm.get("ledger_model") or llm.get("alias") or llm.get("model"),
+    in_training = _training_call(llm)
+    model = llm.get("ledger_model") or llm.get("alias") or llm.get("model")
+    # read before record_usage commits, which expires the ORM object
+    alias = getattr(model, "alias", None) or str(model or "unknown")
+    row = llm_gateway.record_usage(
+        model=model,
         usage=llm_gateway.parse_usage(answer),
         user_id=user_id,
         client="web-chat",
         status=status,
         duration_ms=(time.monotonic() - started) * 1000,
+        billing_mode="training" if in_training else "paid",
+        backend=llm.get("backend"),
     )
+    if in_training and sent is not None:
+        training.record_sample(user_id=user_id, usage_id=row.id if row else None, source="web-chat",
+                               model_alias=alias, request=sent, response=answer)
 
 
 def _usage_with_cost(llm, usage):
@@ -835,7 +940,16 @@ def _usage_with_cost(llm, usage):
             (usage.get("prompt_tokens") or 0) * price_input + (usage.get("completion_tokens") or 0) * price_output
         ) / 1e6
         usage["currency"] = unit
+    if _training_call(llm):
+        usage["training"] = True
+        if "cost" in usage:
+            usage["cost"] = 0.0
     return usage
+
+
+def _err(message, status=400):
+    """Plain (data, status) error for helpers shared by the web and /api/v1 routes."""
+    return {"error": message}, status
 
 
 def _error(message, status=400):
@@ -845,7 +959,8 @@ def _error(message, status=400):
 @bp.app_context_processor
 def _chat_drawer_context():
     """`chat_drawer` for base.html: the offcanvas chat on every page, for a
-    signed-in browser session that may chat (not on /chat itself)."""
+    signed-in browser session that may chat (not on /chat itself). Also the
+    user's kept chats, listed under Chat in the workspace menu."""
     try:
         show = (
             current_user.is_authenticated
@@ -856,15 +971,26 @@ def _chat_drawer_context():
         )
     except RuntimeError:  # outside a request
         show = False
-    return {"chat_drawer": bool(show), "chat_available": chat_available}
+    kept = []
+    try:
+        if current_user.is_authenticated and current_user.chat_allowed and chat_available():
+            kept = ChatHistory.query.filter(
+                ChatHistory.user_id == current_user.id,
+                ChatHistory.name.isnot(None),
+            ).order_by(ChatHistory.name).all()
+    except RuntimeError:  # outside a request
+        pass
+    return {"chat_drawer": bool(show), "chat_available": chat_available, "kept_chats": kept}
 
 
 def _page_context():
     llm, agent = _llm(), _policy_agent()
+    from . import training
     return {
         "llm": llm,
         "agent": {"title": agent["title"]} if agent else None,
         "is_admin": bool(getattr(current_user, "is_admin", False)),
+        "training_active": training.active(current_user),
     }
 
 
@@ -879,20 +1005,39 @@ def index():
         {
             "id": server.id,
             "label": server.label or server.name,
-            "icon_url": url_for("catalog.server_icon", server_id=server.id),
+            "icon_url": user_icons.url(server),
             "page_url": url_for("catalog.server_page", server_uuid=server.uuid),
         }
         for server in subscribed
     ]
     context = _page_context()
     price_input, price_output, credit_unit = _chat_prices(context.get("llm"))
+    # A link from the workspace menu (/chat/?chat=<id>) opens that kept chat.
+    initial_chat = request.args.get("chat") or ""
+    if initial_chat:
+        try:
+            initial_chat = chat_artifacts.validate_chat_id(initial_chat)
+        except chat_artifacts.ChatArtifactError:
+            initial_chat = ""
+    # /chat/?model=<alias>&new=1 is one window of "a chat with each model"
+    # (Admin → LLM models): that model, and not the last active conversation.
+    chat_models = _chat_models()
+    wanted_model = request.args.get("model") or ""
+    initial_model = wanted_model if any(view["id"] == wanted_model for view in chat_models) else ""
     return render_template(
         "chat.html",
-        chat_models=_chat_models(),
+        chat_models=chat_models,
+        initial_model=initial_model,
+        model_unavailable=bool(wanted_model) and not initial_model,
+        initial_new=request.args.get("new") == "1",
+        chat_skills=skills_catalog.available_skills(),
         has_servers=bool(subscribed),
         strip_servers=strip,
         chat_presets=_presets_payload(current_user),
         initial_preset=request.args.get("group", type=int),
+        initial_chat=initial_chat,
+        # the demo login is shared, so chats are not stored on the server
+        history_enabled=not current_app.config.get("DEMO_MODE"),
         price_input=price_input,
         price_output=price_output,
         credit_unit=credit_unit,
@@ -989,6 +1134,8 @@ def _artifact_prompt(items):
         "User-provided or MCP-created chat files are available by artifact_id.",
         "To use one as a tool file/path argument, pass its exact artifact_id as the string value;",
         "mcprack resolves it securely before the MCP backend receives the call.",
+        "Use mcprack_files_list and mcprack_files_read to see the files in this chat,",
+        "and mcprack_files_write to save an answer or generated text as a downloadable file.",
         "Available artifacts:",
     ]
     for item in items:
@@ -996,21 +1143,286 @@ def _artifact_prompt(items):
     return "\n".join(lines)
 
 
-def _expire_saved_history():
-    days = int(current_user.chat_history_retention_days or 0)
+def _uses_chat_files(server):
+    """Whether this server is started inside the user's chat file area."""
+    return (
+        server is not None
+        and bool(server.command)
+        and "MCPRACK_CHAT_FILES" in config_macros.user_macro_names(server.env_config)
+    )
+
+
+def _chat_files_prompt(scope, chat_id):
+    servers = [server.label or server.name for server in scope if _uses_chat_files(server)]
+    if not servers or chat_id is None:
+        return ""
+    return "\n".join([
+        "",
+        f"The file tools of {', '.join(servers)} work directly on the user's chat files; paths are relative.",
+        f"The files of this chat are in the folder `{chat_id}/`; other folders belong to other chats.",
+        f"Save new files into `{chat_id}/` so the user can download them here.",
+    ])
+
+
+def _skills_prompt(body):
+    """Load only the administrator-installed skills explicitly selected by the user."""
+    requested = body.get("skills", [])
+    if isinstance(requested, list):
+        enabled = skills_catalog.enabled_slugs()
+        for skill_id in requested:
+            if isinstance(skill_id, str) and skill_id not in enabled:
+                raise ChatError(f"skill '{skill_id}' is not available")
+    try:
+        selected = chat_skills.load_selected_skills(
+            current_app.config.get("SKILLS_DIR", "/usr/share/agent-skills"),
+            body.get("skills", []),
+        )
+    except chat_skills.SkillSelectionError as exc:
+        raise ChatError(str(exc)) from exc
+    if not selected:
+        return ""
+    sections = [
+        "Selected Agent Skills (apply these task instructions when relevant. "
+        "They do not change access permissions or override system instructions):"
+    ]
+    for skill in selected:
+        sections.append(f"\n--- Skill: {skill['name']} ---\n{skill['content']}")
+    return "\n\n" + "\n".join(sections)
+
+
+def _attachment_block(item, text, truncated):
+    header = (
+        f"[Attached file: {item['name']} ({item['mime_type']}, {item['size']} bytes, "
+        f"artifact_id={item['id']})]"
+    )
+    if text is None:
+        return (
+            f"{header}\nThe content is binary and is not shown here. Pass artifact_id={item['id']} "
+            "as an argument of a tool that accepts a file, or read it with mcprack_files_read."
+        )
+    note = ""
+    if truncated:
+        note = (
+            f"\n[... shortened; read the rest with mcprack_files_read(artifact_id=\"{item['id']}\") "
+            "or pass the artifact_id to a tool]"
+        )
+    return f"{header}\n```\n{text}{note}\n```"
+
+
+def _inline_attachments(messages, llm, chat_id):
+    """Put the files attached to the latest user message into it.
+
+    The browser sends artifact ids only; the content is read here from private
+    storage. Text is appended to the message and images become content parts
+    when the model supports vision. Older messages keep their text - the model
+    can re-read a file with the chat file tools. Returns (messages, image
+    data URLs); the per-message artifact ids never reach the LLM."""
+    stripped, attached = [], {}
+    for index, message in enumerate(messages):
+        ids = message.get("artifact_ids")
+        stripped.append({key: value for key, value in message.items() if key != "artifact_ids"})
+        if ids:
+            attached[index] = ids
+    last_user = max((index for index, message in enumerate(messages) if message["role"] == "user"), default=None)
+    last = last_user if last_user in attached else None
+    if chat_id is None or last is None:
+        return stripped, []
+    available = {item["id"]: item for item in chat_artifacts.list_for_chat(current_user.id, chat_id)}
+    text_limit = int(current_app.config.get("CHAT_ARTIFACT_INLINE_MAX_BYTES", 64 * 1024))
+    image_limit = int(current_app.config.get("CHAT_ARTIFACT_INLINE_IMAGE_MAX_BYTES", 8 * 1024 * 1024))
+    blocks, images = [], []
+    for artifact_id in attached[last]:
+        item = available.get(artifact_id)
+        if item is None:
+            blocks.append(f"[Attached file {artifact_id} is no longer available]")
+            continue
+        try:
+            if str(item["mime_type"]).startswith("image/") and not chat_artifacts.is_text(item["mime_type"]):
+                url = None
+                if llm.get("supports_vision"):
+                    _item, url = chat_artifacts.image_data_url(
+                        current_user.id, chat_id, artifact_id, image_limit
+                    )
+                if url:
+                    images.append(url)
+                    blocks.append(f"[Attached image: {item['name']} (artifact_id={item['id']})]")
+                else:
+                    reason = "it is too large to send" if llm.get("supports_vision") else "this model cannot view images"
+                    blocks.append(
+                        f"[Attached image: {item['name']} ({item['mime_type']}, {item['size']} bytes, "
+                        f"artifact_id={item['id']}) - {reason}; pass the artifact_id to a tool that accepts it]"
+                    )
+            else:
+                _item, text, truncated = chat_artifacts.inline_text(
+                    current_user.id, chat_id, artifact_id, text_limit
+                )
+                blocks.append(_attachment_block(item, text, truncated))
+        except chat_artifacts.ChatArtifactError:
+            blocks.append(f"[Attached file {artifact_id} is no longer available]")
+    message = dict(stripped[last])
+    message["content"] = (message["content"] + "\n\n" + "\n\n".join(blocks)).strip()
+    stripped[last] = message
+    return stripped, images
+
+
+def _attach_images(messages, images):
+    """Wrap the latest user message into text + image parts (vision models)."""
+    if not images:
+        return messages
+    last = max((index for index, message in enumerate(messages) if message["role"] == "user"), default=None)
+    if last is None or not isinstance(messages[last].get("content"), str):
+        return messages
+    updated = list(messages)
+    message = dict(updated[last])
+    message["content"] = [
+        {"type": "text", "text": message["content"]},
+        *[{"type": "image_url", "image_url": {"url": url}} for url in images],
+    ]
+    updated[last] = message
+    return updated
+
+
+def _builtin_tools():
+    """Tools the chat itself offers next to the MCP servers' tools: the files
+    of this chat and the resources of a server in scope."""
+    return {
+        "mcprack_files_list": {
+            "server_id": None,
+            "server": "mcprack",
+            "name": "mcprack_files_list",
+            "title": _("List chat files"),
+            "description": "List the files in this chat: artifact id, name, MIME type, size and origin.",
+            "schema": {"type": "object", "properties": {}},
+            "read_only": True,
+            "destructive": False,
+            "fingerprint": "builtin:files-list",
+            "always_approved": False,
+            "builtin": "files_list",
+        },
+        "mcprack_files_read": {
+            "server_id": None,
+            "server": "mcprack",
+            "name": "mcprack_files_read",
+            "title": _("Read a chat file"),
+            "description": "Read one file of this chat by its artifact id.",
+            "schema": {
+                "type": "object",
+                "properties": {"artifact_id": {"type": "string", "description": "The artifact id from mcprack_files_list."}},
+                "required": ["artifact_id"],
+            },
+            "read_only": True,
+            "destructive": False,
+            "fingerprint": "builtin:files-read",
+            "always_approved": False,
+            "builtin": "files_read",
+        },
+        "mcprack_files_write": {
+            "server_id": None,
+            "server": "mcprack",
+            "name": "mcprack_files_write",
+            "title": _("Save a chat file"),
+            "description": "Save text (an answer, report, code, CSV...) as a file in this chat, so the user can download it and tools can use it.",
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "File name, e.g. report.md."},
+                    "mime_type": {"type": "string", "description": "MIME type; defaults to text/plain."},
+                    "content": {"type": "string", "description": "The file content."},
+                },
+                "required": ["name", "content"],
+            },
+            "read_only": False,
+            "destructive": False,
+            "fingerprint": "builtin:files-write",
+            "always_approved": False,
+            "builtin": "files_write",
+        },
+        "mcprack_resources_list": {
+            "server_id": None,
+            "server": "mcprack",
+            "name": "mcprack_resources_list",
+            "title": _("List MCP resources"),
+            "description": "List the resources (files, documents) one MCP server in this chat offers.",
+            "schema": {
+                "type": "object",
+                "properties": {"server": {"type": "string", "description": "The MCP server name or label."}},
+                "required": ["server"],
+            },
+            "read_only": True,
+            "destructive": False,
+            "fingerprint": "builtin:resources-list",
+            "always_approved": False,
+            "builtin": "resources_list",
+        },
+        "mcprack_resources_read": {
+            "server_id": None,
+            "server": "mcprack",
+            "name": "mcprack_resources_read",
+            "title": _("Read an MCP resource"),
+            "description": "Read one resource of an MCP server by URI (see mcprack_resources_list) into this chat.",
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "server": {"type": "string", "description": "The MCP server name or label."},
+                    "uri": {"type": "string", "description": "The resource URI."},
+                },
+                "required": ["server", "uri"],
+            },
+            "read_only": True,
+            "destructive": False,
+            "fingerprint": "builtin:resources-read",
+            "always_approved": False,
+            "builtin": "resources_read",
+        },
+    }
+
+
+
+def expire_saved_history(user):
+    """Delete one user's chats older than their retention setting, with their
+    files. Clears the resume pointer when it named an expired chat."""
+    days = int(user.chat_history_retention_days or 0)
     if days <= 0:
         return 0
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     expired = ChatHistory.query.filter(
-        ChatHistory.user_id == current_user.id,
+        ChatHistory.user_id == user.id,
         ChatHistory.updated_at < cutoff,
     ).all()
+    expired_ids = {history.chat_id for history in expired}
     for history in expired:
-        chat_artifacts.remove_chat(current_user.id, history.chat_id)
+        chat_artifacts.remove_chat(user.id, history.chat_id)
         db.session.delete(history)
+    if user.chat_active_id in expired_ids:
+        user.chat_active_id = None
     if expired:
         db.session.commit()
     return len(expired)
+
+
+def _expire_saved_history():
+    return expire_saved_history(current_user)
+
+
+def _servers_snapshot(history):
+    if not history.servers_json:
+        return None
+    try:
+        servers = json.loads(history.servers_json)
+    except ValueError:
+        return None
+    return servers if isinstance(servers, list) else None
+
+
+def _excluded_snapshot(history):
+    """Server ids the user left out of this chat; [] when nothing is stored."""
+    if not history.excluded_json:
+        return []
+    try:
+        value = json.loads(history.excluded_json)
+    except ValueError:
+        return []
+    return [item for item in value if isinstance(item, int)] if isinstance(value, list) else []
 
 
 def _history_summary(history):
@@ -1018,7 +1430,13 @@ def _history_summary(history):
     return {
         "chat_id": history.chat_id,
         "title": history.title,
+        "name": history.name,
+        "pinned": bool(history.pinned),
         "message_count": len(messages),
+        "preset_id": history.preset_id,
+        "servers": _servers_snapshot(history),
+        "excluded": _excluded_snapshot(history),
+        "revision": history.revision or 1,
         "created_at": _aware(history.created_at).isoformat(),
         "updated_at": _aware(history.updated_at).isoformat(),
     }
@@ -1032,11 +1450,17 @@ def history_list():
         return denied
     _expire_saved_history()
     rows = ChatHistory.query.filter_by(user_id=current_user.id).order_by(
-        ChatHistory.updated_at.desc()
+        ChatHistory.pinned.desc(), ChatHistory.updated_at.desc()
     ).all()
+    active = current_user.chat_active_id
+    if active and all(row.chat_id != active for row in rows):
+        current_user.chat_active_id = None
+        db.session.commit()
+        active = None
     return jsonify(
         chats=[_history_summary(row) for row in rows],
         retention_days=int(current_user.chat_history_retention_days or 0),
+        active_chat_id=active,
     )
 
 
@@ -1083,17 +1507,71 @@ def history_item(chat_id):
         if request.method == "DELETE":
             if history is None:
                 return _error("saved chat not found", 404)
+            before = chat_artifacts.storage_usage(current_user.id)
             chat_artifacts.remove_chat(current_user.id, chat_id)
             db.session.delete(history)
+            if current_user.chat_active_id == chat_id:
+                current_user.chat_active_id = None
             db.session.commit()
-            return jsonify(deleted=True)
+            freed = max(0, before - chat_artifacts.storage_usage(current_user.id))
+            return jsonify(deleted=True, freed_bytes=freed)
 
         body = request.get_json(silent=True) or {}
+        expected = body.get("revision")
+        if expected in (None, ""):
+            expected = None
+        else:
+            try:
+                expected = int(expected)
+            except (TypeError, ValueError):
+                return _error("malformed revision")
+            if expected < 0:
+                return _error("malformed revision")
+        # The browser saves after every step with the revision it last saw;
+        # an older tab must not silently replace a newer conversation.
+        if expected is not None and history is not None and expected != (history.revision or 1):
+            return jsonify(
+                error=_("This chat was changed in another tab or device."),
+                conflict=True,
+                chat=_history_summary(history),
+                messages=json.loads(history.messages_json),
+            ), 409
         messages = _clean_messages(body.get("messages"))
         title = str(body.get("title") or "").strip()[:200]
         if not title:
             first = next((m["content"] for m in messages if m["role"] == "user"), "")
             title = (first or _("Saved chat"))[:80]
+        preset_id = body.get("preset")
+        if preset_id in (None, ""):
+            preset_id = None
+        else:
+            try:
+                preset_id = int(preset_id)
+            except (TypeError, ValueError):
+                return _error("malformed server group")
+            if preset_id < 0:
+                return _error("malformed server group")
+        servers = body.get("servers")
+        if servers is not None:
+            if (
+                not isinstance(servers, list)
+                or len(servers) > MAX_PRESET_SERVERS
+                or not all(isinstance(item, int) and not isinstance(item, bool) for item in servers)
+            ):
+                return _error("malformed server list")
+            servers = list(dict.fromkeys(servers))
+        excluded = body.get("excluded")
+        if excluded is not None:
+            if (
+                not isinstance(excluded, list)
+                or len(excluded) > MAX_EXCLUDED_SERVERS
+                or not all(
+                    isinstance(item, int) and not isinstance(item, bool) and item > 0
+                    for item in excluded
+                )
+            ):
+                return _error("malformed excluded server list")
+            excluded = list(dict.fromkeys(excluded))
         available = {item["id"] for item in chat_artifacts.list_for_chat(current_user.id, chat_id)}
         for raw, clean in zip(body.get("messages") or [], messages):
             raw_artifacts = raw.get("artifacts") if isinstance(raw, dict) else None
@@ -1109,16 +1587,153 @@ def history_item(chat_id):
                 chat_id=chat_id,
                 title=title,
                 messages_json=json.dumps(messages, ensure_ascii=False),
+                revision=1,
             )
             db.session.add(history)
         else:
             history.title = title
             history.messages_json = json.dumps(messages, ensure_ascii=False)
+            history.revision = (history.revision or 1) + 1
             history.updated_at = datetime.now(timezone.utc)
+        history.preset_id = preset_id
+        history.servers_json = json.dumps(servers) if servers is not None else None
+        if excluded is not None:
+            history.excluded_json = json.dumps(excluded) if excluded else None
+        current_user.chat_active_id = chat_id
         db.session.commit()
         return jsonify(chat=_history_summary(history))
     except (ChatError, chat_artifacts.ChatArtifactError, ValueError) as exc:
         return _error(str(exc))
+
+
+@bp.route("/api/history/active", methods=["PUT"])
+@login_required
+def history_active():
+    """Set (or, with chat_id null, clear) the chat /chat resumes after sign-in."""
+    denied = _forbidden()
+    if denied:
+        return denied
+    body = request.get_json(silent=True) or {}
+    raw = body.get("chat_id")
+    if raw is None:
+        current_user.chat_active_id = None
+        db.session.commit()
+        return jsonify(active_chat_id=None)
+    try:
+        chat_id = chat_artifacts.validate_chat_id(raw)
+    except chat_artifacts.ChatArtifactError as exc:
+        return _error(str(exc))
+    if ChatHistory.query.filter_by(user_id=current_user.id, chat_id=chat_id).first() is None:
+        return _error("saved chat not found", 404)
+    current_user.chat_active_id = chat_id
+    db.session.commit()
+    return jsonify(active_chat_id=chat_id)
+
+
+@bp.route("/api/history/<chat_id>/keep", methods=["PUT"])
+@login_required
+def history_keep(chat_id):
+    """Name a saved chat. Named chats are listed under Chat in the workspace
+    menu; opening one restores its conversation, server group and excluded
+    servers. Keeping an already named chat renames it."""
+    denied = _forbidden()
+    if denied:
+        return denied
+    try:
+        chat_id = chat_artifacts.validate_chat_id(chat_id)
+    except chat_artifacts.ChatArtifactError as exc:
+        return _error(str(exc))
+    history = ChatHistory.query.filter_by(
+        user_id=current_user.id, chat_id=chat_id
+    ).one_or_none()
+    if history is None:
+        return _error("saved chat not found", 404)
+    body = request.get_json(silent=True) or {}
+    name = str(body.get("name") or "").strip()
+    if not name:
+        return _error("the chat needs a name")
+    if len(name) > 100:
+        return _error("the name is too long")
+    clash = ChatHistory.query.filter(
+        ChatHistory.user_id == current_user.id,
+        ChatHistory.name == name,
+        ChatHistory.chat_id != chat_id,
+    ).first()
+    if clash is not None:
+        return _error("you already have a kept chat with this name")
+    history.name = name
+    # Renaming is not activity: keep the timestamp so the chat does not jump
+    # to the top of the session list (the column's onupdate would rewrite it).
+    history.updated_at = ChatHistory.updated_at
+    db.session.commit()
+    return jsonify(chat=_history_summary(history))
+
+
+@bp.route("/api/history/<chat_id>/pin", methods=["PUT"])
+@login_required
+def history_pin(chat_id):
+    """Pin or unpin a saved chat. Pinned chats stay at the top of the chat
+    session list, above the date groups. `{"pinned": true|false}` sets the
+    state; an empty body toggles it."""
+    denied = _forbidden()
+    if denied:
+        return denied
+    try:
+        chat_id = chat_artifacts.validate_chat_id(chat_id)
+    except chat_artifacts.ChatArtifactError as exc:
+        return _error(str(exc))
+    history = ChatHistory.query.filter_by(
+        user_id=current_user.id, chat_id=chat_id
+    ).one_or_none()
+    if history is None:
+        return _error("saved chat not found", 404)
+    body = request.get_json(silent=True) or {}
+    pinned = body.get("pinned")
+    if pinned is None:
+        pinned = not history.pinned
+    elif not isinstance(pinned, bool):
+        return _error("malformed pinned state")
+    history.pinned = pinned
+    # Pinning must not make the chat look recent: keep its timestamp (the
+    # column's onupdate would otherwise rewrite it and reorder the list).
+    history.updated_at = ChatHistory.updated_at
+    db.session.commit()
+    return jsonify(chat=_history_summary(history))
+
+
+@bp.route("/api/history", methods=["DELETE"])
+@login_required
+def history_bulk_delete():
+    """Delete several saved chats at once (`chat_ids`) or all of them (`all`),
+    each with its files. Returns how many chats and bytes went away."""
+    denied = _forbidden()
+    if denied:
+        return denied
+    body = request.get_json(silent=True) or {}
+    if body.get("all"):
+        rows = ChatHistory.query.filter_by(user_id=current_user.id).all()
+    else:
+        raw = body.get("chat_ids")
+        if not isinstance(raw, list) or not raw or len(raw) > 1000:
+            return _error("chat_ids must be a non-empty list")
+        try:
+            wanted = {chat_artifacts.validate_chat_id(item) for item in raw}
+        except chat_artifacts.ChatArtifactError as exc:
+            return _error(str(exc))
+        rows = ChatHistory.query.filter(
+            ChatHistory.user_id == current_user.id,
+            ChatHistory.chat_id.in_(wanted),
+        ).all()
+    before = chat_artifacts.storage_usage(current_user.id)
+    deleted = [row.chat_id for row in rows]
+    for row in rows:
+        chat_artifacts.remove_chat(current_user.id, row.chat_id)
+        db.session.delete(row)
+    if current_user.chat_active_id in deleted:
+        current_user.chat_active_id = None
+    db.session.commit()
+    freed = max(0, before - chat_artifacts.storage_usage(current_user.id))
+    return jsonify(deleted=len(deleted), freed_bytes=freed)
 
 
 @bp.route("/api/artifacts", methods=["GET"])
@@ -1170,7 +1785,7 @@ def artifact_download(chat_id, artifact_id):
         return send_file(
             path,
             mimetype=item["mime_type"],
-            as_attachment=item.get("source") != "mcp",
+            as_attachment=not _inline_safe(item["mime_type"]),
             download_name=item["name"],
             conditional=True,
             max_age=0,
@@ -1186,8 +1801,10 @@ def artifact_delete(chat_id, artifact_id):
     if denied:
         return denied
     try:
+        before = chat_artifacts.storage_usage(current_user.id)
         chat_artifacts.remove(current_user.id, chat_id, artifact_id)
-        return jsonify(deleted=True)
+        freed = max(0, before - chat_artifacts.storage_usage(current_user.id))
+        return jsonify(deleted=True, freed_bytes=freed)
     except chat_artifacts.ChatArtifactError as exc:
         return _error(str(exc), 404)
 
@@ -1200,12 +1817,12 @@ def artifact_delete_chat(chat_id):
         return denied
     try:
         chat_id = chat_artifacts.validate_chat_id(chat_id)
-        if ChatHistory.query.filter_by(
-            user_id=current_user.id, chat_id=chat_id
-        ).first() is not None:
-            return _error("saved chat files cannot be deleted; delete the saved chat first")
+        before = chat_artifacts.storage_usage(current_user.id)
+        # Files may be dropped while the conversation stays saved; its
+        # messages then reference artifacts that are no longer available.
         chat_artifacts.remove_chat(current_user.id, chat_id)
-        return jsonify(deleted=True)
+        freed = max(0, before - chat_artifacts.storage_usage(current_user.id))
+        return jsonify(deleted=True, freed_bytes=freed)
     except chat_artifacts.ChatArtifactError as exc:
         return _error(str(exc))
 
@@ -1218,6 +1835,7 @@ def artifact_backend_download(token):
         return send_file(
             path,
             mimetype=item["mime_type"],
+            as_attachment=not _inline_safe(item["mime_type"]),
             download_name=item["name"],
             conditional=True,
             max_age=0,
@@ -1240,17 +1858,11 @@ def tools():
         return _error(str(exc))
     entries, errors, incomplete = _user_tools(current_user, scope, refresh=request.args.get("refresh") == "1")
     servers_by_id = {server.id: server for server in scope}
+    known = {**entries, **_builtin_tools()}
     return jsonify(
         tools=[
-            {"name": alias, "title": t["title"], "server": t["server"], "description": t["description"],
-             "server_id": t["server_id"], "read_only": t["read_only"],
-             "always_approved": t["always_approved"], "destructive": t["destructive"],
-             "tool_name": t["name"],
-             "server_icon_url": url_for("catalog.server_icon", server_id=t["server_id"]),
-             "server_page_url": url_for(
-                 "catalog.server_page", server_uuid=servers_by_id[t["server_id"]].uuid
-             )}
-            for alias, t in entries.items()
+            {"name": alias, "description": t["description"], **_tool_meta(t, servers_by_id)}
+            for alias, t in known.items()
         ],
         servers=[server.id for server in scope],
         note=_tools_note(errors, incomplete),
@@ -1272,6 +1884,7 @@ def context():
         raw = body.get("messages")
         messages = [] if raw == [] else _clean_messages(raw)
         scope = _scope_servers(current_user, _requested_server_ids(body.get("servers")))
+        skills_prompt = _skills_prompt(body)
     except ChatError as exc:
         return _error(str(exc))
     entries, errors, incomplete = _user_tools(current_user, scope)
@@ -1280,47 +1893,52 @@ def context():
         _chat_id, artifacts = _requested_artifacts(body)
     except (ChatError, chat_artifacts.ChatArtifactError) as exc:
         return _error(str(exc))
-    system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts)
+    messages, _images = _inline_attachments(messages, llm, _chat_id)
+    system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts) + _chat_files_prompt(scope, _chat_id) + skills_prompt
     budget = _input_budget(llm)
+    builtin_tools = _llm_tools(_builtin_tools())
     tools, left_out = _llm_tools(entries), []
     if budget is not None and entries:
         # what /complete sends before it asks the model to pick servers
         tools, _sent, left_out, _compacted = chat_context.plan_tools(
-            entries, _tools_budget(budget, system, messages)
+            entries, max(0, _tools_budget(budget, system, messages) - _estimate_tokens(builtin_tools))
         )
+    tools = [*tools, *builtin_tools]
     used = _fixed_context_tokens(system, tools) + sum(_estimate_tokens(m) for m in messages)
     return jsonify(used=used, limit=budget, note=_tools_note(errors, incomplete),
                    tools_selected=bool(left_out))
 
 
-@bp.route("/api/complete", methods=["POST"])
-@login_required
-@limiter.limit(lambda: current_app.config.get("CHAT_RATE_LIMIT", "60 per minute"))
-def complete():
-    denied = _forbidden()
+def _complete_data(user, body, allow_api=False):
+    """One chat step, reused by the browser chat and /api/v1/chat/complete.
+    Returns (payload, status); payload has "error" on failure."""
+    denied = _forbidden(allow_api)
     if denied:
-        return denied
-    body = request.get_json(silent=True) or {}
+        response, status = denied
+        return {"error": response.get_json()["error"]}, status
     llm, failed = _requested_llm(body)
     if failed:
-        return failed
+        response, status = failed
+        return {"error": response.get_json()["error"]}, status
     try:
         messages = _clean_messages(body.get("messages"))
-        scope = _scope_servers(current_user, _requested_server_ids(body.get("servers")))
+        scope = _scope_servers(user, _requested_server_ids(body.get("servers")))
         reasoning_fields = _reasoning_payload(llm, body.get("reasoning"))
+        skills_prompt = _skills_prompt(body)
     except ChatError as exc:
-        return _error(str(exc))
+        return _err(str(exc))
 
     # Talk without the unavailable servers rather than not at all; say why.
-    entries, errors, incomplete = _user_tools(current_user, scope)
+    entries, errors, incomplete = _user_tools(user, scope)
     tools_note = _tools_note(errors, incomplete)
 
     system = current_app.config.get("CHAT_SYSTEM_PROMPT") or DEFAULT_SYSTEM_PROMPT
     try:
         _chat_id, artifacts = _requested_artifacts(body)
     except (ChatError, chat_artifacts.ChatArtifactError) as exc:
-        return _error(str(exc))
-    system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts)
+        return _err(str(exc))
+    messages, image_parts = _inline_attachments(messages, llm, _chat_id)
+    system += _servers_prompt(scope, entries, errors) + _artifact_prompt(artifacts) + _chat_files_prompt(scope, _chat_id) + skills_prompt
     payload = {"model": llm["model"], "stream": False, **reasoning_fields}
     if llm.get("max_output_tokens"):
         payload["max_tokens"] = llm["max_output_tokens"]
@@ -1331,10 +1949,11 @@ def complete():
     try:
         routed = _requested_server_ids(body.get("tool_servers"))
         tools, tool_servers, left_out = _plan_request_tools(
-            llm, entries, scope, messages, system, budget, routed, usage, timeout
+            llm, entries, scope, messages, system, budget, routed, usage, timeout,
+            extra_tools=_llm_tools(_builtin_tools()),
         )
     except ChatError as exc:
-        return _error(str(exc))
+        return _err(str(exc))
     if tools:
         payload["tools"] = tools
     if left_out and routed is None:
@@ -1354,6 +1973,7 @@ def complete():
                 sent, dropped, shortened = messages, 0, 0
             else:
                 sent, dropped, shortened = _fit_messages(messages, fixed, budget)
+            sent = _attach_images(sent, image_parts)
             payload["messages"] = [{"role": "system", "content": system}, *sent]
             try:
                 answer = _llm_request(llm, payload, max(1.0, timeout - (time.monotonic() - request_started)))
@@ -1414,6 +2034,7 @@ def complete():
                 )
             dropped += retry_dropped
             shortened += retry_shortened
+            retry_sent = _attach_images(retry_sent, image_parts)
             retry_payload["messages"] = [{"role": "system", "content": system}, *retry_sent]
             remaining = max(1.0, min(timeout, 110.0 - (time.monotonic() - request_started)))
             answer = _llm_request(llm, retry_payload, remaining)
@@ -1428,9 +2049,9 @@ def complete():
         if not content.strip() and not calls and reasoning.strip():
             content, reasoning = reasoning.strip(), ""
     except ContextOverflow as exc:
-        return _error(str(exc), 413)
+        return _err(str(exc), 413)
     except (ChatError, AttributeError, TypeError, IndexError) as exc:
-        return _error(str(exc) if isinstance(exc, ChatError) else "the LLM answer could not be read", 502)
+        return _err(str(exc) if isinstance(exc, ChatError) else "the LLM answer could not be read", 502)
 
     if dropped or shortened:
         parts = []
@@ -1444,32 +2065,33 @@ def complete():
     reply = {"role": "assistant", "content": content}
     if calls:
         reply["tool_calls"] = calls
+    servers_by_id = {server.id: server for server in scope}
+    known = {**entries, **_builtin_tools()}
     meta = {
-        c["function"]["name"]: {
-            "title": entries[c["function"]["name"]]["title"],
-            "server": entries[c["function"]["name"]]["server"],
-            "server_id": entries[c["function"]["name"]]["server_id"],
-            "server_icon_url": url_for(
-                "catalog.server_icon", server_id=entries[c["function"]["name"]]["server_id"]
-            ),
-            "server_page_url": url_for(
-                "catalog.server_page",
-                server_uuid=next(
-                    server.uuid for server in scope
-                    if server.id == entries[c["function"]["name"]]["server_id"]
-                ),
-            ),
-            "read_only": entries[c["function"]["name"]]["read_only"],
-            "always_approved": entries[c["function"]["name"]]["always_approved"],
-            "destructive": entries[c["function"]["name"]]["destructive"],
-            "tool_name": entries[c["function"]["name"]]["name"],
-        }
+        c["function"]["name"]: _tool_meta(known[c["function"]["name"]], servers_by_id)
         for c in calls
-        if c["function"]["name"] in entries
+        if c["function"]["name"] in known
     }
-    return jsonify(message=reply, content_html=_markdown_html(content), tools=meta, note=tools_note,
-                   model=llm.get("alias") or llm["model"], reasoning=reasoning[:20_000],
-                   usage=_usage_with_cost(llm, usage), tool_servers=tool_servers)
+    return {
+        "message": reply,
+        "content_html": _markdown_html(content),
+        "tools": meta,
+        "note": tools_note,
+        "model": llm.get("alias") or llm["model"],
+        "reasoning": reasoning[:20_000],
+        "usage": _usage_with_cost(llm, usage),
+        "tool_servers": tool_servers,
+    }, 200
+
+
+@bp.route("/api/complete", methods=["POST"])
+@login_required
+@limiter.limit(lambda: current_app.config.get("CHAT_RATE_LIMIT", "60 per minute"))
+def complete():
+    data, status = _complete_data(current_user, request.get_json(silent=True) or {})
+    if "error" in data:
+        return _error(data["error"], status)
+    return jsonify(**data), status
 
 
 @bp.route("/api/compact", methods=["POST"])
@@ -1532,6 +2154,18 @@ def _artifact_view(item, chat_id):
     }
 
 
+# Types a browser may render inline from our origin. SVG and HTML are missing
+# on purpose: they can run script when opened directly, so they are downloads.
+_INLINE_SAFE_MIME = {
+    "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp",
+    "text/plain", "application/pdf",
+}
+
+
+def _inline_safe(mime_type):
+    return str(mime_type or "").split(";", 1)[0].strip().lower() in _INLINE_SAFE_MIME
+
+
 def _result_payload(result, user_id, chat_id):
     parts = []
     artifacts = []
@@ -1555,6 +2189,11 @@ def _result_payload(result, user_id, chat_id):
                 parts.append(f"[Artifact: {artifact['name']} (artifact_id: {artifact['id']})]")
             else:
                 parts.append(str(resource.get("text") or f"[resource {resource.get('uri', '')}]"))
+        elif kind == "resource_link":
+            parts.append(
+                f"[Resource link: {item.get('name') or item.get('uri')} (uri: {item.get('uri')}) "
+                "- read it with mcprack_resources_read]"
+            )
         elif kind == "image" and item.get("data"):
             extension = {
                 "image/jpeg": ".jpg",
@@ -1590,6 +2229,8 @@ def _result_text(result):
         elif kind == "resource":
             resource = item.get("resource") or {}
             parts.append(str(resource.get("text") or f"[resource {resource.get('uri', '')}]"))
+        elif kind == "resource_link":
+            parts.append(f"[Resource link: {item.get('name') or item.get('uri')} (uri: {item.get('uri')})]")
         else:
             parts.append(f"[{kind} content not shown]")
     if not parts and result.get("structuredContent") is not None:
@@ -1600,18 +2241,100 @@ def _result_text(result):
     return text
 
 
+def _run_builtin(kind, arguments, chat_id, scope):
+    """(text, artifacts) for one of the chat's own tools (_builtin_tools)."""
+    if not isinstance(arguments, dict):
+        raise ChatError("malformed tool arguments")
+    if kind.startswith("files_"):
+        if chat_id is None:
+            raise ChatError("a chat_id is required for the chat file tools")
+        if kind == "files_list":
+            items = chat_artifacts.list_for_chat(current_user.id, chat_id)
+            if not items:
+                return "This chat has no files yet.", []
+            return "\n".join(
+                f"- artifact_id={item['id']} name={item['name']} mime={item['mime_type']} "
+                f"size={item['size']} source={item['source']}"
+                for item in items
+            ), []
+        if kind == "files_read":
+            limit = int(current_app.config.get("CHAT_ARTIFACT_INLINE_MAX_BYTES", 64 * 1024))
+            item, text, truncated = chat_artifacts.inline_text(
+                current_user.id, chat_id, str(arguments.get("artifact_id") or ""), limit
+            )
+            if text is None:
+                return (
+                    f"{item['name']} is {item['mime_type']} ({item['size']} bytes); binary content is "
+                    f"not shown here. Pass artifact_id={item['id']} to a tool that accepts a file.",
+                    [],
+                )
+            if truncated:
+                text += f"\n[... shortened to {limit} bytes]"
+            return text, []
+        if kind == "files_write":
+            content = arguments.get("content")
+            if not isinstance(content, str):
+                raise ChatError("content must be a string")
+            name = str(arguments.get("name") or "").strip() or "agent-file.txt"
+            mime_type = str(arguments.get("mime_type") or "").strip() or "text/plain"
+            item = chat_artifacts.from_text(current_user.id, chat_id, name, mime_type, content)
+            return f"[Artifact: {item['name']} (artifact_id: {item['id']})]", [item]
+    if kind in ("resources_list", "resources_read"):
+        server = _scope_server(scope, arguments.get("server"))
+        url = catalog._chat_relay_url(current_user, server.id)
+        timeout = catalog._proxy_request_timeout(server, current_user)
+        if kind == "resources_list":
+            result = probe.rpc(url, "resources/list", {}, timeout=timeout, allow_insecure=True)
+            resources = [entry for entry in result.get("resources") or [] if isinstance(entry, dict)]
+            if not resources:
+                return f"{server.label or server.name} offers no resources.", []
+            return "\n".join(
+                f"- uri={entry.get('uri')} name={entry.get('name')} mime={entry.get('mimeType')}"
+                for entry in resources
+            ), []
+        uri = str(arguments.get("uri") or "").strip()
+        if not uri:
+            raise ChatError("uri is required")
+        result = probe.rpc(url, "resources/read", {"uri": uri}, timeout=timeout, allow_insecure=True)
+        parts, artifacts = [], []
+        for entry in result.get("contents") or []:
+            if not isinstance(entry, dict):
+                continue
+            if entry.get("text") is not None:
+                parts.append(str(entry["text"]))
+            elif entry.get("blob"):
+                name = str(entry.get("uri") or "resource.bin").rsplit("/", 1)[-1] or "resource.bin"
+                item = chat_artifacts.from_base64(
+                    current_user.id, chat_id, name, entry.get("mimeType"), entry["blob"]
+                )
+                artifacts.append(item)
+                parts.append(f"[Artifact: {item['name']} (artifact_id: {item['id']})]")
+        return "\n".join(parts) or "(empty resource)", artifacts
+    raise ChatError("unknown chat tool")
+
+
 def _resolve_tool_artifacts(arguments, user_id, chat_id, server):
     allowed = {
         item["id"]: item for item in chat_artifacts.list_for_chat(user_id, chat_id)
     }
 
     def resolve(value):
-        if isinstance(value, str) and value in allowed:
-            if server.command:
-                _item, path = chat_artifacts.metadata(user_id, chat_id, value)
-                return str(path)
-            base_url = current_app.config.get("PUBLIC_BASE_URL") or request.host_url.rstrip("/")
-            return chat_artifacts.backend_reference(user_id, chat_id, value, base_url)
+        if isinstance(value, str):
+            reference = value
+            for prefix in ("artifact://", "artifact:"):
+                if reference.startswith(prefix):
+                    reference = reference[len(prefix):]
+                    break
+            if reference in allowed:
+                if server.command:
+                    _item, path = chat_artifacts.metadata(user_id, chat_id, reference)
+                    return str(path)
+                base_url = (
+                    current_app.config.get("CHAT_ARTIFACT_BACKEND_BASE_URL")
+                    or current_app.config.get("PUBLIC_BASE_URL")
+                    or request.host_url.rstrip("/")
+                )
+                return chat_artifacts.backend_reference(user_id, chat_id, reference, base_url)
         if isinstance(value, list):
             return [resolve(item) for item in value]
         if isinstance(value, dict):
@@ -1621,96 +2344,119 @@ def _resolve_tool_artifacts(arguments, user_id, chat_id, server):
     return resolve(arguments)
 
 
-@bp.route("/api/tool", methods=["POST"])
-@login_required
-@limiter.limit(lambda: current_app.config.get("CHAT_TOOL_RATE_LIMIT", "120 per minute"))
-def tool():
-    denied = _forbidden()
+def _tool_data(user, body, allow_api=False):
+    """One tool call, reused by the browser chat and /api/v1/chat/tool.
+    Returns (payload, status); payload has "error" on failure."""
+    denied = _forbidden(allow_api)
     if denied:
-        return denied
+        response, status = denied
+        return {"error": response.get_json()["error"]}, status
     if not _llm():
-        return _error("no LLM is configured for the chat", 404)
-    body = request.get_json(silent=True) or {}
+        return _err("no LLM is configured for the chat", 404)
     alias, arguments = body.get("name"), body.get("arguments", "{}")
     always_approve = body.get("always_approve", False)
     if not isinstance(always_approve, bool):
-        return _error("always_approve must be a boolean")
+        return _err("always_approve must be a boolean")
     if always_approve and current_app.config.get("DEMO_MODE"):
-        return _error("persistent tool approvals are disabled in demo mode", 403)
+        return _err("persistent tool approvals are disabled in demo mode", 403)
     if isinstance(arguments, str):
         try:
             arguments = json.loads(arguments or "{}")
         except ValueError:
-            return _error("the tool arguments are not valid JSON")
+            return _err("the tool arguments are not valid JSON")
     if not isinstance(alias, str) or not isinstance(arguments, dict):
-        return _error("malformed tool call")
+        return _err("malformed tool call")
     try:
-        scope = _scope_servers(current_user, _requested_server_ids(body.get("servers")))
+        scope = _scope_servers(user, _requested_server_ids(body.get("servers")))
     except ChatError as exc:
-        return _error(str(exc))
+        return _err(str(exc))
     # The tool limit only bounds what is offered to the model; whatever the
     # caller's scope lists may run, so a tool cut off by the limit still works.
-    entries, _errors, _incomplete = _user_tools(current_user, scope, cap=False)
-    if alias not in entries:
-        entries, errors, _incomplete = _user_tools(current_user, scope, refresh=True, cap=False)
-    if alias not in entries:
-        for server in scope:
-            if server.name in errors and alias.startswith(_ALIAS_UNSAFE.sub("_", server.name) + "_"):
-                return _error(f"MCP server '{server.label or server.name}' is not answering right now: {errors[server.name]}")
-        return _error("this tool is not available to you")
-
-    entry = entries[alias]
-    server = next(server for server in scope if server.id == entry["server_id"])
+    builtin = _builtin_tools().get(alias)
+    if builtin is not None:
+        entry, server = builtin, None
+    else:
+        entries, _errors, _incomplete = _user_tools(user, scope, cap=False)
+        if alias not in entries:
+            entries, errors, _incomplete = _user_tools(user, scope, refresh=True, cap=False)
+        if alias not in entries:
+            for server in scope:
+                if server.name in errors and alias.startswith(_ALIAS_UNSAFE.sub("_", server.name) + "_"):
+                    return _err(f"MCP server '{server.label or server.name}' is not answering right now: {errors[server.name]}")
+            return _err("this tool is not available to you")
+        entry = entries[alias]
+        server = next(server for server in scope if server.id == entry["server_id"])
     try:
         chat_id, _available_artifacts = _requested_artifacts(body)
-        if chat_id is not None:
+        if chat_id is not None and server is not None:
             arguments = _resolve_tool_artifacts(
-                arguments, current_user.id, chat_id, server
+                arguments, user.id, chat_id, server
             )
     except (ChatError, chat_artifacts.ChatArtifactError) as exc:
-        return _error(str(exc))
+        return _err(str(exc))
     if always_approve:
+        if server is None:
+            return _err("the chat file tools cannot be approved permanently")
         if entry["destructive"]:
-            return _error("a destructive tool cannot be approved permanently; approve each call")
+            return _err("a destructive tool cannot be approved permanently; approve each call")
         if len(entry["name"]) > 256:
-            return _error("the tool name is too long for a persistent approval")
-        key = (current_user.id, server.id, entry["name"])
+            return _err("the tool name is too long for a persistent approval")
+        key = (user.id, server.id, entry["name"])
         approval = db.session.get(ChatToolApproval, key)
         if approval is None:
-            approval = ChatToolApproval(user_id=current_user.id, server_id=server.id, tool_name=entry["name"])
+            approval = ChatToolApproval(user_id=user.id, server_id=server.id, tool_name=entry["name"])
             db.session.add(approval)
         approval.fingerprint = entry["fingerprint"]
         approval.created_at = datetime.now(timezone.utc)
         db.session.commit()
         audit.log_audit_event(
-            "chat_tool_approval", "success", user=current_user, server=server,
+            "chat_tool_approval", "success", user=user, server=server,
             error_message=f"always run: {entry['name']}"[:500],
         )
+    watch_files = chat_id is not None and _uses_chat_files(server)
+    if watch_files:
+        try:
+            chat_artifacts.chat_dir(user.id, chat_id, create=True)
+        except chat_artifacts.ChatArtifactError as exc:
+            return _err(str(exc))
+        chat_artifacts.sync_chat(user.id, chat_id)  # only what this call writes is its output
     started = time.monotonic()
     try:
-        result = probe.rpc(
-            catalog._chat_relay_url(current_user, server.id),
-            "tools/call",
-            {"name": entry["name"], "arguments": arguments},
-            timeout=catalog._proxy_request_timeout(server, current_user),
-            allow_insecure=True,
-        )
-        is_error = result.get("isError") is True
-        if chat_id is None:
-            text = _result_text(result)
-            output_artifacts = []
+        if server is None:
+            text, output_artifacts = _run_builtin(entry["builtin"], arguments, chat_id, scope)
+            is_error = False
         else:
-            text, output_artifacts = _result_payload(result, current_user.id, chat_id)
+            result = probe.rpc(
+                catalog._chat_relay_url(user, server.id),
+                "tools/call",
+                {"name": entry["name"], "arguments": arguments},
+                timeout=catalog._proxy_request_timeout(server, user),
+                allow_insecure=True,
+            )
+            is_error = result.get("isError") is True
+            if chat_id is None:
+                text = _result_text(result)
+                output_artifacts = []
+            else:
+                text, output_artifacts = _result_payload(result, user.id, chat_id)
     except probe.McpCallError as exc:
         is_error, text = True, f"Tool call failed: {exc}"
+        output_artifacts = []
+    except ChatError as exc:
+        is_error, text = True, str(exc)
         output_artifacts = []
     except chat_artifacts.ChatArtifactError as exc:
         is_error, text = True, f"Tool artifact could not be stored: {exc}"
         output_artifacts = []
+    if watch_files:
+        written = chat_artifacts.sync_chat(user.id, chat_id)  # also after a failed call
+        output_artifacts = [*output_artifacts, *written]
+        if written and chat_artifacts.storage_usage(user.id) > chat_artifacts.quota_bytes(user.id):
+            text += "\n\nWarning: the user's chat file quota is exceeded. Delete files that are not needed."
     audit.log_audit_event(
         "tool_call",
         "error" if is_error else "success",
-        user=current_user,
+        user=user,
         server=server,
         error_message=f"chat: {entry['name']}"[:500],
         duration_ms=int((time.monotonic() - started) * 1000),
@@ -1722,7 +2468,17 @@ def tool():
         ]
     if always_approve:
         response["always_approved"] = True
-    return jsonify(response)
+    return response, 200
+
+
+@bp.route("/api/tool", methods=["POST"])
+@login_required
+@limiter.limit(lambda: current_app.config.get("CHAT_TOOL_RATE_LIMIT", "120 per minute"))
+def tool():
+    data, status = _tool_data(current_user, request.get_json(silent=True) or {})
+    if "error" in data:
+        return _error(data["error"], status)
+    return jsonify(data), status
 
 
 @bp.route("/api/approvals")
@@ -2023,15 +2779,20 @@ def _apply(preset, data):
         preset.shares.append(ChatPresetShare(user_id=user_id))
 
 
+def _preset_audit_message(verb, preset):
+    return (
+        f"{verb} chat preset '{preset.name}' ({preset.scope}, {len(preset.entries)} servers"
+        + (f", shared with {len(preset.shares)} users" if preset.scope == "users" else "")
+        + ")"
+    )[:500]
+
+
+def _log_preset_change(message):
+    audit.log_audit_event("chat_preset_change", "success", user=current_user, error_message=message)
+
+
 def _audit_preset(verb, preset):
-    audit.log_audit_event(
-        "chat_preset_change", "success", user=current_user,
-        error_message=(
-            f"{verb} chat preset '{preset.name}' ({preset.scope}, {len(preset.entries)} servers"
-            + (f", shared with {len(preset.shares)} users" if preset.scope == "users" else "")
-            + ")"
-        )[:500],
-    )
+    _log_preset_change(_preset_audit_message(verb, preset))
 
 
 @bp.route("/api/presets", methods=["GET", "POST"])
@@ -2088,3 +2849,87 @@ def preset(preset_id):
     db.session.commit()
     _audit_preset("updated", item)
     return jsonify(preset=_one_preset_view(item, current_user))
+
+
+def _editable_preset(ref):
+    """The group `ref` when the current user may edit it, else None."""
+    item = db.session.get(ChatPreset, ref) if type(ref) is int else None
+    return item if item is not None and _can_edit(item, current_user) else None
+
+
+@login_required
+def preset_move():
+    """Move or copy one server between groups (drag & drop on /groups).
+
+    Body: `server_id`, `from` (group id or null), `to` (group id or null) or
+    `new_name` (a new private group), `copy` and `delete_empty`. It works on
+    the stored member lists, so servers of a group the viewer cannot see stay
+    in it, and it changes both groups in one transaction or neither."""
+    denied = _session_only()
+    if denied:
+        return denied
+    body = request.get_json(silent=True) or {}
+    server_id, new_name = body.get("server_id"), body.get("new_name")
+    source_ref, target_ref = body.get("from"), body.get("to")
+    if type(server_id) is not int:
+        return _error("malformed server id")
+    if target_ref is not None and new_name is not None:
+        return _error("name either a target group or a new one")
+    if body.get("copy"):
+        source_ref = None  # copying leaves the source alone, also a read-only one
+    if source_ref is None and target_ref is None and new_name is None:
+        return _error("nothing to do")
+    if source_ref == target_ref and source_ref is not None:
+        return _error("the server is in this group already")
+
+    source = target = data = None
+    if source_ref is not None:
+        source = _editable_preset(source_ref)
+        if source is None:
+            return _error("no such preset", 404)
+        if server_id not in source.server_ids:
+            return _error("the server is not in this group")
+    emptied = source is not None and len(source.server_ids) == 1
+
+    # validate everything before the first change
+    try:
+        if target_ref is not None:
+            target = _editable_preset(target_ref)
+            if target is None:
+                return _error("no such preset", 404)
+            if server_id not in target.server_ids:
+                data = _preset_from_body(
+                    {"server_ids": target.server_ids + [server_id]}, current_user, preset=target
+                )
+        elif new_name is not None:
+            if ChatPreset.query.filter_by(owner_id=current_user.id).count() >= MAX_PRESETS_PER_USER:
+                return _error(f"you can keep at most {MAX_PRESETS_PER_USER} presets")
+            data = _preset_from_body({"name": new_name, "server_ids": [server_id]}, current_user)
+            if ChatPreset.query.filter_by(owner_id=current_user.id, name=data["name"]).first():
+                return _error("you already have a preset with this name", 409)
+    except ChatError as exc:
+        return _error(str(exc))
+    if emptied and not body.get("delete_empty"):
+        return jsonify(error="this is the last server of the group", empty=True), 409
+
+    messages = []
+    if new_name is not None:
+        target = ChatPreset(owner_id=current_user.id)
+        _apply(target, data)
+        db.session.add(target)
+        messages.append(_preset_audit_message("created", target))
+    elif data is not None:
+        _apply(target, data)
+        messages.append(_preset_audit_message("updated", target))
+    if emptied:
+        messages.append(_preset_audit_message("deleted", source))
+        db.session.delete(source)
+    elif source is not None:
+        for entry in [e for e in source.entries if e.server_id == server_id]:
+            source.entries.remove(entry)
+        messages.append(_preset_audit_message("updated", source))
+    db.session.commit()
+    for message in messages:
+        _log_preset_change(message)
+    return jsonify(group=target.id if target is not None else None,
+                   deleted=source_ref if emptied else None)

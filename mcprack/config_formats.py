@@ -91,6 +91,13 @@ def render_claude_config(servers):
     return {"mcpServers": _render(servers, include_stdio_type=True)}
 
 
+def render_vibe_config(servers):
+    """Mistral Vibe config format: mcpServers with network entries.
+    Vibe uses the same structure as Claude Desktop - a list of server
+    definitions under mcpServers key."""
+    return {"mcpServers": _render(servers, include_stdio_type=False)}
+
+
 # The environment variable a Claude Code configuration reads the credential
 # from. Claude Code reads credential-looking names (ANTHROPIC_API_KEY,
 # NPM_TOKEN, HTTPS_PROXY, ...) as empty inside the url/headers of a remote
@@ -110,6 +117,13 @@ def render_claude_code_config(servers, header=True):
             entry["headers"] = {"Authorization": f"Bearer ${{{CLAUDE_CODE_TOKEN_VARIABLE}}}"}
         result[server["name"]] = entry
     return {"mcpServers": result}
+
+
+def render_omp_config(servers, header=True):
+    """oh-my-pi's `~/.omp/agent/mcp.json`. Same shape as Claude Code's: omp
+    expands `${MCPRACK_TOKEN}` (from its own .env too), and without the header
+    (OAuth) the user runs `/mcp reauth <name>`."""
+    return render_claude_code_config(servers, header=header)
 
 
 def claude_code_commands(servers, header=True, scope="user"):
@@ -243,6 +257,51 @@ def _opencode_models(llm):
     return models
 
 
+# OpenCode (opencode.ai) substitutes `{env:VAR}` anywhere in its config, so -
+# like Claude Code and Hermes - its file carries no credential and `opencode`
+# is a BEARER_CLIENT (see catalog.py).
+OPENCODE_SCHEMA = "https://opencode.ai/config.json"
+OPENCODE_TOKEN_VARIABLE = "MCPRACK_TOKEN"
+
+
+def render_opencode_config(servers, header=True):
+    """An OpenCode `opencode.json`: remote servers under the `mcp` key whose URL
+    carries NO secret. With `header` the credential is `Authorization: Bearer
+    {env:MCPRACK_TOKEN}`. Without it (OAuth) the user runs
+    `opencode mcp auth <name>`."""
+    result = {}
+    for server in servers:
+        entry = {
+            "type": "remote",
+            "url": _normalized_url(server.get("url")),
+            "enabled": not server.get("disabled"),
+        }
+        if header:
+            entry["headers"] = {"Authorization": f"Bearer {{env:{OPENCODE_TOKEN_VARIABLE}}}"}
+        result[server["name"]] = entry
+    return {"$schema": OPENCODE_SCHEMA, "mcp": result}
+
+
+def opencode_llm_config(llm):
+    """The LLM part of opencode.json for the advertised LLM: a `provider.mcprack`
+    entry and the default `model`. The key is only referenced
+    (`{env:MCPRACK_LLM_KEY}`), except a shared "none". None without an LLM."""
+    if not llm or not llm.get("base_url") or not llm.get("model"):
+        return None
+    needs_key = bool(llm.get("gateway")) or llm.get("api_key") not in (None, "", "none")
+    return {
+        "provider": {"mcprack": {
+            "npm": "@ai-sdk/openai-compatible",
+            "name": "mcprack",
+            "options": {"baseURL": llm["base_url"],
+                        "apiKey": f"{{env:{LLM_KEY_VARIABLE}}}" if needs_key else "none",
+                        "headers": {"X-MCPRack-Client": "opencode"}},
+            "models": _opencode_models(llm),
+        }},
+        "model": f"mcprack/{llm['model']}",
+    }
+
+
 def llm_client_setup(client, llm, key=None):
     """What a user of agent `client` has to do to use the advertised gateway
     LLM: a list of steps, each {title, language, content}. The key is only ever
@@ -266,17 +325,7 @@ def llm_client_setup(client, llm, key=None):
             steps.append({"title": "~/.cline/data/settings/models.json", "language": "json",
                           "content": json.dumps(info, indent=2)})
     elif client == "opencode":
-        config = {
-            "$schema": "https://opencode.ai/config.json",
-            "provider": {"mcprack": {
-                "npm": "@ai-sdk/openai-compatible",
-                "name": "mcprack",
-                "options": {"baseURL": base, "apiKey": f"{{env:{LLM_KEY_VARIABLE}}}",
-                            "headers": {"X-MCPRack-Client": "opencode"}},
-                "models": _opencode_models(llm),
-            }},
-            "model": f"mcprack/{model}",
-        }
+        config = {"$schema": OPENCODE_SCHEMA, **opencode_llm_config(llm)}
         steps.append({"title": "~/.config/opencode/opencode.json", "language": "json",
                       "content": json.dumps(config, indent=2)})
     elif client == "hermes":
@@ -364,6 +413,64 @@ def hermes_commands(servers, header=True):
         f"hermes mcp add {shlex.quote(server['name'])} --url {shlex.quote(server['url'])}{suffix}"
         for server in servers
     ]
+
+
+# OpenAI Codex reads `[mcp_servers.<name>]` tables from $CODEX_HOME/config.toml
+# and loads $CODEX_HOME/.env at startup. It takes the bearer token from the
+# variable named by `bearer_token_env_var`, so the file holds no credential and
+# `codex` is a BEARER_CLIENT. Unknown keys (e.g. `type`) make Codex refuse it.
+CODEX_TOKEN_VARIABLE = "MCPRACK_TOKEN"
+# What `codex mcp add` accepts in a server name (config.toml takes any key).
+_CODEX_CLI_NAME_REFUSED = r"[^A-Za-z0-9_:@/.-]+"
+
+
+def render_codex_config(servers, header=True):
+    """The `mcp_servers` tables of Codex' config.toml, as JSON-compatible data
+    (codex_toml() writes them as TOML). Without `header` (OAuth) the user runs
+    `codex mcp login <name>`."""
+    result = {}
+    for server in servers:
+        entry = {"url": _normalized_url(server.get("url"))}
+        if header:
+            entry["bearer_token_env_var"] = CODEX_TOKEN_VARIABLE
+        if server.get("disabled"):
+            entry["enabled"] = False
+        result[server["name"]] = entry
+    return {"mcp_servers": result}
+
+
+def _toml_value(value):
+    """A string or boolean as TOML; JSON escapes are valid in TOML basic strings."""
+    import json
+
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def codex_toml(config):
+    """render_codex_config() as the TOML text of config.toml."""
+    tables = []
+    for name, entry in config.get("mcp_servers", {}).items():
+        lines = [f"[mcp_servers.{_toml_value(str(name))}]"]
+        lines += [f"{key} = {_toml_value(value)}" for key, value in entry.items()]
+        tables.append("\n".join(lines) + "\n")
+    return "\n".join(tables)
+
+
+def codex_commands(servers, header=True):
+    """`codex mcp add` lines equivalent to render_codex_config, followed by
+    `codex mcp login` with OAuth. Every value is shell-quoted."""
+    import re
+    import shlex
+
+    commands = []
+    for server in servers:
+        name = shlex.quote(re.sub(_CODEX_CLI_NAME_REFUSED, "-", server["name"]))
+        command = f"codex mcp add {name} --url {shlex.quote(server['url'])}"
+        if header:
+            commands.append(f"{command} --bearer-token-env-var {CODEX_TOKEN_VARIABLE}")
+        else:
+            commands += [command, f"codex mcp login {name}"]
+    return commands
 
 
 # Share of the context window a client may fill before it has to compact the
@@ -480,6 +587,8 @@ def recommended_llm(cfg, user=None):
         llm["reasoning_efforts"] = efforts
     if str(cfg.get("RECOMMENDED_LLM_THINKING_TOGGLE") or "").strip().lower() in ("1", "true", "yes", "on"):
         llm["thinking_toggle"] = True
+    if str(cfg.get("RECOMMENDED_LLM_SUPPORTS_VISION") or "").strip().lower() in ("1", "true", "yes", "on"):
+        llm["supports_vision"] = True
     price_input = float(cfg.get("CHAT_PRICE_INPUT_PER_MTOK") or 0)
     price_output = float(cfg.get("CHAT_PRICE_OUTPUT_PER_MTOK") or 0)
     if price_input or price_output:

@@ -123,17 +123,6 @@ def test_discovery_metadata(oauth_client):
     prm_s = oauth_client.get("/.well-known/oauth-protected-resource/proxy/mcp/7").get_json()
     assert prm_s["resource"] == "https://mcprack.test/proxy/mcp/7"
 
-    prm_aggregate = oauth_client.get(
-        "/.well-known/oauth-protected-resource/proxy/mcp/aggregate"
-    ).get_json()
-    assert prm_aggregate["resource"] == "https://mcprack.test/proxy/mcp/aggregate"
-
-    challenge = oauth_client.post("/proxy/mcp/aggregate")
-    assert challenge.status_code == 401
-    assert "/.well-known/oauth-protected-resource/proxy/mcp/aggregate" in challenge.headers[
-        "WWW-Authenticate"
-    ]
-
 
 def test_tokenless_proxy_challenges_without_bearer(oauth_app, oauth_client):
     with oauth_app.app_context():
@@ -168,22 +157,27 @@ def test_tokenless_proxy_accepts_api_token_with_proxy_scope(oauth_app, oauth_cli
     assert resp.status_code == 200
 
 
-def test_aggregate_proxy_accepts_api_token_with_proxy_scope(oauth_app, oauth_client):
+def test_group_aggregate_proxy_accepts_api_token_with_proxy_scope(oauth_app, oauth_client):
     from mcprack import composition_proxy
+    from mcprack.models import ChatPreset, ChatPresetServer
 
     with oauth_app.app_context():
         user = _make_user()
-        _make_server(user)
+        server = _make_server(user)
+        preset = ChatPreset(owner_id=user.id, name="g", scope="private")
+        preset.entries = [ChatPresetServer(server_id=server.id)]
+        db.session.add(preset)
         raw, token = ApiToken.generate("aggregate-proxy", user.id, scopes=["proxy:access"])
         db.session.add(token)
         db.session.commit()
+        preset_id = preset.id
 
     with patch.object(composition_proxy, "ensure_user_composition_proxy", return_value=32123), patch(
         "mcprack.catalog._forward_to_user_proxy",
         return_value=oauth_app.response_class(b"ok", status=200),
     ):
         resp = oauth_client.post(
-            "/proxy/mcp/aggregate",
+            f"/proxy/mcp/aggregate/p/{preset_id}",
             headers={"Authorization": f"Bearer {raw}"},
         )
 
@@ -293,22 +287,19 @@ def test_dynamic_client_registration_and_code_flow(oauth_app, oauth_client):
 def test_config_download_omits_path_token_when_oauth_enabled(oauth_app, oauth_client):
     with oauth_app.app_context():
         user = _make_user()
-        _make_server(user, name="svc")
+        server = _make_server(user, name="svc")
+        server_id = server.id
 
     _login(oauth_client)
     resp = oauth_client.get("/download/claude")
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
-    assert "/proxy/mcp/" in body
-    # Tokenless form: /proxy/mcp/<digits> with no intermediate signed segment.
-    assert '"url": "https://mcprack.test/proxy/mcp/' in body or "/proxy/mcp/" in body
-    # A signed itsdangerous token contains dots / hyphens and is longer than
-    # a bare integer id — ensure we did not embed one.
     import json
 
     payload = json.loads(body)
-    url = payload["mcpServers"]["mcprack"]["url"]
-    assert url == "https://mcprack.test/proxy/mcp/aggregate"
+    url = payload["mcpServers"]["svc"]["url"]
+    assert url == f"https://mcprack.test/proxy/mcp/{server_id}"
+    assert "/proxy/mcp/aggregate" not in body
     assert "mcprack-management" not in payload["mcpServers"]
 
 
@@ -327,14 +318,15 @@ def test_oauth_registers_management_as_a_selectable_catalog_server(
             user_id=user.id, server_id=server.id
         ))
         db.session.commit()
+        server_id = server.id
 
     _login(oauth_client)
     response = oauth_client.get("/api/v1/me/config/vscode")
 
     assert response.status_code == 200
     servers = response.get_json()["data"]["config"]["servers"]
-    assert list(servers) == ["mcprack"]
-    assert servers["mcprack"]["url"].endswith("/proxy/mcp/aggregate")
+    assert list(servers) == ["mcprack-management"]
+    assert servers["mcprack-management"]["url"].endswith(f"/proxy/mcp/{server_id}")
 
 
 def test_selected_management_server_is_served_through_per_user_relay(
@@ -565,3 +557,75 @@ def test_aggregate_tools_call_reaches_management_as_the_right_user(oauth_app):
     assert f"mcprack_management_{management.id}_mcprack_list_subscriptions" in names
     subscribed = [row["server_id"] for row in result.structured_content["data"]]
     assert subscribed == [management.id]  # alice's selection, not mallory's
+
+
+def test_management_manages_private_instances_and_icons(oauth_app):
+    """vitex#332: an agent can create, configure, decorate and delete its
+    user's own instance of a server."""
+    oauth_app.config["OVERRIDE_UNDECLARED_KEYS"] = "any"
+    setup = _subscribe_to_management(oauth_app)
+    target = setup["path"]
+    with oauth_app.app_context():
+        other = db.session.get(McpServer, setup["other_id"])
+        other.command, other.url, other.transport = "/bin/true", None, "stdio"
+        other.allow_user_override = True
+        db.session.commit()
+
+    def call(name, arguments):
+        result = _relay_rpc(oauth_app, target, "tools/call", {"name": name, "arguments": arguments})["result"]
+        assert result["isError"] is False, result["content"]
+        return result.get("structuredContent")
+
+    created = call("mcprack_create_instance", {"server_id": setup["other_id"], "short_name": "finance"})
+    instance_id = created["data"]["id"]
+    assert [i["id"] for i in call("mcprack_list_instances", {})["data"]] == [instance_id]
+    call("mcprack_set_configuration", {"server_id": instance_id, "env": {"IMAP_USER": "finance@example.test"}})
+    icon = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 16).decode()
+    call("mcprack_set_server_icon", {"server_id": instance_id, "data_base64": icon})
+    call("mcprack_update_instance", {"instance_id": instance_id, "label": "Finance mail"})
+    call("mcprack_reset_server_icon", {"server_id": instance_id})
+    call("mcprack_delete_instance", {"instance_id": instance_id})
+    with oauth_app.app_context():
+        assert db.session.get(McpServer, instance_id) is None
+
+
+def test_management_reads_sets_and_resets_the_request_timeout(oauth_app):
+    setup = _subscribe_to_management(oauth_app)
+    target, server_id = setup["path"], setup["other_id"]
+    oauth_app.config["MCP_PROXY_USER_REQUEST_TIMEOUT_MAX"] = 600
+
+    def call(name, **arguments):
+        return _relay_rpc(oauth_app, target, "tools/call", {
+            "name": name, "arguments": {"server_id": server_id, **arguments}})["result"]
+
+    tools = {t["name"]: t["annotations"] for t in _relay_rpc(oauth_app, target, "tools/list")["result"]["tools"]}
+    assert tools["mcprack_get_request_timeout"]["readOnlyHint"] is True
+    assert tools["mcprack_set_request_timeout"]["readOnlyHint"] is False
+    assert tools["mcprack_reset_request_timeout"]["destructiveHint"] is True
+
+    saved = call("mcprack_set_request_timeout", request_timeout=200)
+    assert saved["isError"] is False, saved["content"]
+    assert call("mcprack_get_request_timeout")["structuredContent"]["data"]["source"] == "user"
+    assert call("mcprack_set_request_timeout", request_timeout=601)["isError"] is True
+    reset = call("mcprack_reset_request_timeout")
+    assert reset["structuredContent"]["data"]["source"] == "default"
+
+
+def test_management_sets_the_server_request_timeout(oauth_app):
+    setup = _subscribe_to_management(oauth_app)
+    with oauth_app.app_context():
+        db.session.get(User, setup["user_id"]).is_admin = True
+        db.session.commit()
+
+    def call(tool, **arguments):
+        result = _relay_rpc(oauth_app, setup["path"], "tools/call", {"name": tool, "arguments": arguments})["result"]
+        assert result["isError"] is False, result["content"]
+        return result["structuredContent"]["data"]
+
+    created = call("mcprack_admin_create_server", name="slow", transport="stdio", command="/bin/true",
+                   request_timeout=300)
+    assert created["request_timeout"] == 300
+    updated = call("mcprack_admin_update_server", server_id=created["id"], request_timeout=45.5)
+    assert updated["request_timeout"] == 45.5
+    inherited = call("mcprack_admin_update_server", server_id=created["id"], request_timeout=None)
+    assert inherited["request_timeout"] is None

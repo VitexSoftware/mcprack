@@ -53,10 +53,10 @@ def _token(app, scopes):
 
 
 def test_render_cline_config_uses_streamable_http():
-    config = config_formats.render_cline_config([{"name": "mcprack", "url": "https://h/proxy/mcp/aggregate/T"}])
+    config = config_formats.render_cline_config([{"name": "zabbix", "url": "https://h/proxy/mcp/T/7"}])
     assert config == {
         "mcpServers": {
-            "mcprack": {"type": "streamableHttp", "url": "https://h/proxy/mcp/aggregate/T", "disabled": False}
+            "zabbix": {"type": "streamableHttp", "url": "https://h/proxy/mcp/T/7", "disabled": False}
         }
     }
 
@@ -106,13 +106,14 @@ def test_llm_token_budget():
 # --- web + API ----------------------------------------------------------------------------
 
 
-def test_cline_config_carries_the_self_contained_aggregate_url(app, client, dana):
+def test_cline_config_carries_the_self_contained_relay_url(app, client, dana):
     _login(client)
     body = client.get("/api/v1/me/config/cline").get_json()["data"]
     assert body["filename"] == "cline_mcp_settings.json"
-    entry = body["config"]["mcpServers"]["mcprack"]
+    entry = body["config"]["mcpServers"]["zabbix"]
     assert entry["type"] == "streamableHttp"
-    assert entry["url"].startswith("https://mcprack.example.com/proxy/mcp/aggregate/")
+    assert entry["url"].startswith("https://mcprack.example.com/proxy/mcp/")
+    assert entry["url"].endswith(f"/{dana['server']}") and "/aggregate" not in entry["url"]
     assert "headers" not in entry
 
 
@@ -126,23 +127,31 @@ def test_view_cline_shows_mcp_add_and_auth_commands(app, client, dana):
     app.config.update(LLM)
     _login(client)
     html = client.get("/view/cline").get_data(as_text=True)
-    assert "cline mcp add mcprack" in html
+    assert "cline mcp add zabbix" in html
     assert "cline auth -p openai-compatible -b http://10.11.182.105:8080/v1" in html
+
+
+def test_view_cline_shows_sync_example(app, client, dana):
+    app.config.update(LLM)
+    _login(client)
+    html = client.get("/view/cline").get_data(as_text=True)
+    assert "mcprack-sync-cline configure --url http" in html
+    assert "mcprack-sync-cline sync --set-default" in html
 
 
 def test_catalog_recommends_cline_first(app, client, dana):
     app.config.update(LLM)
     _login(client)
-    html = client.get("/").get_data(as_text=True)
-    assert "client-card-recommended" in html
+    html = client.get("/client-config").get_data(as_text=True)
+    assert "client-recommended" in html
     assert html.index("Cline CLI") < html.index("Claude Desktop")
     assert "Qwen3.5-9B-Q6_K.gguf" in html
 
 
 def test_catalog_without_recommendation_has_no_badge(app, client, dana):
-    app.config["RECOMMENDED_AGENT"] = "claude-code"
+    app.config["RECOMMENDED_AGENT"] = "none"
     _login(client)
-    assert "client-card-recommended" not in client.get("/").get_data(as_text=True)
+    assert "client-recommended" not in client.get("/client-config").get_data(as_text=True)
 
 
 def test_me_agent_advertises_client_and_llm(app, client, dana):
@@ -155,6 +164,27 @@ def test_me_agent_advertises_client_and_llm(app, client, dana):
     assert data["config_path"] == "/api/v1/me/config/cline"
     assert data["llm"]["base_url"] == "http://10.11.182.105:8080/v1"
     assert data["llm"]["context_window"] == 65536
+
+
+@pytest.mark.parametrize(
+    "oauth, scopes, relay",
+    [
+        (True, ["config:read"], {"auth": "bearer", "token_ok": False}),
+        (True, ["config:read", "proxy:access"], {"auth": "bearer", "token_ok": True}),
+        (True, None, {"auth": "bearer", "token_ok": True}),
+        (False, ["config:read"], {"auth": "url", "token_ok": False}),
+    ],
+)
+def test_me_agent_tells_whether_the_token_may_use_the_relay(app, client, dana, oauth, scopes, relay):
+    app.config["OAUTH_ENABLED"] = oauth
+    raw = _token(app, scopes)
+    resp = client.get("/api/v1/me/agent", headers={"Authorization": f"Bearer {raw}"})
+    assert resp.get_json()["data"]["relay"] == relay
+
+
+def test_me_agent_relay_of_a_browser_session(app, client, dana):
+    _login(client)
+    assert client.get("/api/v1/me/agent").get_json()["data"]["relay"]["token_ok"] is None
 
 
 def test_me_agent_without_llm(app, client, dana):
@@ -190,17 +220,40 @@ def test_cline_config_has_one_entry_per_group_and_one_is_on(app, client, dana):
     _login(client)
 
     servers = client.get("/api/v1/me/config/cline").get_json()["data"]["config"]["mcpServers"]
-    assert servers["mcprack"]["disabled"] is False
+    assert servers["zabbix"]["disabled"] is False
     assert servers["mcprack-s-monitoring"]["disabled"] is True
     assert servers["mcprack-s-monitoring"]["url"].endswith(f"/p/{group_id}")
 
     for ref in (str(group_id), "síť & monitoring"):
         servers = client.get("/api/v1/me/config/cline", query_string={"preset": ref}).get_json()["data"]["config"]["mcpServers"]
-        assert servers["mcprack"]["disabled"] is True
+        # a chosen group is the whole configuration
+        assert list(servers) == ["mcprack-s-monitoring"]
         assert servers["mcprack-s-monitoring"]["disabled"] is False
 
     html = client.get(f"/view/cline?preset={group_id}").get_data(as_text=True)
     assert 'id="cline-preset"' in html and "Síť &amp; Monitoring" in html
+
+
+def test_sync_token_lists_groups_and_gets_exactly_one(app, client, dana):
+    """mcprack-sync-* (config:read) offers the groups and registers only those."""
+    from mcprack.models import ChatPreset, ChatPresetServer
+
+    with app.app_context():
+        group = ChatPreset(owner_id=dana["user"], name="Ops", scope="private")
+        group.entries = [ChatPresetServer(server_id=dana["server"])]
+        db.session.add(group)
+        db.session.commit()
+        group_id = group.id
+    headers = {"Authorization": f"Bearer {_token(app, ['config:read'])}"}
+
+    listed = client.get("/api/v1/groups", headers=headers).get_json()["data"]
+    assert listed == [{"id": group_id, "name": "Ops"}]
+
+    data = client.get(f"/api/v1/me/config/claude?preset={group_id}", headers=headers).get_json()["data"]
+    assert data["group"] == group_id
+    assert list(data["config"]["mcpServers"]) == ["mcprack-ops"]
+    # An unknown group is never answered with every selected server.
+    assert client.get("/api/v1/me/config/claude?preset=999999", headers=headers).status_code == 404
 
 
 def test_cline_model_info_carries_the_price():

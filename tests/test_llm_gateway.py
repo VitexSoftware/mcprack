@@ -217,6 +217,9 @@ def test_usage_summary_and_api(app, client, gateway):
     assert data["rows"][0]["key"] == "qwen3.5-27b"
     assert data["total"]["calls"] == 2
     assert data["total"]["cost_czk"] == round(data["total"]["cost_usd"] * 20, 2)
+    # what the upstream charged is internal: not for the user
+    assert "upstream_cost_usd" not in data["total"]
+    assert all("upstream_cost_usd" not in row for row in data["rows"])
     start, end = llm_usage.month_range()
     by_user = llm_usage.summary(start, end, group_by="user")
     assert by_user[0]["key"] == "alice" and by_user[0]["completion_tokens"] == 400
@@ -258,7 +261,7 @@ def test_web_chat_call_is_recorded_with_gateway_model(app, gateway, monkeypatch)
         assert req.headers["Authorization"] == "Bearer upstream-secret"
         return FakeResponse(json.dumps(_answer()).encode())
 
-    monkeypatch.setattr(chat.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(chat.endpoint_policy, "open_without_redirects", fake_urlopen)
     user = db.session.get(User, gateway["user_id"])
     with app.test_request_context():
         engine = llm_gateway.chat_engine(app.config, user)
@@ -299,3 +302,244 @@ def test_sync_keeps_state_when_upstream_fails_or_is_empty(app, gateway, monkeypa
     with pytest.raises(RuntimeError):
         llm_gateway.sync_upstream_models(app.config)
     assert LlmModel.query.filter_by(available=False).count() == 0
+
+
+# --- OpenRouter as a second upstream ---------------------------------------------------------
+
+OR_ENTRIES = [
+    {"id": "anthropic/claude-sonnet", "name": "Claude Sonnet", "context_length": 200000,
+     "pricing": {"prompt": "0.000003", "completion": "0.000015", "input_cache_read": "0.0000003"},
+     "top_provider": {"max_completion_tokens": 64000},
+     "architecture": {"input_modalities": ["text", "image"]},
+     "supported_parameters": ["tools", "reasoning"]},
+    {"id": "openrouter/auto", "pricing": {"prompt": "-1", "completion": "-1"}},
+]
+
+
+@pytest.fixture
+def openrouter(gateway, app):
+    app.config.update(LLM_OPENROUTER_API_KEY="or-secret", PUBLIC_BASE_URL="https://mcprack.test",
+                      LLM_OPENROUTER_MARGIN=0.5)
+    db.session.add(LlmModel(alias="sonnet", upstream_model="anthropic/claude-sonnet", provider="openrouter",
+                            price_input=4.5, price_output=22.5))
+    db.session.commit()
+    return gateway
+
+
+def test_openrouter_model_routed_with_headers_and_usage_cost(client, openrouter):
+    answer = _answer(model="anthropic/claude-sonnet")
+    del answer["timings"]
+    answer["usage"]["cost"] = 0.0042
+    openrouter["fake"].response = FakeResponse(json.dumps(answer).encode())
+    resp = client.post("/llm/v1/chat/completions", headers=_auth(openrouter["key"]),
+                       json={"model": "sonnet", "messages": [{"role": "user", "content": "x"}]})
+    assert resp.status_code == 200
+    assert resp.get_json()["model"] == "sonnet"
+    call = openrouter["calls"][0]
+    assert call["up"]["base_url"] == "https://openrouter.ai/api/v1"
+    assert call["up"]["api_key"] == "or-secret"
+    assert call["up"]["headers"] == {"HTTP-Referer": "https://mcprack.test", "X-Title": "mcprack"}
+    assert call["payload"]["model"] == "anthropic/claude-sonnet"
+    assert call["payload"]["usage"] == {"include": True}
+    row = LlmUsage.query.one()
+    assert row.provider == "openrouter"
+    assert row.upstream_cost_usd == pytest.approx(0.0042)
+    assert row.cost_usd == pytest.approx((400 * 4.5 + 600 * 0 + 200 * 22.5) / 1e6)  # above upstream cost x margin
+
+
+def test_local_model_gets_no_openrouter_extras(client, openrouter):
+    client.post("/llm/v1/chat/completions", headers=_auth(openrouter["key"]),
+                json={"model": "qwen3.5-27b", "messages": [{"role": "user", "content": "x"}]})
+    call = openrouter["calls"][0]
+    assert call["up"]["api_key"] == "upstream-secret"
+    assert "usage" not in call["payload"]
+    assert LlmUsage.query.one().provider == "local"
+
+
+def test_gateway_runs_with_openrouter_only(app, client, gateway):
+    app.config.update(LLM_UPSTREAM_BASE_URL="", LLM_OPENROUTER_API_KEY="or-secret")
+    LlmModel.query.update({"enabled": False})
+    db.session.add(LlmModel(alias="sonnet", upstream_model="anthropic/claude-sonnet", provider="openrouter",
+                            is_default=True))
+    db.session.commit()
+    assert llm_gateway.enabled(app.config)
+    data = client.get("/llm/v1/models", headers=_auth(gateway["key"])).get_json()["data"]
+    assert [m["id"] for m in data] == ["sonnet"]
+
+
+def test_unconfigured_provider_models_are_not_offered(client, gateway):
+    db.session.add(LlmModel(alias="sonnet", upstream_model="anthropic/claude-sonnet", provider="openrouter"))
+    db.session.commit()
+    data = client.get("/llm/v1/models", headers=_auth(gateway["key"])).get_json()["data"]
+    assert "sonnet" not in [m["id"] for m in data]
+    resp = client.post("/llm/v1/chat/completions", headers=_auth(gateway["key"]),
+                       json={"model": "sonnet", "messages": [{"role": "user", "content": "x"}]})
+    assert resp.status_code == 404
+
+
+def test_openrouter_key_is_not_exposed(client, openrouter):
+    resp = client.get("/llm/v1/models", headers=_auth(openrouter["key"]))
+    assert "or-secret" not in resp.get_data(as_text=True)
+    assert "or-secret" not in json.dumps(recommended_llm(client.application.config, None) or {})
+
+
+def test_stream_usage_cost_recorded(client, openrouter):
+    chunk = {"model": "anthropic/claude-sonnet", "choices": [],
+             "usage": {"prompt_tokens": 10, "completion_tokens": 5, "cost": 0.001}}
+    openrouter["fake"].response = FakeResponse(lines=[
+        b": OPENROUTER PROCESSING\n", b"data: " + json.dumps(chunk).encode() + b"\n", b"data: [DONE]\n"])
+    resp = client.post("/llm/v1/chat/completions", headers=_auth(openrouter["key"]),
+                       json={"model": "sonnet", "stream": True, "messages": [{"role": "user", "content": "x"}]})
+    resp.get_data()
+    row = LlmUsage.query.one()
+    assert row.status == "ok" and row.upstream_cost_usd == pytest.approx(0.001)
+
+
+def _sync_with(monkeypatch, per_provider):
+    def fake_get(up, path):
+        value = per_provider[up["name"]]
+        if isinstance(value, Exception):
+            raise value
+        return {"data": value}
+
+    monkeypatch.setattr(llm_gateway, "_upstream_get", fake_get)
+
+
+def test_sync_openrouter_prices_with_margin_and_creates_disabled(app, openrouter, monkeypatch):
+    entries = [{**OR_ENTRIES[0], "id": "vendor/new-model"}, OR_ENTRIES[1]]
+    _sync_with(monkeypatch, {"local": [{"id": UPSTREAM_ID}, {"id": "qwen3.5-9b"}], "openrouter": entries})
+    result = llm_gateway.sync_upstream_models(app.config)
+    assert sorted(result["created"]) == ["openrouter/auto", "vendor/new-model"]
+    created = LlmModel.query.filter_by(alias="vendor/new-model").one()
+    assert created.provider == "openrouter" and created.enabled is False and created.price_auto is True
+    assert created.price_input == pytest.approx(3 * 1.5) and created.price_output == pytest.approx(15 * 1.5)
+    assert created.price_cache_read == pytest.approx(0.3 * 1.5)
+    assert created.context_window == 200000 and created.max_output_tokens == 64000
+    assert created.supports_vision and created.thinking_toggle and created.efforts() == ["low", "medium", "high"]
+    assert created.display_name == "Claude Sonnet"
+    auto = LlmModel.query.filter_by(alias="openrouter/auto").one()  # negative prices: no auto pricing
+    assert auto.price_auto is False and auto.price_input == 0
+
+
+def test_sync_missing_is_per_provider_and_reprices_auto_only(app, openrouter, monkeypatch):
+    LlmModel.query.filter_by(alias="sonnet").update({"price_auto": True})
+    db.session.commit()
+    _sync_with(monkeypatch, {"local": RuntimeError("down"), "openrouter": OR_ENTRIES})
+    result = llm_gateway.sync_upstream_models(app.config)
+    assert "local" in result["errors"] and result["providers"].keys() == {"openrouter"}
+    assert LlmModel.query.filter_by(provider="local", available=False).count() == 0  # local models untouched
+    assert result["repriced"] == ["sonnet"]
+    assert LlmModel.query.filter_by(alias="sonnet").one().price_input == pytest.approx(4.5)
+    # manual price: no longer auto, sync leaves it
+    LlmModel.query.filter_by(alias="sonnet").update({"price_auto": False, "price_input": 99.0})
+    db.session.commit()
+    llm_gateway.sync_upstream_models(app.config, provider="openrouter")
+    assert LlmModel.query.filter_by(alias="sonnet").one().price_input == 99.0
+
+
+def test_sync_hides_only_that_providers_vanished_models(app, openrouter, monkeypatch):
+    _sync_with(monkeypatch, {"local": [{"id": UPSTREAM_ID}, {"id": "qwen3.5-9b"}],
+                             "openrouter": [{"id": "other/model"}]})
+    llm_gateway.sync_upstream_models(app.config)
+    assert LlmModel.query.filter_by(alias="sonnet").one().available is False
+    assert LlmModel.query.filter_by(alias="qwen3.5-27b").one().available is True
+
+
+def test_sync_rejects_unconfigured_or_unknown_provider(app, gateway):
+    with pytest.raises(RuntimeError):
+        llm_gateway.sync_upstream_models(app.config, provider="openrouter")
+    with pytest.raises(RuntimeError):
+        llm_gateway.sync_upstream_models(app.config, provider="nope")
+
+
+def test_chat_reasoning_payload_for_openrouter(app):
+    from mcprack import chat
+
+    llm = {"upstream_provider": "openrouter", "thinking_toggle": True, "reasoning_efforts": ["low", "high"]}
+    assert chat._reasoning_payload(llm, "high") == {"reasoning": {"effort": "high"}}
+    assert chat._reasoning_payload(llm, "off") == {"reasoning": {"enabled": False}}
+    local = {"upstream_provider": "local", "thinking_toggle": True, "reasoning_efforts": ["low"]}
+    assert chat._reasoning_payload(local, "off") == {"chat_template_kwargs": {"enable_thinking": False}}
+
+
+def test_admin_api_provider_and_manual_price_disables_auto(app, client, gateway):
+    from mcprack import api  # noqa: F401  (routes registered)
+
+    model = LlmModel(alias="m", upstream_model="m", provider="openrouter", price_auto=True)
+    db.session.add(model)
+    db.session.commit()
+    with app.test_request_context():
+        assert api._apply_llm_model(model, {"price_input": 2}) is None
+        assert model.price_auto is False
+        assert api._apply_llm_model(model, {"provider": "bogus"})[1] == 400
+        assert api._apply_llm_model(model, {"provider": "local", "price_auto": True}) is None
+        assert model.provider == "local" and model.price_auto is True
+
+
+def test_openrouter_routing_fields_are_stripped(client, openrouter):
+    client.post("/llm/v1/chat/completions", headers=_auth(openrouter["key"]),
+                json={"model": "sonnet", "models": ["x/expensive"], "route": "fallback", "provider": {"order": ["a"]},
+                      "plugins": [{"id": "web"}], "transforms": ["middle-out"], "preset": "p",
+                      "messages": [{"role": "user", "content": "x"}]})
+    payload = openrouter["calls"][0]["payload"]
+    assert payload["model"] == "anthropic/claude-sonnet"
+    assert not {"models", "route", "provider", "plugins", "transforms", "preset"} & payload.keys()
+
+
+def test_openrouter_bills_at_least_upstream_cost_plus_margin(client, openrouter):
+    answer = _answer(model="anthropic/claude-sonnet")
+    answer["usage"]["cost"] = 1.0
+    openrouter["fake"].response = FakeResponse(json.dumps(answer).encode())
+    client.post("/llm/v1/chat/completions", headers=_auth(openrouter["key"]),
+                json={"model": "sonnet", "messages": [{"role": "user", "content": "x"}]})
+    assert LlmUsage.query.one().cost_usd == pytest.approx(1.5)
+
+
+def test_sync_takes_context_of_local_models_from_llama_cpp(app, gateway, monkeypatch):
+    def entry(model_id, size):
+        return {"id": model_id, "owned_by": "llamacpp", "context_length": 262144,
+                "status": {"args": ["llama-server", "--ctx-size", str(size), "--parallel", "2"]}}
+
+    LlmModel.query.filter_by(upstream_model="qwen3.5-9b").one().context_window = None
+    db.session.commit()
+    _sync_with(monkeypatch, {"local": [entry(UPSTREAM_ID, 8192), entry("qwen3.5-9b", 65536),
+                                       entry("gemma-new", 32768)]})
+    llm_gateway.sync_upstream_models(app.config)
+    windows = {m.upstream_model: m.context_window for m in LlmModel.query.all()}
+    assert windows["gemma-new"] == 16384
+    assert windows["qwen3.5-9b"] == 32768  # was empty
+    assert windows[UPSTREAM_ID] == 32768  # set by hand: kept
+
+
+def test_sync_follows_vision_of_llama_cpp(app, gateway, monkeypatch):
+    def entry(*modalities):
+        return {"id": UPSTREAM_ID, "architecture": {"input_modalities": list(modalities)}}
+
+    def sync(*modalities):
+        _sync_with(monkeypatch, {"local": [entry(*modalities)]})
+        llm_gateway.sync_upstream_models(app.config)
+        return LlmModel.query.filter_by(upstream_model=UPSTREAM_ID).one()
+
+    model = sync("text", "image")
+    assert model.supports_vision
+    model.supports_vision = False  # an administrator's choice
+    db.session.commit()
+    assert not sync("text", "image").supports_vision  # nothing changed upstream
+    sync("text")
+    assert sync("text", "image").supports_vision
+
+
+def test_auto_calibration_prices_only_auto_models_with_enough_calls(app, gateway, monkeypatch):
+    model = LlmModel.query.filter_by(upstream_model=UPSTREAM_ID).one()
+    cost = llm_pricing.CostModel.from_config(app.config)
+    calls = {"prompt_calls": 10, "generation_calls": 10}
+    monkeypatch.setattr(llm_pricing, "measured_throughput", lambda alias, since=None: (500.0, 50.0, calls))
+    model.price_auto = False
+    assert llm_pricing.auto_calibrate([model], cost) == []
+    model.price_auto = True
+    calls["generation_calls"] = 9
+    assert llm_pricing.auto_calibrate([model], cost) == []
+    calls["generation_calls"] = 10
+    assert llm_pricing.auto_calibrate([model], cost) == [model.alias]
+    assert model.price_output == cost.price_per_mtok_usd(50.0)
+    assert llm_pricing.auto_calibrate([model], cost) == []

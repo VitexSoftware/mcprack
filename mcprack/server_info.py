@@ -22,6 +22,7 @@ only, never values).
 import json
 import logging
 import re
+import time
 import uuid as uuid_module
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -76,6 +77,31 @@ def load_manifest(server):
     return {}
 
 
+# command -> (time, path): the manifest is up to several MiB and the icon
+# endpoint is hit once per listed server.
+_service_icon_cache = {}
+
+
+def service_icon_path(server):
+    """The logo of the service `server` talks to (``serviceIcon`` of its
+    server.json, installed in the icon theme), or None. This is not the package
+    icon (appstream_icons.resolve_server_icon_path), which stands for the MCP
+    server itself."""
+    command = getattr(server, "command", None)
+    if not command:
+        return None
+    now = time.monotonic()
+    cached = _service_icon_cache.get(command)
+    if cached is not None and now - cached[0] < appstream_icons.INDEX_TTL:
+        return cached[1]
+    name = manifest_mod.extension(load_manifest(server)).get("serviceIcon")
+    path = appstream_icons.resolve_icon_name(name)
+    if len(_service_icon_cache) > 512:
+        _service_icon_cache.clear()
+    _service_icon_cache[command] = (now, path)
+    return path
+
+
 def _plugin_candidates(command):
     name = Path(command).name if command else ""
     if not env_detection._SAFE_BASENAME.match(name):
@@ -100,9 +126,10 @@ def _meta(server):
     return manifest_mod.normalise(load_manifest(server), load_plugin(server))
 
 
-def topics(server):
-    """Functional topics from installed metadata, without probing a backend."""
-    values = _meta(server).get("topics", [])
+def topics(server, meta=None):
+    """Functional topics from installed metadata, without probing a backend.
+    Pass `meta` (from `_meta()`) to avoid reading the manifest again."""
+    values = (_meta(server) if meta is None else meta).get("topics", [])
     if not isinstance(values, list) or any(
         not isinstance(value, str)
         or len(value) > 64
@@ -130,13 +157,26 @@ def _named_items(items, limit=200):
     return out
 
 
+def purpose(server, meta=None):
+    """What `server` is for, in a sentence, or None: the administrator's text,
+    else the project's, else the AppStream summary. The last one is looked up
+    only when needed, as it may run `dpkg-query`."""
+    text = server.description or _text((_meta(server) if meta is None else meta).get("description"))
+    if text:
+        return text
+    return (appstream_icons.resolve_server_metadata(server) or {}).get("summary")
+
+
 def sync_uuid(server):
     """Adopt the UUID declared by the server project, when there is one.
 
     The database default is a random UUID, so a server registered by hand has
     its own until its project's server.json is found; from then on the declared
     one wins, making it identical on every mcprack instance. Returns True if
-    the UUID changed. Never raises; skips a UUID another row already owns."""
+    the UUID changed. Never raises; skips a UUID another row already owns,
+    and private instances (the declared identity is their parent's)."""
+    if server.parent_id is not None:
+        return False
     try:
         declared = _valid_uuid(_meta(server)["uuid"])
         if not declared or declared == server.uuid:
@@ -182,7 +222,7 @@ def describe(server):
     if not repository and homepage and "github.com" in homepage:
         repository = homepage
 
-    summary = _text(meta.get("description"))
+    summary = purpose(server, meta)
     author_name = _text(meta.get("author"), 200) or appstream.get("developer")
     parameters, parameters_source = _parameters(server, manifest)
     category = _text(meta.get("category"), 100)
@@ -198,7 +238,7 @@ def describe(server):
         "name": server.name,
         "label": server.label,
         "title": _text(meta.get("title"), 200) or appstream.get("name") or server.label,
-        "summary": server.description or summary or appstream.get("summary"),
+        "summary": summary,
         "description": long_description or appstream.get("description") or [],
         "author": {"name": author_name, "url": _http_url(meta.get("author_url"))},
         "homepage": homepage,
@@ -223,7 +263,7 @@ def describe(server):
             for label, present in (
                 ("server.json", meta.get("format") == "server.json"),
                 ("uuid", uuid_declared),
-                ("description", bool(summary or appstream.get("summary") or server.description)),
+                ("description", bool(summary)),
                 ("author", bool(author_name)),
                 ("repository", bool(repository)),
                 ("parameters", bool(parameters)),

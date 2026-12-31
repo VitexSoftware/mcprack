@@ -374,6 +374,61 @@ the `proxy:access` scope (or is unrestricted).
 
 ---
 
+## Source LLM / LLM gateway
+
+**Admin → System → Source LLM Diagnostics** (`/admin/llm/diagnostics`) is the
+first place to look when the LLM gateway (`/llm/v1`) answers 502/503 or the web
+chat offers no model. It lists each configured source (`local` from
+`LLM_UPSTREAM_BASE_URL`, `openrouter` from `LLM_OPENROUTER_API_KEY[_FILE]`) with
+its base URL, whether an API key is set (never the key itself) and the model
+inventory of the `llm_models` table. *Test source LLM connectivity* performs a
+read-only `GET <base_url>/models` against every source and shows the latency,
+the listed model ids or the error.
+
+### Symptom: "the LLM gateway has no upstream configured"
+
+Neither `LLM_UPSTREAM_BASE_URL` nor a readable OpenRouter key is set. Add them
+to `/etc/mcprack/env` and restart mcprack.
+
+### Symptom: the test reports `HTTP 401` / `HTTP 403`
+
+The source is reachable but rejects the key. Check `LLM_UPSTREAM_API_KEY` (or
+`LLM_UPSTREAM_API_KEY_FILE`) / `LLM_OPENROUTER_API_KEY`; a key file must be
+readable by the `mcprack` service user and contain the key on its first line.
+
+### Symptom: the test reports a connection error
+
+`Connection refused`, `timed out` or a TLS error means mcprack cannot reach the
+base URL: check the host/port, that the LLM server is running, and firewall or
+proxy settings. The diagnostic page runs from the mcprack host, not from your
+browser.
+
+### Symptom: the source is reachable but lists no models
+
+The upstream answered without a `data` list. Check that the URL points at the
+OpenAI-compatible root (usually ending in `/v1`) and that the LLM server has
+models loaded. Then run `mcprack llm sync` and enable/price the models on
+**Admin → LLM models**.
+
+### Several backends: calls fail or go to one machine only
+
+`mcprack llm backend list` (or **Admin → LLM Backends**) shows what each machine
+offers, how many calls it is working on and the last sync error.
+
+- A new or changed backend offers nothing until `mcprack llm sync` reads its
+  models; newly found models arrive disabled.
+- Traffic staying on one machine is expected while it has a free slot and the
+  same user keeps talking to it (prompt cache). Set `max_parallel` to the
+  machine's `--parallel`.
+- `llm gateway: backend '<name>' failed (...), trying the next one` in the log:
+  that machine refused the connection or answered 502/503/504.
+- `503 no enabled LLM backend offers the model`: every machine with it is
+  disabled.
+- A stored backend key that "cannot be decrypted" means `SECRET_KEY` changed
+  without `SECRET_KEY_FALLBACKS`; enter the key again.
+
+---
+
 ## Getting Help
 
 If you're still having issues:

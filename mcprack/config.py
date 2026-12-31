@@ -155,12 +155,19 @@ class Config:
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
 
     # Base URL mcprack is actually reachable at (e.g. "https://mcprack.example.com"),
-    # used only by `mcprack user config show/download` (see cli.py) to build
-    # proxy URLs for stdio-implemented servers when generating a config outside
-    # of a real web request — a normal browser download always has a real
-    # request to infer this from, a CLI invocation does not. Leave empty if
-    # you only ever generate configs for such servers from the web UI.
+    # used by `mcprack user config show/download` (see cli.py) to build the
+    # servers' proxy URLs outside of a real web request — a normal browser
+    # download always has a real request to infer this from, a CLI invocation
+    # does not. Leave empty only if you never generate configs from the CLI.
     PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "")
+
+    # --- Branding ---
+    # Mascot images shown in empty states, on the auth pages and on the error
+    # page. Paths are used as the <img src> directly, so they may point at
+    # anything the deployment serves (put custom artwork in mcprack/static/).
+    # Empty values fall back to the bundled caterpillar images.
+    MASCOT_IMAGE = os.environ.get("MASCOT_IMAGE", "/static/caterpillar-small.png")
+    MASCOT_HERO_IMAGE = os.environ.get("MASCOT_HERO_IMAGE", "/static/caterpillar-hero.png")
 
     # The agent mcprack recommends to its users (catalog card shown first and
     # marked "recommended", `GET /api/v1/me/agent`). `cline` = Cline CLI with
@@ -184,6 +191,7 @@ class Config:
     # switched off (chat_template_kwargs.enable_thinking=false).
     RECOMMENDED_LLM_REASONING_EFFORTS = os.environ.get("RECOMMENDED_LLM_REASONING_EFFORTS", "")
     RECOMMENDED_LLM_THINKING_TOGGLE = os.environ.get("RECOMMENDED_LLM_THINKING_TOGGLE", "false")
+    RECOMMENDED_LLM_SUPPORTS_VISION = os.environ.get("RECOMMENDED_LLM_SUPPORTS_VISION", "false")
     # LLM gateway (/llm/v1, llm_gateway.py): mcprack sits between every client
     # and the LLM server, lets each user pick from the models in `llm_models`
     # and records every call with its tokens and price (`llm_usage`). Set the
@@ -195,6 +203,20 @@ class Config:
     LLM_UPSTREAM_API_KEY_FILE = os.environ.get("LLM_UPSTREAM_API_KEY_FILE", "")
     # Long: a model switch in the router loads ~20 GB before the first token.
     LLM_UPSTREAM_TIMEOUT = float(os.environ.get("LLM_UPSTREAM_TIMEOUT", "600"))
+    # OpenRouter.ai as a second upstream of the gateway (llm_models.provider =
+    # "openrouter"). Empty key = off, its models vanish from the offer. The key
+    # never leaves the server. `llm sync` prices its models from OpenRouter's
+    # list plus this margin (0.3 = +30 %); the ledger also keeps the cost
+    # OpenRouter reports (usage.cost). APP_URL / APP_TITLE are sent as the
+    # HTTP-Referer / X-Title attribution headers (APP_URL defaults to
+    # PUBLIC_BASE_URL).
+    LLM_OPENROUTER_API_KEY = os.environ.get("LLM_OPENROUTER_API_KEY", "")
+    LLM_OPENROUTER_API_KEY_FILE = os.environ.get("LLM_OPENROUTER_API_KEY_FILE", "")
+    LLM_OPENROUTER_BASE_URL = os.environ.get("LLM_OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
+    LLM_OPENROUTER_TIMEOUT = float(os.environ.get("LLM_OPENROUTER_TIMEOUT", "120"))
+    LLM_OPENROUTER_MARGIN = float(os.environ.get("LLM_OPENROUTER_MARGIN", "0.3"))
+    LLM_OPENROUTER_APP_URL = os.environ.get("LLM_OPENROUTER_APP_URL", "")
+    LLM_OPENROUTER_APP_TITLE = os.environ.get("LLM_OPENROUTER_APP_TITLE", "mcprack")
     LLM_GATEWAY_MAX_REQUEST_BYTES = int(os.environ.get("LLM_GATEWAY_MAX_REQUEST_BYTES", str(32 * 1024 * 1024)))
     # Cost model for `flask llm price-calc` / `flask llm calibrate`
     # (llm_pricing.py): the hourly cost of the LLM server divided by the
@@ -208,10 +230,21 @@ class Config:
     LLM_PRICE_MARGIN = float(os.environ.get("LLM_PRICE_MARGIN", "0.3"))
     LLM_PRICE_CACHE_READ_SHARE = float(os.environ.get("LLM_PRICE_CACHE_READ_SHARE", "0.1"))
     LLM_PRICE_USD_CZK = float(os.environ.get("LLM_PRICE_USD_CZK", "21"))
+    # "Pay with data": users an administrator allows may consent to their
+    # prompts and answers on local models being kept for training, instead of
+    # being billed. Raising TRAINING_CONSENT_VERSION (when the terms change)
+    # voids existing consents.
+    TRAINING_MODE_ENABLED = os.environ.get("TRAINING_MODE_ENABLED", "false").lower() in ("true", "1", "yes")
+    TRAINING_CONSENT_VERSION = os.environ.get("TRAINING_CONSENT_VERSION", "1")[:20]
+    TRAINING_SAMPLE_MAX_BYTES = int(os.environ.get("TRAINING_SAMPLE_MAX_BYTES", str(2 * 1024 * 1024)))
+    TRAINING_SAMPLE_RETENTION_DAYS = int(os.environ.get("TRAINING_SAMPLE_RETENTION_DAYS", "0"))  # 0 = keep
+    # replay against other local models (training_replay.py): answers one replay may ask for
+    TRAINING_REPLAY_MAX_STEPS = int(os.environ.get("TRAINING_REPLAY_MAX_STEPS", "200"))
     # Web chat (/chat) with that LLM, the user's MCP servers as tools. Shown
     # only when an LLM is advertised; CHAT_ENABLED=false hides it anyway.
     CHAT_ENABLED = os.environ.get("CHAT_ENABLED", "true").lower() in ("true", "1", "yes")
     CHAT_SYSTEM_PROMPT = os.environ.get("CHAT_SYSTEM_PROMPT", "")
+    SKILLS_DIR = os.environ.get("SKILLS_DIR", "/usr/share/agent-skills")
     CHAT_LLM_TIMEOUT = float(os.environ.get("CHAT_LLM_TIMEOUT", "100"))  # below gunicorn's --timeout 120
     CHAT_TOOL_TIMEOUT = float(os.environ.get("CHAT_TOOL_TIMEOUT", "90"))
     MCP_PROXY_REQUEST_TIMEOUT = float(os.environ.get("MCP_PROXY_REQUEST_TIMEOUT", "10"))
@@ -226,6 +259,16 @@ class Config:
     CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES = int(
         os.environ.get("CHAT_ARTIFACT_DEFAULT_QUOTA_BYTES", str(256 * 1024 * 1024))
     )
+    # How much of one file the chat puts into the LLM prompt (text) and how
+    # large an image may be to send it to a vision model.
+    CHAT_ARTIFACT_INLINE_MAX_BYTES = int(
+        os.environ.get("CHAT_ARTIFACT_INLINE_MAX_BYTES", str(64 * 1024))
+    )
+    CHAT_ARTIFACT_INLINE_IMAGE_MAX_BYTES = int(
+        os.environ.get("CHAT_ARTIFACT_INLINE_IMAGE_MAX_BYTES", str(8 * 1024 * 1024))
+    )
+    # Base URL an MCP backend uses to fetch a chat file. Empty: PUBLIC_BASE_URL.
+    CHAT_ARTIFACT_BACKEND_BASE_URL = os.environ.get("CHAT_ARTIFACT_BACKEND_BASE_URL", "")
     CHAT_RATE_LIMIT = os.environ.get("CHAT_RATE_LIMIT", "60 per minute")
     CHAT_TOOL_RATE_LIMIT = os.environ.get("CHAT_TOOL_RATE_LIMIT", "120 per minute")
     # Lifetime of the chat-only relay tokens (catalog._make_chat_token). They
@@ -291,6 +334,10 @@ class Config:
     BW_CLIENTSECRET = os.environ.get("BW_CLIENTSECRET", "")
     BW_PASSWORD = os.environ.get("BW_PASSWORD", "")
     BW_ITEM_PREFIX = os.environ.get("BW_ITEM_PREFIX", "MCP-")
+    # How secrets are *read*: "cli" runs `bw`, "api" talks to Vaultwarden
+    # directly (mcprack/vaultwarden_api.py) and falls back to `bw` when that
+    # fails. Writes always go through `bw`.
+    BW_BACKEND = os.environ.get("BW_BACKEND", "cli")
     BW_COMMAND_TIMEOUT = float(os.environ.get("BW_COMMAND_TIMEOUT", "12"))
     # A full unlock() -> get_notes() -> lock() cycle chains 4-5 sequential
     # `bw` CLI invocations, and each one carries multi-second startup
@@ -322,10 +369,12 @@ class Config:
         "BITWARDENCLI_APPDATA_DIR", "/opt/mcprack/.bw"
     )
     BW_BIN = os.environ.get("BW_BIN", "/usr/bin/bw")
-    FASTMCP_BIN = os.environ.get("FASTMCP_BIN", "")
     # Seconds the per-user aggregate waits for one backend before it answers
     # without it (composition_proxy.configured_backend_timeout).
     MCPRACK_COMPOSITION_BACKEND_TIMEOUT = os.environ.get("MCPRACK_COMPOSITION_BACKEND_TIMEOUT", "")
+    # The three fixed tools mcprack__find_tools / call_read_tool / call_tool of
+    # every aggregate (stable_tools.py).
+    AGGREGATE_STABLE_TOOLS = os.environ.get("AGGREGATE_STABLE_TOOLS", "true")
     # Transition to stable aggregate tool names (vitex#218): tools/list shows
     # only `<prefix>__<tool>`, tools/call still accepts the old
     # `<name>_<id>_<tool>` while this is true. Turn off once clients moved.

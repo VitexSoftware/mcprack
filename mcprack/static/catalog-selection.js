@@ -1,8 +1,8 @@
 (function () {
   document.addEventListener('DOMContentLoaded', function () {
-    var form = document.getElementById('server-selection-form');
+    var form = document.getElementById('server-selection');
     var table = document.getElementById('server-selection-table');
-    if (!form || !table) { return; }
+    if (!table) { return; }
 
     function getDataTable() {
       return window.jQuery && jQuery.fn.DataTable &&
@@ -92,19 +92,34 @@
     filters.hidden = false;
     refresh();
 
-    form.addEventListener('submit', function (event) {
-      var dataTable = getDataTable();
-      if (!dataTable) { return; }
-      dataTable.$('input[name="server_id"]:checked:not(:disabled)', {
-        page: 'all',
-        search: 'none'
-      }).each(function () {
-        var hidden = document.createElement('input');
-        hidden.type = 'hidden';
-        hidden.name = 'server_id';
-        hidden.value = this.value;
-        form.appendChild(hidden);
-        this.disabled = true;
+    var status = document.getElementById('subscription-status');
+    if (!form) { return; }
+    table.addEventListener('change', function (event) {
+      var radio = event.target;
+      var group = radio.closest ? radio.closest('.segmented[data-url]') : null;
+      if (!group || radio.type !== 'radio') { return; }
+      var radios = Array.from(group.querySelectorAll('input[type=radio]'));
+      var previous = radios.find(function (r) { return r !== radio; });
+      var wasDisabled = radios.map(function (r) { return r.disabled; });
+      radios.forEach(function (r) { r.disabled = true; });
+      var body = new URLSearchParams({ action: radio.value, csrf_token: form.dataset.csrf });
+      fetch(group.dataset.url, {
+        method: 'POST',
+        headers: { 'Accept': 'application/json', 'X-CSRFToken': form.dataset.csrf },
+        body: body,
+        credentials: 'same-origin'
+      }).then(function (response) {
+        if (!response.ok) { throw new Error(response.status); }
+        status.textContent = form.dataset.saved;
+      }).catch(function () {
+        previous.checked = true;
+        status.textContent = form.dataset.error;
+      }).then(function () {
+        radios.forEach(function (r, i) { r.disabled = wasDisabled[i]; });
+        // after a failed subscribe the "subscribe" radio stays enabled; after a successful
+        // unsubscribe of an unusable server it must be disabled again
+        var sub = radios[0];
+        if (!sub.checked && group.dataset.selectable === '0') { sub.disabled = true; }
       });
     });
   });

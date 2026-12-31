@@ -22,10 +22,12 @@ from flask.cli import AppGroup
 from . import accounts
 from . import admin
 from . import catalog
+from . import chat_artifacts
 from . import env_policy
 from . import health
 from . import passwords
 from . import secret_store
+from . import server_instances
 from . import vaultwarden
 from .env_detection import looks_sensitive_name
 from .extensions import db
@@ -80,6 +82,17 @@ def _get_server_or_fail(name):
     return server
 
 
+def _get_catalog_server_or_fail(name):
+    """For commands that change a server's configuration or defaults: those of
+    a private instance come from its parent."""
+    server = _get_server_or_fail(name)
+    if server.is_instance:
+        raise click.ClickException(
+            f"'{name}' is a private instance; change the server '{server.parent.name}' instead."
+        )
+    return server
+
+
 def _get_template_or_fail(name):
     template = ConfigTemplate.query.filter_by(name=name).first()
     if not template:
@@ -102,11 +115,11 @@ def _with_public_request(build):
         raise click.ClickException(
             f"Could not build a config URL outside a web request ({exc}). Set "
             "PUBLIC_BASE_URL (e.g. https://mcprack.example.com) in /etc/mcprack/env "
-            "so the CLI can build proxy URLs for stdio-implemented servers."
+            "so the CLI can build the servers' proxy URLs."
         )
 
 
-def _build_user_config_or_fail(user, client, mode="aggregate"):
+def _build_user_config_or_fail(user, client, mode="servers"):
     """catalog._build_client_config_json builds absolute proxy URLs (see
     catalog.py), so it runs inside the faked request of _with_public_request."""
     return _with_public_request(lambda: catalog._build_client_config_json(client, user=user, mode=mode))
@@ -114,7 +127,7 @@ def _build_user_config_or_fail(user, client, mode="aggregate"):
 
 # The relay routes that carry no credential in the URL: the caller has to send
 # Authorization: Bearer (an OAuth token, or an API token with proxy:access).
-_TOKENLESS_RELAY_PATH = re.compile(r"/proxy/mcp/(?:aggregate(?:/p/\d+)?|\d+)/?$")
+_TOKENLESS_RELAY_PATH = re.compile(r"/proxy/mcp/(?:aggregate/p/\d+|\d+)/?$")
 
 
 @user_cli.command("list")
@@ -132,6 +145,13 @@ def user_list():
             flags.append("disabled")
         flag_str = f" [{', '.join(flags)}]" if flags else ""
         click.echo(f"{u.id}\t{u.username}\t{u.auth_type}\t{u.email or '-'}{flag_str}")
+
+
+@user_cli.command("uid")
+@click.argument("username")
+def user_uid(username):
+    """Print the {MCPRACK_USER_UID} value of an account."""
+    click.echo(_get_user_or_fail(username).data_uid)
 
 
 @user_cli.command("create")
@@ -160,8 +180,11 @@ def user_delete(username):
     """Delete a user account."""
     user = _get_user_or_fail(username)
     accounts.stop_processes(user)
+    server_instances.teardown_all(user.owned_servers)
+    user_id = user.id
     db.session.delete(user)
     db.session.commit()
+    chat_artifacts.remove_user(user_id)
     click.echo(f"User '{username}' deleted.")
 
 
@@ -406,7 +429,7 @@ def user_demote(username):
 def user_server_list(username):
     """Show each enabled server's allow/deny and config-selection state for a user."""
     user = _get_user_or_fail(username)
-    servers = McpServer.query.filter_by(enabled=True).order_by(McpServer.name).all()
+    servers = McpServer.query.filter_by(enabled=True, parent_id=None).order_by(McpServer.name).all()
     if not servers:
         click.echo("No enabled servers.")
         return
@@ -427,7 +450,7 @@ def user_server_allow(username, server_name):
     """Allow a user to use one server, leaving their other server access unchanged."""
     user = _get_user_or_fail(username)
     server = _get_server_or_fail(server_name)
-    available_servers = McpServer.query.filter_by(enabled=True).all()
+    available_servers = McpServer.query.filter_by(enabled=True, parent_id=None).all()
     permission_map = admin.get_effective_permission_map(user, available_servers)
     permission_map[server.id] = True
     admin.set_user_server_permissions(user, available_servers, permission_map)
@@ -443,7 +466,7 @@ def user_server_deny(username, server_name):
     Also drops it from their config selection, if present."""
     user = _get_user_or_fail(username)
     server = _get_server_or_fail(server_name)
-    available_servers = McpServer.query.filter_by(enabled=True).all()
+    available_servers = McpServer.query.filter_by(enabled=True, parent_id=None).all()
     permission_map = admin.get_effective_permission_map(user, available_servers)
     permission_map[server.id] = False
     admin.set_user_server_permissions(user, available_servers, permission_map)
@@ -630,14 +653,14 @@ def user_override_reset(username, server_name):
 @user_config_cli.command("show")
 @click.argument("username")
 @click.argument("client")
-@click.option("--per-server", is_flag=True, help="One URL per selected server instead of the single aggregate URL.")
+@click.option("--per-server", is_flag=True, help="One URL per selected server (this is the default).")
 def user_config_show(username, client, per_server):
     """Print a user's generated MCP client config (claude/copilot) to stdout."""
     user = _get_user_or_fail(username)
     config_json, _filename, error_message = _build_user_config_or_fail(user, client, "servers" if per_server else "aggregate")
     if config_json is None:
         raise click.ClickException(error_message)
-    click.echo(config_json)
+    click.echo(catalog.client_config_text(client, config_json)[0])
 
 
 @user_config_cli.command("verify")
@@ -677,7 +700,7 @@ def user_config_verify(username, client, base_url, only, timeout, insecure):
     if config_json is None:
         raise click.ClickException(error_message)
     document = json.loads(config_json)
-    servers = next((document[key] for key in ("mcpServers", "servers") if isinstance(document.get(key), dict)), {})
+    servers = next((document[key] for key in ("mcpServers", "servers", "mcp_servers") if isinstance(document.get(key), dict)), {})
     if only:
         aggregate_entries = {name: entry for name, entry in servers.items() if name in only}
         requested_backends = set(only) - set(aggregate_entries)
@@ -756,7 +779,7 @@ def user_config_verify(username, client, base_url, only, timeout, insecure):
     type=click.Path(dir_okay=False),
     help="Write to this path instead of the client's default filename in the current directory.",
 )
-@click.option("--per-server", is_flag=True, help="One URL per selected server instead of the single aggregate URL.")
+@click.option("--per-server", is_flag=True, help="One URL per selected server (this is the default).")
 def user_config_download(username, client, out_path, per_server):
     """Write a user's generated MCP client config (claude/copilot) to a file."""
     user = _get_user_or_fail(username)
@@ -769,7 +792,7 @@ def user_config_download(username, client, out_path, per_server):
     fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:  # closes fd, even if the next line fails
         os.fchmod(handle.fileno(), 0o600)
-        handle.write(config_json)
+        handle.write(catalog.client_config_text(client, config_json)[0])
     click.echo(f"Wrote {target}")
 
 
@@ -936,9 +959,17 @@ def server_show(name):
     metavar="KEY=VALUE",
     help="Set a non-secret env var in server config (repeatable).",
 )
+@click.option(
+    "--default-env",
+    "default_env_pairs",
+    multiple=True,
+    metavar="KEY=VALUE",
+    help="Preset non-secret env vars without overriding an administrator's (repeatable). "
+    "Applied only when the FIRST key is not configured; then only missing keys are added.",
+)
 def server_create(
     name, label, transport, command, args_values, url, request_timeout,
-    category, enabled, set_env_pairs,
+    category, enabled, set_env_pairs, default_env_pairs,
 ):
     """Create an MCP server, or update it in place if it already exists (idempotent)."""
     s = McpServer.query.filter_by(name=name).first()
@@ -973,6 +1004,19 @@ def server_create(
             env_config[key] = value
         s.env_config = env_config
 
+    if default_env_pairs:
+        pairs = [_parse_key_value_pair(raw, "--default-env") for raw in default_env_pairs]
+        env_config = dict(s.env_config or {})
+        # A key kept in the secret store counts as configured too.
+        configured = set(env_config) | set(s.env_var_names or [])
+        if pairs[0][0] not in configured:
+            for key, value in pairs:
+                if key not in configured:
+                    env_config[key] = value
+            s.env_config = env_config
+
+    if created:
+        admin.grant_new_server(s)
     db.session.commit()
     click.echo(f"Server '{name}' {'created' if created else 'updated'}.")
 
@@ -1068,7 +1112,7 @@ def server_edit(
     remove_required_keys,
 ):
     """Edit an existing MCP server's non-secret and secret-key metadata."""
-    s = _get_server_or_fail(name)
+    s = _get_catalog_server_or_fail(name)
 
     if clear_description and description is not None:
         raise click.ClickException("Use either --description or --clear-description, not both.")
@@ -1250,6 +1294,12 @@ def server_disable(name):
 def server_delete(name):
     """Delete a server and its stored secrets."""
     s = _get_server_or_fail(name)
+    if s.is_instance:
+        # only the owner's secrets: the defaults belong to the parent
+        server_instances.delete(s)
+        click.echo(f"Server '{name}' deleted.")
+        return
+    server_instances.teardown_for_deletion(s)
     if secret_store.server_needs_secrets(s):
         secret_store.save_server_secrets(s, {})
     # Stop still-running per-user proxies *before* the row goes away, so
@@ -1377,7 +1427,7 @@ def server_import_env(server_name, dotenv_path, overwrite):
     Review the result with `server show` / `secret list` and fix
     misclassifications with `secret set`/`secret unset`.
     """
-    s = _get_server_or_fail(server_name)
+    s = _get_catalog_server_or_fail(server_name)
     parsed = {k: v for k, v in dotenv_values(dotenv_path).items() if v is not None}
     if not parsed:
         click.echo("No KEY=VALUE pairs found in the file.")
@@ -1452,7 +1502,7 @@ def secret_set(server_name, key, value):
     """Set (or overwrite) one credential value for a server. The key has to be
     one of the server's declared secret keys (`server edit --add-secret-key`):
     only those are read back when the server starts."""
-    s = _get_server_or_fail(server_name)
+    s = _get_catalog_server_or_fail(server_name)
     if key not in s.env_var_names:
         declared = ", ".join(s.env_var_names) or "none"
         raise click.ClickException(
@@ -1472,7 +1522,7 @@ def secret_set(server_name, key, value):
 @click.argument("key")
 def secret_unset(server_name, key):
     """Remove one credential value from a server."""
-    s = _get_server_or_fail(server_name)
+    s = _get_catalog_server_or_fail(server_name)
     values = secret_store.load_server_secrets(s)
     if key not in values:
         raise click.ClickException(f"'{key}' is not set for server '{server_name}'.")
@@ -1579,6 +1629,7 @@ def register_management_cli(app):
     from .llm_cli import llm_cli
 
     app.cli.add_command(llm_cli)
+    app.cli.add_command(training_cli)
 
 
 @server_cli.command("manifest-validate")
@@ -1599,6 +1650,69 @@ def server_manifest_validate(files):
         failed = failed or bool(problems)
     if failed:
         raise click.exceptions.Exit(1)
+
+
+training_cli = AppGroup("training", help="Training mode (pay with data).")
+
+
+@training_cli.command("grant")
+@click.argument("username")
+def training_grant(username):
+    """Allow a user to pay with data (training mode)."""
+    from . import training
+    user = _get_user_or_fail(username)
+    training.set_allowed(user, True, actor=None)
+    db.session.commit()
+    click.echo(f"Training mode granted to '{username}'.")
+
+
+@training_cli.command("revoke")
+@click.argument("username")
+def training_revoke(username):
+    """Take away the training mode option from a user (withdraws consent)."""
+    from . import training
+    user = _get_user_or_fail(username)
+    training.set_allowed(user, False, actor=None)
+    db.session.commit()
+    click.echo(f"Training mode revoked from '{username}'.")
+
+
+@training_cli.command("export")
+@click.option("--since", help="Only samples on/after YYYY-MM-DD.")
+@click.option("--output", type=click.Path(dir_okay=False), help="Write JSONL to this file instead of stdout.")
+def training_export(since, output):
+    """Export collected training samples as JSON lines (pseudonymous)."""
+    from datetime import datetime, timezone
+    from . import training
+    since_dt = None
+    if since:
+        try:
+            since_dt = datetime.strptime(since, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        except ValueError as exc:
+            raise click.ClickException("since must be YYYY-MM-DD") from exc
+    lines = training.export_samples(since=since_dt, actor=None)
+    if output:
+        with open(output, "w", encoding="utf-8") as fh:
+            for line in lines:
+                fh.write(line)
+        click.echo(f"Wrote {output}")
+    else:
+        for line in lines:
+            click.echo(line, nl=False)
+
+
+@training_cli.command("link-sessions")
+def training_link_sessions():
+    """Group samples collected without a session into sessions."""
+    from . import training
+    click.echo(f"Linked {training.link_sessions()} sample(s).")
+
+
+@training_cli.command("replay-run")
+def training_replay_run():
+    """Work off the queued replays of training samples (run by a systemd timer)."""
+    from . import training_replay
+    click.echo(f"Replayed {training_replay.run_pending()} step(s).")
 
 
 @server_cli.command("manifest-convert")

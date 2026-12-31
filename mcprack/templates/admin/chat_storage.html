@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Chat storage') }} — mcprack{% endblock %}
+{% macro human_bytes(value) -%}
+  {%- set units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'] -%}
+  {%- set ns = namespace(amount=value|float, unit=0) -%}
+  {%- for _step in units -%}
+    {%- if ns.amount >= 1024 and ns.unit < units|length - 1 -%}
+      {%- set ns.amount = ns.amount / 1024 -%}
+      {%- set ns.unit = ns.unit + 1 -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {{ '%.1f %s'|format(ns.amount, units[ns.unit]) }}
+{%- endmacro %}
+{% block content %}
+
+<section class="section">
+  <h1>{{ _('Chat storage') }}</h1>
+  <p class="text-muted">{{ _('Saved chats and their files per user. Deleting a chat removes its conversation and all of its files; purging expired chats applies that user’s retention setting. Administrators never see the conversations here, only their size.') }}</p>
+  <p class="text-muted">{{ _('Total: %(bytes)s in %(chats)s chat(s).', bytes=human_bytes(total_bytes), chats=total_chats) }}</p>
+
+  <div class="table-scroll">
+    <table class="datatable">
+      <thead>
+        <tr>
+          <th>{{ _('User') }}</th>
+          <th>{{ _('Chats') }}</th>
+          <th>{{ _('Files') }}</th>
+          <th>{{ _('Quota') }}</th>
+          <th>{{ _('Keep chats for') }}</th>
+          <th>{{ _('Last activity') }}</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td><a href="{{ url_for('admin.user_edit', user_id=row.user.id) }}">{{ row.user.username }}</a></td>
+          <td>{{ row.chat_count }}</td>
+          <td>{{ human_bytes(row.usage_bytes) }}</td>
+          <td>{{ human_bytes(row.quota_bytes) if row.quota_bytes else _('no files allowed') }}</td>
+          <td>{{ _('%(days)s days', days=row.retention_days) if row.retention_days else _('until deleted') }}</td>
+          <td>{{ row.last_activity.strftime('%Y-%m-%d %H:%M') if row.last_activity else '—' }}</td>
+          <td>
+            <div class="flex gap-sm">
+              <form method="post" action="{{ url_for('admin.chat_storage_purge') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="user_id" value="{{ row.user.id }}">
+                <input type="hidden" name="scope" value="expired">
+                <button type="submit" class="btn btn-secondary btn-sm">{{ _('Purge expired') }}</button>
+              </form>
+              <form method="post" action="{{ url_for('admin.chat_storage_purge') }}"
+                    onsubmit="return confirm('{{ _('Delete every saved chat of this user and all their files?') }}');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="user_id" value="{{ row.user.id }}">
+                <input type="hidden" name="scope" value="all">
+                <button type="submit" class="btn btn-secondary btn-sm">{{ _('Delete all') }}</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center p-lg">{{ _('No chat storage in use.') }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

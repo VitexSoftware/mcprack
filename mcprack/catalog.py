@@ -2,6 +2,7 @@ import json
 import http.client
 import logging
 import math
+import os
 import re
 import socket
 import time
@@ -11,6 +12,7 @@ import hashlib
 from datetime import datetime, timezone
 
 from flask import (
+    make_response,
     Blueprint,
     abort,
     jsonify,
@@ -30,26 +32,38 @@ from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 from . import appstream_icons, composition_proxy, server_info
 from . import audit
+from . import client_apps
+from . import dashboard
 from . import endpoint_policy
 from . import env_detection
 from . import env_policy
 from . import health
+from . import server_instances
+from . import skills_catalog
 from . import secret_store
 from . import telemetry
+from . import user_icons
 from . import user_proxy
 from . import vaultwarden
 from .config_formats import (
     claude_code_commands,
     cline_commands,
     cline_model_info,
+    codex_commands,
+    codex_toml,
     hermes_commands,
     hermes_llm_yaml,
+    opencode_llm_config,
     recommended_llm,
     render_claude_code_config,
+    render_codex_config,
     render_hermes_config,
+    render_omp_config,
+    render_opencode_config,
     render_cline_config,
     render_claude_config,
     render_copilot_config,
+    render_vibe_config,
 )
 from .extensions import csrf, db
 from .urls import external_url
@@ -59,6 +73,7 @@ from .models import (
     McpServer,
     User,
     UserServerAccessRequest,
+    UserServerIcon,
     UserServerOverride,
     UserServerPermission,
     UserServerPreference,
@@ -82,9 +97,21 @@ RENDERERS = {
     # Cline CLI: ~/.cline/data/settings/cline_mcp_settings.json (streamableHttp
     # entries). Cline does not expand ${VAR}, so it gets the self-contained URL.
     "cline": (render_cline_config, "cline_mcp_settings.json"),
+    # Mistral Vibe: uses mcpServers similar to Claude Desktop. Works with
+    # mcprack-sync-vibe for automatic synchronization.
+    "vibe": (render_vibe_config, "vibe_mcp_servers.json"),
     # Hermes Agent: the `mcp_servers` block of ~/.hermes/config.yaml (JSON is
     # valid YAML). Secret-free: the header uses ${MCPRACK_TOKEN} from ~/.hermes/.env.
     "hermes": (render_hermes_config, "hermes_mcp_servers.json"),
+    # OpenCode (opencode.ai): the `mcp` key of opencode.json. Secret-free: the
+    # header uses {env:MCPRACK_TOKEN}.
+    "opencode": (render_opencode_config, "opencode.json"),
+    # oh-my-pi (omp): ~/.omp/agent/mcp.json. Secret-free: the header uses
+    # ${MCPRACK_TOKEN}, which mcprack-sync-omp stores in ~/.omp/agent/.env.
+    "omp": (render_omp_config, "mcp.json"),
+    # OpenAI Codex: the `mcp_servers` tables of ~/.codex/config.toml. Handled
+    # as JSON inside mcprack, handed to people as TOML (client_config_text).
+    "codex": (render_codex_config, "config.toml"),
 }
 
 PROXY_TOKEN_SALT = "mcprack-user-proxy"
@@ -105,13 +132,16 @@ def _proxy_serializer():
     return URLSafeTimedSerializer(_signing_keys(), salt=PROXY_TOKEN_SALT)
 
 
-def _make_proxy_token(user, server_id):
+def _make_proxy_token(user, server_id, aggregate=False):
     """Signed relay token for (user, server). `user` is a User or a user id;
     the token carries the user's current token_version so that
     accounts.revoke_tokens() invalidates it."""
     if not hasattr(user, "id"):
         user = db.session.get(User, user)
-    return _proxy_serializer().dumps({"u": user.id, "s": server_id, "v": user.token_version or 0})
+    claims = {"u": user.id, "s": server_id, "v": user.token_version or 0}
+    if aggregate:
+        claims["a"] = 1  # the URL the user's aggregate calls, see _relay_timeout
+    return _proxy_serializer().dumps(claims)
 
 
 def _parse_proxy_token(token):
@@ -177,6 +207,15 @@ def _parse_composition_token(token):
 # server registration.
 _PROXY_REQUEST_TIMEOUT = 10  # seconds
 _PROXY_STREAM_IDLE_TIMEOUT = 60
+# A stream that carries nothing but keep-alive comments never trips the idle
+# timeout above, yet it holds a gunicorn thread all along (vitex#414).
+# MCP_PROXY_STREAM_SILENCE_TIMEOUT overrides it; a server's own longer request
+# timeout wins, so a slow tool call is not cut off before its answer.
+_PROXY_STREAM_SILENCE_TIMEOUT = float(os.environ.get("MCP_PROXY_STREAM_SILENCE_TIMEOUT", "300"))
+# Stateless MCP's request for a stream of change notifications. It lasts for as
+# long as the client lives, so a handful of clients would take every thread.
+_REFUSED_METHODS = frozenset({"subscriptions/listen"})
+_JSONRPC_METHOD_NOT_FOUND = -32601
 # A buffered (non-SSE) answer is read into memory before it is passed on. The
 # timeout bounds how long a backend may take, not how much it may send: without
 # a cap one hostile or broken backend could make a worker hold gigabytes
@@ -209,6 +248,56 @@ def user_request_timeout(server, user):
     return min(value, user_request_timeout_max())
 
 
+def parse_user_request_timeout(raw):
+    """A user's timeout as typed or sent: seconds above 0 and at most
+    user_request_timeout_max(). ValueError otherwise - never silently cut."""
+    if isinstance(raw, str):
+        raw = raw.strip().replace(",", ".")
+    try:
+        value = None if isinstance(raw, bool) else _finite_positive(raw)
+    except OverflowError:
+        value = None
+    limit = user_request_timeout_max()
+    if value is None or value > limit:
+        raise ValueError(
+            _("Request timeout must be a number of seconds greater than 0 and at most %(max)s.", max=f"{limit:g}")
+        )
+    return value
+
+
+def set_user_request_timeout(user, server, value):
+    """Store `value` (parse_user_request_timeout) as the user's own timeout for
+    `server`; None inherits again. The caller commits."""
+    row = db.session.get(UserServerPreference, (user.id, server.id))
+    if value is None:
+        if row is not None:
+            db.session.delete(row)
+        return
+    if row is None:
+        row = UserServerPreference(user_id=user.id, server_id=server.id)
+        db.session.add(row)
+    row.request_timeout = value
+
+
+def request_timeout_info(server, user):
+    """The user's value, what applies to their requests to `server`, where
+    that comes from and how high they may go."""
+    row = db.session.get(UserServerPreference, (user.id, server.id))
+    if user_request_timeout(server, user) is not None:
+        source = "user"
+    elif _finite_positive(server.request_timeout) is not None:
+        source = "server"
+    else:
+        source = "default"
+    return {
+        "server_id": server.id,
+        "request_timeout": row.request_timeout if row is not None else None,
+        "effective": _proxy_request_timeout(server, user),
+        "source": source,
+        "maximum": user_request_timeout_max(),
+    }
+
+
 def _proxy_request_timeout(server=None, user=None):
     """Effective MCP request timeout for one server.
 
@@ -238,12 +327,53 @@ def _proxy_request_timeout(server=None, user=None):
         return _PROXY_REQUEST_TIMEOUT
 
 
-def _composition_request_timeout(server):
-    """Per-server timeout for a backend inside the aggregate."""
+# Seconds by which each of the waits chained behind the aggregate outlasts
+# the one inside it
+_AGGREGATE_MARGIN = 5
+
+
+def _has_own_timeout(server, user):
+    """Whether a value set for this server (by an administrator or by the
+    user) replaces the deployment default."""
     return (
-        _proxy_request_timeout(server)
-        if server.request_timeout is not None
-        else composition_proxy.configured_backend_timeout()
+        _finite_positive(getattr(server, "request_timeout", None)) is not None
+        or user_request_timeout(server, user) is not None
+    )
+
+
+def _relay_timeout(server, user, aggregate=False):
+    """What the single-server relay waits. Called by the aggregate and with no
+    value of its own it waits nearly as long as the aggregate does, not the
+    shorter default of a direct client."""
+    timeout = _proxy_request_timeout(server, user)
+    if aggregate and not _has_own_timeout(server, user):
+        return max(timeout, composition_proxy.configured_backend_timeout() - _AGGREGATE_MARGIN)
+    return timeout
+
+
+def _composition_request_timeout(server, user=None):
+    """What the aggregate waits for one backend: always longer than the relay
+    it calls it through."""
+    longer = _relay_timeout(server, user, aggregate=True) + _AGGREGATE_MARGIN
+    if _has_own_timeout(server, user):
+        return longer
+    return max(composition_proxy.configured_backend_timeout(), longer)
+
+
+def _composition_list_timeout(server, user):
+    """What the aggregate waits for one backend's listing. The server's value
+    or the default: a user's longer value is for his calls, a shorter one
+    applies here too."""
+    return min(_composition_request_timeout(server), _composition_request_timeout(server, user))
+
+
+def _composition_relay_timeout(servers, user):
+    """What the relay in front of the aggregate waits. A server with a value of
+    its own also gets room for a cold start before its call."""
+    return max(
+        _composition_request_timeout(server, user)
+        + (composition_proxy.configured_backend_timeout() if _has_own_timeout(server, user) else _AGGREGATE_MARGIN)
+        for server in servers
     )
 
 
@@ -259,9 +389,9 @@ def _jsonrpc_request_id(body):
     return data.get("id") if isinstance(data, dict) else None
 
 
-def _jsonrpc_error_response(request_id, message, status=502):
+def _jsonrpc_error_response(request_id, message, status=502, code=-32000):
     payload = json.dumps(
-        {"jsonrpc": "2.0", "id": request_id, "error": {"code": -32000, "message": message}}
+        {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
     ).encode()
     return Response(payload, status=status, mimetype="application/json")
 
@@ -289,8 +419,10 @@ def _is_empty_tools_list(request_body, payload):
 # tokens. The backend's own credential is injected from the server's
 # configuration instead (extra_headers).
 _FORWARDED_REQUEST_HEADERS = frozenset(
-    {"accept", "content-type", "mcp-session-id", "mcp-protocol-version", "last-event-id"}
+    {"accept", "content-type", "mcp-session-id", "mcp-protocol-version", "mcp-method", "mcp-name", "last-event-id"}
 )
+# Stateless MCP (2026-07-28) mirrors selected tool arguments into these.
+MCP_PARAM_HEADER_PREFIX = "mcp-param-"
 # Same on the way back: no Set-Cookie, WWW-Authenticate (it would start an
 # OAuth dance against the backend's authorization server), CORS, CSP, HSTS or
 # redirects from a backend into mcprack's own origin.
@@ -333,6 +465,60 @@ def _log_relay_failure(server_name, body, status=None, reason=None):
     )
 
 
+class _SseLines:
+    """Tells events from keep-alive comments in a stream cut at any byte."""
+
+    def __init__(self):
+        self._at_line_start = True
+        self._ignored = False
+
+    def carry_event(self, chunk):
+        found = False
+        for line in chunk.splitlines(keepends=True):
+            if self._at_line_start:
+                # a comment, or the blank line that ends a comment or an event
+                self._ignored = line.startswith((b":", b"\r", b"\n"))
+            found = found or not self._ignored
+            self._at_line_start = line.endswith((b"\r", b"\n"))
+        return found
+
+
+def _stream_silence_limit(conn):
+    timeout = getattr(conn, "timeout", None)
+    if not isinstance(timeout, (int, float)):
+        timeout = 0
+    return max(_PROXY_STREAM_SILENCE_TIMEOUT, timeout)
+
+
+# Why the relay has no answer from a backend. An attribute of the Response
+# object only: it is never a header or part of the body.
+_RELAY_FAILURE = "mcprack_relay_failure"
+_NOT_CONNECTED = "not_connected"  # nothing was sent
+_TIMED_OUT = "timed_out"
+_DROPPED = "dropped"  # the request, or part of it, may have arrived
+_TOO_LARGE = "too_large"
+_ANSWERED = "answered"  # the backend's own response, whatever its status
+
+# Methods a backend may get twice without changing anything
+_REPEATABLE_METHODS = frozenset({
+    "initialize", "ping", "tools/list", "prompts/list", "resources/list", "resources/templates/list",
+})
+
+
+def _relay_failure(response, reason):
+    setattr(response, _RELAY_FAILURE, reason)
+    return response
+
+
+def _may_repeat_relay(response, body):
+    """Whether a 502 of the relay allows sending the request again. A response
+    without a reason counts as dropped: what arrived is unknown."""
+    reason = getattr(response, _RELAY_FAILURE, _DROPPED)
+    if reason == _NOT_CONNECTED:
+        return True
+    return reason == _DROPPED and request.method == "POST" and _jsonrpc_method(body) in _REPEATABLE_METHODS
+
+
 def _relay_request(conn, path, extra_headers=None, server_name=None, transport="http"):
     """Forward the current Flask request onto an already-open http.client
     connection at `path`, and translate the upstream response (or a
@@ -344,10 +530,17 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
     server) - so both get the same timeout, header-stripping, and telemetry
     handling."""
     body = request.get_data()
+    method = _jsonrpc_method(body)
+    if method in _REFUSED_METHODS:
+        conn.close()
+        # 404 with -32601 is how the transport says "no such method here"
+        return _jsonrpc_error_response(
+            _jsonrpc_request_id(body), "Method not found", status=404, code=_JSONRPC_METHOD_NOT_FOUND
+        )
     headers = {
         key: value
         for key, value in request.headers.items()
-        if key.lower() in _FORWARDED_REQUEST_HEADERS
+        if key.lower() in _FORWARDED_REQUEST_HEADERS or key.lower().startswith(MCP_PARAM_HEADER_PREFIX)
     }
     if extra_headers:
         # replace, case-insensitively, anything the caller sent under that name
@@ -357,10 +550,15 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
 
     start_time = time.monotonic()
     streaming = False
+    connected = False
     with telemetry.span(
         "mcp.server.call", {"server_name": server_name, "transport": transport}
     ) as current_span:
         try:
+            # apart from the request, so a refused connection is told apart
+            # from one that broke with the request on its way
+            conn.connect()
+            connected = True
             conn.request(request.method, path, body=body, headers=headers)
             upstream = conn.getresponse()
             content_type = upstream.getheader("Content-Type")
@@ -369,13 +567,26 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
                 if conn.sock is not None:
                     conn.sock.settimeout(_PROXY_STREAM_IDLE_TIMEOUT)
 
+                silence_limit = _stream_silence_limit(conn)
+                user_id = getattr(g, "mcprack_relay_user_id", "?")  # the generator has no request context
+
                 def stream_response():
+                    lines = _SseLines()
+                    last_event = time.monotonic()
                     try:
                         while True:
                             chunk = upstream.read1(65536)
                             if not chunk:
                                 break
                             yield chunk
+                            if lines.carry_event(chunk):
+                                last_event = time.monotonic()
+                            elif time.monotonic() - last_event >= silence_limit:
+                                logger.warning(
+                                    "MCP stream for '%s' closed for user %s (%s): no event for %.0f s",
+                                    server_name, user_id, method or "?", silence_limit,
+                                )
+                                break
                     except (OSError, http.client.HTTPException):
                         logger.warning("MCP stream for '%s' disconnected", server_name)
                     finally:
@@ -420,7 +631,7 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
             )
             if current_span is not None:
                 current_span.set_attribute("mcp.result", result)
-            return response
+            return _relay_failure(response, _ANSWERED)
         except _UpstreamTooLarge:
             telemetry.record_mcp_server_call(
                 server_name, transport, "error", time.monotonic() - start_time
@@ -428,10 +639,10 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
             if current_span is not None:
                 current_span.set_attribute("mcp.result", "error")
             logger.warning("MCP server '%s' answered with more than the relay's size limit", server_name)
-            return _jsonrpc_error_response(
+            return _relay_failure(_jsonrpc_error_response(
                 _jsonrpc_request_id(body),
                 "Upstream MCP server's answer is larger than this relay will pass on.",
-            )
+            ), _TOO_LARGE)
         except (socket.timeout, OSError, http.client.HTTPException) as exc:
             _log_relay_failure(server_name, body, reason=f"no answer within {_seconds(conn)}: {type(exc).__name__}: {exc}")
             telemetry.record_mcp_server_call(
@@ -439,10 +650,15 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
             )
             if current_span is not None:
                 current_span.set_attribute("mcp.result", "error")
-            return _jsonrpc_error_response(
+            # socket.timeout is not yet TimeoutError on Python 3.9
+            if isinstance(exc, (socket.timeout, TimeoutError)):
+                reason = _TIMED_OUT
+            else:
+                reason = _DROPPED if connected else _NOT_CONNECTED
+            return _relay_failure(_jsonrpc_error_response(
                 _jsonrpc_request_id(body),
                 f"Upstream MCP server did not respond within {_seconds(conn)}: {exc}",
-            )
+            ), reason)
         finally:
             if not streaming:
                 conn.close()
@@ -462,7 +678,7 @@ def _forward_to_user_proxy(port, server_name=None, timeout=None):
     return _relay_request(conn, "/mcp", server_name=server_name, transport="stdio")
 
 
-def _forward_to_backend_url(url, env, server, user=None):
+def _forward_to_backend_url(url, env, server, user=None, aggregate=False):
     """Relay to a server that already has a fixed network `url` of its own -
     either a genuinely network-native MCP server, or one of mcp_rack's
     shared fastmcp proxies (see spojeitisac/roles/mcp_rack), which is very
@@ -498,16 +714,23 @@ def _forward_to_backend_url(url, env, server, user=None):
         extra_headers[header_name] = env[auth_key]
 
     conn_cls = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
-    conn = conn_cls(host, port, timeout=_proxy_request_timeout(server, user))
+    conn = conn_cls(host, port, timeout=_relay_timeout(server, user, aggregate))
     return _relay_request(
         conn, path, extra_headers=extra_headers, server_name=server.name, transport=server.transport
     )
 
 
 def _allowed_enabled_server_ids(user_id):
+    enabled = McpServer.query.filter_by(enabled=True).all()
+    allowed = _allowed_catalog_ids(user_id, {s.id for s in enabled if s.parent_id is None})
+    # A private instance belongs to its owner and follows the parent's ACL.
+    return allowed | {s.id for s in enabled if s.owner_user_id == user_id and s.parent_id in allowed}
+
+
+def _allowed_catalog_ids(user_id, enabled_ids):
+    """The ACL over ordinary servers; `enabled_ids` are the candidates."""
     from flask import current_app
 
-    enabled_ids = {s.id for s in McpServer.query.filter_by(enabled=True).all()}
     permission_rows = UserServerPermission.query.filter_by(user_id=user_id).all()
     if _is_admin_user(user_id):
         # Administrators may use every server without an explicit row (a server
@@ -524,6 +747,19 @@ def _allowed_enabled_server_ids(user_id):
     return enabled_ids & allowed
 
 
+def visible_servers_query(user_id):
+    """Catalog servers plus the user's own instances - never somebody else's."""
+    return McpServer.query.filter(
+        db.or_(McpServer.parent_id.is_(None), McpServer.owner_user_id == user_id)
+    )
+
+
+def _visible_or_404(server):
+    if server is None or (server.is_instance and server.owner_user_id != current_user.id):
+        abort(404)
+    return server
+
+
 def _is_admin_user(user_id):
     user = db.session.get(User, user_id)
     return bool(user is not None and user.is_admin)
@@ -533,6 +769,13 @@ def _server_permission_allowed(user_id, server_id):
     # Must agree with _allowed_enabled_server_ids(): once a user has any
     # explicit ACL row, a server without a row is NOT allowed (otherwise the
     # detail page lets them subscribe to a server the list/aggregate hide).
+    server = db.session.get(McpServer, server_id)
+    if server is not None and server.parent_id is not None:
+        return (
+            server.owner_user_id == user_id
+            and server.parent.enabled
+            and _server_permission_allowed(user_id, server.parent_id)
+        )
     permission = UserServerPermission.query.filter_by(user_id=user_id, server_id=server_id).first()
     if permission is not None:
         return bool(permission.is_allowed)
@@ -543,17 +786,89 @@ def _server_permission_allowed(user_id, server_id):
     return not current_app.config["STRICT_SERVER_PERMISSIONS"]
 
 
+def _group_cards(user, only_subscribed=True):
+    """Server groups the user may use, enriched with member servers and URLs.
+
+    only_subscribed=True (home page): only groups that contain at least one
+    subscribed+permitted member, and only those members are listed. False
+    shows every usable group (used elsewhere)."""
+    from . import chat
+
+    available = {server.id: server for server in _available_servers(user)}
+    subscribed = {server.id for server in _selected_enabled_allowed_servers(user)}
+    cards = []
+    for group in chat._presets_payload(user):
+        members = [available[sid] for sid in group["server_ids"] if sid in available]
+        active = [server for server in members if server.id in subscribed]
+        if only_subscribed and not active:
+            continue
+        shown = active if only_subscribed else members
+        cards.append(
+            {
+                "id": group["id"],
+                "name": group["name"],
+                "url": _aggregate_relay_url(user, preset_id=group["id"]),
+                "members": shown,
+            }
+        )
+    return cards
+
+
 @bp.route("/")
 @login_required
 def index():
-    servers = _selected_enabled_allowed_servers(current_user)
+    servers = sorted(
+        _selected_enabled_allowed_servers(current_user), key=lambda s: (s.label or s.name).lower()
+    )
+    states = dashboard.server_states(current_user, servers)
     return render_template(
         "catalog.html",
         servers=servers,
-        aggregate_url=_aggregate_relay_url(current_user) if servers else None,
-        recommended_agent=current_app.config.get("RECOMMENDED_AGENT") or "cline",
-        recommended_llm=recommended_llm(current_app.config),
+        states=states,
+        problems=[s for s in servers if states[s.id] in ("needs_config", "down")],
+        decided=dashboard.decided_requests(current_user, set(states)),
+        client_seen=dashboard.last_client_activity(current_user),
+        group_cards=_group_cards(current_user, only_subscribed=True),
     )
+
+
+_CLIENT_COOKIE = "mcprack_client"
+
+
+@bp.route("/client-config")
+@login_required
+def client_config():
+    """Pick an AI client and get its configuration; ?app= selects the client,
+    otherwise the last one picked here, otherwise the recommended one."""
+    recommended = current_app.config.get("RECOMMENDED_AGENT") or "cline"
+    apps = client_apps.apps(recommended)
+    requested = request.args.get("app")
+    selected = (
+        client_apps.find(apps, requested)
+        or client_apps.find(apps, request.cookies.get(_CLIENT_COOKIE))
+        or client_apps.find(apps, recommended)
+        or apps[0]
+    )
+    way = "manual" if request.args.get("way") == "manual" or not selected["sync_url"] else "auto"
+    context, error_message = _client_view_context(selected["id"])
+    base_url = external_url("catalog.index").rstrip("/")
+    response = make_response(render_template(
+        "client_config.html",
+        apps=apps,
+        app_info=selected,
+        way=way,
+        error_message=error_message,
+        sync_commands=client_apps.sync_commands(selected["id"], base_url),
+        base_url=base_url,
+        recommended_llm=recommended_llm(current_app.config),
+        **(context or {"client": selected["id"]}),
+    ))
+    if client_apps.find(apps, requested):
+        response.set_cookie(
+            _CLIENT_COOKIE, selected["id"], max_age=365 * 24 * 3600, path=request.path,
+            httponly=True, samesite="Lax", secure=request.is_secure,
+        )
+    return response
 
 
 @bp.route("/groups")
@@ -569,12 +884,15 @@ def groups():
         members = [available[server_id] for server_id in group["server_ids"] if server_id in available]
         overview.append({**group, "members": members,
                          "inactive_ids": [s.id for s in members if s.id not in subscribed]})
+    grouped = {server_id for group in overview for server_id in group["server_ids"]}
     return render_template(
         "groups.html",
+        unassigned=[s for s in available.values() if s.id in subscribed and s.id not in grouped],
+        has_subscriptions=bool(subscribed),
         groups=overview,
         groups_data=chat._presets_payload(current_user),
         servers=[
-            {"id": s.id, "name": s.label or s.name, "icon": url_for("catalog.server_icon", server_id=s.id),
+            {"id": s.id, "name": s.label or s.name, "icon": user_icons.url(s),
              "subscribed": s.id in subscribed}
             for s in available.values()
         ],
@@ -589,8 +907,12 @@ def servers():
     if group_ref:
         # old link: groups are edited on /groups now
         return redirect(url_for("catalog.groups", group=group_ref))
-    available_servers = McpServer.query.order_by(McpServer.category, McpServer.name).all()
-    server_topics = {server.id: server_info.topics(server) for server in available_servers}
+    available_servers = visible_servers_query(current_user.id).order_by(McpServer.category, McpServer.name).all()
+    server_topics, server_purposes = {}, {}
+    for server in available_servers:
+        meta = server_info._meta(server)  # the manifest is read once per server
+        server_topics[server.id] = server_info.topics(server, meta)
+        server_purposes[server.id] = server_info.purpose(server, meta)
     available_topics = sorted({topic for topics in server_topics.values() for topic in topics})
     allowed_ids = _allowed_enabled_server_ids(current_user.id)
     # Raw selection (not intersected with allowed_ids): a stale subscription to
@@ -607,6 +929,7 @@ def servers():
         "servers.html",
         servers=available_servers,
         server_topics=server_topics,
+        server_purposes=server_purposes,
         available_topics=available_topics,
         allowed_ids=allowed_ids,
         selected_ids=selected_ids,
@@ -618,7 +941,7 @@ def servers():
 @bp.route("/server/<uuid:server_uuid>/subscription", methods=["POST"])
 @login_required
 def server_subscription(server_uuid):
-    server = McpServer.query.filter_by(uuid=str(server_uuid)).first_or_404()
+    server = _visible_or_404(McpServer.query.filter_by(uuid=str(server_uuid)).first())
     selection = UserServerSelection.query.filter_by(
         user_id=current_user.id, server_id=server.id
     ).first()
@@ -629,15 +952,19 @@ def server_subscription(server_uuid):
             abort(403)
         if selection is None:
             db.session.add(UserServerSelection(user_id=current_user.id, server_id=server.id))
-        flash(_("Subscribed to %(server)s.", server=server.label), "success")
     elif action == "unsubscribe":
         if selection is not None:
             db.session.delete(selection)
-        flash(_("Unsubscribed from %(server)s.", server=server.label), "success")
     else:
         abort(400)
 
     db.session.commit()
+    if request.accept_mimetypes.best == "application/json":
+        return jsonify({"subscribed": action == "subscribe", "server": server.label})
+    if action == "subscribe":
+        flash(_("Subscribed to %(server)s.", server=server.label), "success")
+    else:
+        flash(_("Unsubscribed from %(server)s.", server=server.label), "success")
     return redirect(url_for("catalog.server_page", server_uuid=server.uuid))
 
 
@@ -645,28 +972,19 @@ def server_subscription(server_uuid):
 @login_required
 def server_timeout(server_uuid):
     """Save or clear the user's own request timeout for one server."""
-    server = McpServer.query.filter_by(uuid=str(server_uuid)).first_or_404()
+    server = _visible_or_404(McpServer.query.filter_by(uuid=str(server_uuid)).first())
     if not _server_permission_allowed(current_user.id, server.id):
         abort(403)
-    row = db.session.get(UserServerPreference, (current_user.id, server.id))
-    limit = user_request_timeout_max()
     if request.form.get("action") == "reset":
-        if row is not None:
-            db.session.delete(row)
+        set_user_request_timeout(current_user, server, None)
         flash(_("The request timeout for %(server)s is inherited again.", server=server.label), "success")
     else:
-        raw = (request.form.get("request_timeout") or "").strip()
-        value = _finite_positive(raw.replace(",", ".")) if raw else None
-        if value is None or value > limit:
-            flash(
-                _("Request timeout must be a number of seconds greater than 0 and at most %(max)s.", max=f"{limit:g}"),
-                "error",
-            )
+        try:
+            value = parse_user_request_timeout(request.form.get("request_timeout") or "")
+        except ValueError as exc:
+            flash(str(exc), "error")
             return redirect(url_for("catalog.server_page", server_uuid=server.uuid))
-        if row is None:
-            row = UserServerPreference(user_id=current_user.id, server_id=server.id)
-            db.session.add(row)
-        row.request_timeout = value
+        set_user_request_timeout(current_user, server, value)
         flash(
             _("Requests to %(server)s will wait up to %(seconds)s s.", server=server.label, seconds=f"{value:g}"),
             "success",
@@ -690,8 +1008,7 @@ def server_page(server_uuid):
             if server_info.sync_uuid(candidate) and candidate.uuid == str(server_uuid):
                 server = candidate
                 break
-    if server is None:
-        abort(404)
+    _visible_or_404(server)
 
     permission_allowed = _server_permission_allowed(current_user.id, server.id)
     selected = server.id in {
@@ -754,6 +1071,7 @@ def server_page(server_uuid):
         "server_page.html",
         server=server,
         info=server_info.describe(server),
+        show_package_icon=_shows_package_icon(server),
         permission_allowed=permission_allowed,
         selected=selected,
         configured=configured,
@@ -764,7 +1082,13 @@ def server_page(server_uuid):
         user_timeout=user_request_timeout(server, current_user),
         effective_timeout=_proxy_request_timeout(server, current_user),
         user_timeout_max=user_request_timeout_max(),
-        can_request_access=(not current_user.is_admin and server.enabled and not permission_allowed),
+        can_request_access=(
+            not server.is_instance and not current_user.is_admin and server.enabled and not permission_allowed
+        ),
+        can_create_instance=permission_allowed and server_instances.can_create(server),
+        instances=server_instances.owned(current_user, server),
+        has_own_icon=db.session.get(UserServerIcon, (current_user.id, server.id)) is not None,
+        icon_max_kb=user_icons.MAX_BYTES // 1024,
         subscribers=subscribers,
     )
 
@@ -772,8 +1096,8 @@ def server_page(server_uuid):
 @bp.route("/servers/<int:server_id>/request-access", methods=["POST"])
 @login_required
 def request_server_access(server_id):
-    server = db.get_or_404(McpServer, server_id)
-    if current_user.is_admin or not server.enabled or _server_permission_allowed(current_user.id, server.id):
+    server = _visible_or_404(db.session.get(McpServer, server_id))
+    if server.is_instance or current_user.is_admin or not server.enabled or _server_permission_allowed(current_user.id, server.id):
         abort(404)
 
     access_request = db.session.get(UserServerAccessRequest, (current_user.id, server.id))
@@ -791,14 +1115,138 @@ def request_server_access(server_id):
     return redirect(url_for("catalog.server_page", server_uuid=server.uuid))
 
 
+def _shows_package_icon(server):
+    """Whether the package icon is worth showing next to the main one: only
+    when the server has a service logo of its own and a package icon too."""
+    kind_server = server.parent if server.is_instance else server
+    return all(
+        appstream_icons.is_safe_icon_path(path)
+        for path in (
+            server_info.service_icon_path(kind_server),
+            appstream_icons.resolve_server_icon_path(kind_server),
+        )
+    )
+
+
 @bp.route("/icon/server/<int:server_id>")
 @login_required
 def server_icon(server_id):
-    server = db.get_or_404(McpServer, server_id)
-    icon_path = appstream_icons.resolve_server_icon_path(server)
+    server = _visible_or_404(db.session.get(McpServer, server_id))
+    # "service" (default): the user's own icon, else the logo of the service,
+    # else the package icon. "package": the icon of the MCP server package only.
+    package_only = request.args.get("kind") == "package"
+    own = None if package_only else user_icons.resolve(current_user, server)
+    if own is not None:
+        response = make_response(own.data)
+        response.mimetype = own.mimetype
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Cache-Control"] = "private, max-age=3600"
+        response.headers["Content-Disposition"] = "inline"
+        if own.mimetype == user_icons.SVG:
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+            )
+        response.set_etag(own.sha256)
+        return response.make_conditional(request)
+    kind_server = server.parent if server.is_instance else server
+    icon_path = None if package_only else server_info.service_icon_path(kind_server)
+    if not (icon_path and appstream_icons.is_safe_icon_path(icon_path)):
+        icon_path = appstream_icons.resolve_server_icon_path(kind_server)
     if not appstream_icons.is_safe_icon_path(icon_path):
         return redirect(url_for("static", filename="mcprack-app-icon.svg"))
     return send_file(icon_path)
+
+
+def _page_server(server_uuid):
+    """The server a form on its page acts on, for a user who may use it."""
+    server = _visible_or_404(McpServer.query.filter_by(uuid=str(server_uuid)).first())
+    if not _server_permission_allowed(current_user.id, server.id):
+        abort(403)
+    return server
+
+
+def _back_to(server):
+    return redirect(url_for("catalog.server_page", server_uuid=server.uuid))
+
+
+@bp.route("/server/<uuid:server_uuid>/icon", methods=["POST"])
+@login_required
+def server_icon_upload(server_uuid):
+    server = _page_server(server_uuid)
+    upload = request.files.get("icon")
+    try:
+        user_icons.save(current_user, server, upload.stream.read(user_icons.MAX_BYTES + 1) if upload else b"")
+    except user_icons.IconError as exc:
+        flash(str(exc), "error")
+        return _back_to(server)
+    db.session.commit()
+    flash(_("Your icon was saved."), "success")
+    return _back_to(server)
+
+
+@bp.route("/server/<uuid:server_uuid>/icon/delete", methods=["POST"])
+@login_required
+def server_icon_delete(server_uuid):
+    server = _page_server(server_uuid)
+    user_icons.reset(current_user, server)
+    db.session.commit()
+    flash(_("The default icon is used again."), "success")
+    return _back_to(server)
+
+
+@bp.route("/server/<uuid:server_uuid>/instances", methods=["POST"])
+@login_required
+def instance_create(server_uuid):
+    parent = _page_server(server_uuid)
+    try:
+        instance = server_instances.create(
+            parent, current_user, request.form.get("short_name"), request.form.get("label")
+        )
+    except server_instances.InstanceError as exc:
+        flash(str(exc), "error")
+        return _back_to(parent)
+    db.session.commit()
+    audit.log_audit_event(
+        "admin_change", "success", user=current_user, server=instance, error_message="private instance created"
+    )
+    flash(_("Instance %(server)s created. Fill in its configuration.", server=instance.label), "success")
+    return redirect(url_for("catalog.override", server_id=instance.id))
+
+
+def _own_instance(server_uuid):
+    """The caller's instance. Renaming or deleting it stays possible after the
+    access to the parent was withdrawn."""
+    server = _visible_or_404(McpServer.query.filter_by(uuid=str(server_uuid)).first())
+    if not server.is_instance:
+        abort(404)
+    return server
+
+
+@bp.route("/server/<uuid:server_uuid>/rename", methods=["POST"])
+@login_required
+def instance_rename(server_uuid):
+    instance = _own_instance(server_uuid)
+    try:
+        server_instances.rename(instance, request.form.get("label"))
+    except server_instances.InstanceError as exc:
+        flash(str(exc), "error")
+        return _back_to(instance)
+    db.session.commit()
+    flash(_("Instance renamed."), "success")
+    return _back_to(instance)
+
+
+@bp.route("/server/<uuid:server_uuid>/delete", methods=["POST"])
+@login_required
+def instance_delete(server_uuid):
+    instance = _own_instance(server_uuid)
+    parent, name, label = instance.parent, instance.name, instance.label
+    server_instances.delete(instance)
+    audit.log_audit_event(
+        "admin_change", "success", user=current_user, server_name=name, error_message="private instance deleted"
+    )
+    flash(_("Instance %(server)s deleted.", server=label), "success")
+    return _back_to(parent)
 
 
 def _external_proxy_url(endpoint, **kwargs):
@@ -828,8 +1276,8 @@ def _proxy_relay_url(user, server):
     )
 
 
-def _signed_proxy_relay_url(user, server):
-    token = _make_proxy_token(user, server.id)
+def _signed_proxy_relay_url(user, server, aggregate=False):
+    token = _make_proxy_token(user, server.id, aggregate=aggregate)
     return _external_proxy_url("catalog.user_proxy_mcp", token=token, server_id=server.id)
 
 
@@ -869,6 +1317,10 @@ def _resolve_bearer_proxy_user():
 
 
 _MAX_CLIENT_ERROR_CHARS = 500
+# Gateway/API keys have a recognisable shape; masking them by shape as well
+# as by value catches a key that was resolved after the env snapshot was
+# taken (the per-user macro is expanded at spawn time).
+_TOKEN_SHAPE = re.compile(r"mcpk_[A-Za-z0-9_-]{16,}")
 
 
 def _redact_env_values(text, env):
@@ -879,13 +1331,14 @@ def _redact_env_values(text, env):
     so it must not become a credential read-back channel."""
     for value in sorted((v for v in (env or {}).values() if v and len(str(v)) > 3), key=len, reverse=True):
         text = text.replace(str(value), "***")
-    return text
+    return _TOKEN_SHAPE.sub("***", text)
 
 
-def _serve_user_proxy_mcp(user, server_id, require_selection=True):
+def _serve_user_proxy_mcp(user, server_id, require_selection=True, aggregate=False):
     """Shared relay body after the caller has authenticated `user` for
     `server_id` (path token or Bearer). `require_selection=False` only for
-    the chat-only route: enabled + ACL + credentials still apply."""
+    the chat-only route: enabled + ACL + credentials still apply.
+    `aggregate` marks the call of the user's own aggregate (_relay_timeout)."""
     g.mcprack_relay_user_id = user.id
     # Housekeeping only — a cleanup failure must never take the user's
     # actual proxy request down with it. (It used to: a lock-wait timeout
@@ -966,8 +1419,8 @@ def _serve_user_proxy_mcp(user, server_id, require_selection=True):
                 return _jsonrpc_error_response(request_id, public)
 
             forward_kwargs = {"server_name": server.name}
-            if server.request_timeout is not None or user_request_timeout(server, user) is not None:
-                forward_kwargs["timeout"] = _proxy_request_timeout(server, user)
+            if aggregate or _has_own_timeout(server, user):
+                forward_kwargs["timeout"] = _relay_timeout(server, user, aggregate)
             if request.method == "GET":
                 # A GET relay carries a long-lived SSE stream — holding
                 # the pair lock for its whole lifetime would block reaping
@@ -981,16 +1434,14 @@ def _serve_user_proxy_mcp(user, server_id, require_selection=True):
                 # exclusive lock.
                 with user_proxy.relay_guard(user.id, server.id):
                     response = _forward_to_user_proxy(port, **forward_kwargs)
-            if response.status_code != 502:
+            if response.status_code != 502 or not _may_repeat_relay(response, request.get_data()):
                 return response
             if attempt == 1:
-                # A 502 from _forward_to_user_proxy is mcprack's own
-                # relay-failure response: the per-user proxy died between
-                # ensure and relay (a cross-worker race with the health
-                # re-probe or idle reaper, or a fastmcp crash), not an
-                # upstream answer. Re-ensure — respawning the proxy if it
-                # is gone — and retry the relay once. Clients retry failed
-                # requests anyway; doing it here just hides the crash.
+                # The per-user proxy died between ensure and relay (a
+                # cross-worker race with the health re-probe or idle reaper,
+                # or a fastmcp crash). Re-ensure — respawning it if it is
+                # gone — and send once more. Only what cannot run twice: a
+                # request never sent, or a method without side effects.
                 logger.warning(
                     "Relay to user proxy for server '%s' (user %s) failed; "
                     "re-ensuring the proxy and retrying once",
@@ -1003,7 +1454,8 @@ def _serve_user_proxy_mcp(user, server_id, require_selection=True):
     # (a genuinely network-native MCP server, or one of mcp_rack's shared
     # fastmcp proxies, possibly on a different host entirely). Relay
     # straight to it instead of spawning anything.
-    return _forward_to_backend_url(server.url, env, server, user)
+    backend_kwargs = {"aggregate": True} if aggregate else {}
+    return _forward_to_backend_url(server.url, env, server, user, **backend_kwargs)
 
 
 @bp.route("/proxy/mcp/<token>/<int:server_id>", methods=["GET", "POST", "DELETE", "OPTIONS"])
@@ -1021,7 +1473,7 @@ def user_proxy_mcp(token, server_id):
     # versions existed carry no "v" and count as 0.
     if not user.is_active or data.get("v", 0) != (user.token_version or 0):
         abort(403)
-    return _serve_user_proxy_mcp(user, server_id)
+    return _serve_user_proxy_mcp(user, server_id, aggregate=bool(data.get("a")))
 
 
 @bp.route("/proxy/mcp/chat/<token>/<int:server_id>", methods=["POST", "DELETE"])
@@ -1077,15 +1529,22 @@ def _legacy_tool_names_enabled():
 
 
 def _ensure_tool_prefixes(servers):
-    """A row written straight into the database may lack its prefix."""
+    """A row written straight into the database may lack its prefix, and one
+    from before the prefix was reserved may carry the stable tools' own."""
     from . import tool_prefix as tool_prefix_rules
 
-    missing = [server for server in servers if not server.tool_prefix]
+    missing = [s for s in servers if not s.tool_prefix or s.tool_prefix in tool_prefix_rules.RESERVED]
     if not missing:
         return
     taken = {row[0] for row in db.session.query(McpServer.tool_prefix).filter(McpServer.tool_prefix.isnot(None))}
     for server in missing:
+        old = server.tool_prefix
         server.tool_prefix = tool_prefix_rules.unique(server.name, taken)
+        if old:
+            logger.warning(
+                "tool_prefix %s of MCP server %s is reserved; renamed to %s - every aggregate tool of this "
+                "server has a new name", old, server.name, server.tool_prefix,
+            )
         taken.add(server.tool_prefix)
     db.session.commit()
 
@@ -1097,8 +1556,10 @@ def _composition_fingerprint(user, servers, preset_id=None):
         "preset_id": preset_id,
         "token_version": user.token_version or 0,
         "servers": [(server.id, server.name, server.tool_prefix) for server in servers],
-        "request_timeouts": [(server.id, _composition_request_timeout(server)) for server in servers],
+        "request_timeouts": [(server.id, _composition_request_timeout(server, user)) for server in servers],
+        "list_timeouts": [(server.id, _composition_list_timeout(server, user)) for server in servers],
         "legacy_tool_names": _legacy_tool_names_enabled(),
+        "stable_tools": composition_proxy.configured_stable_tools(),
         "signing_keys": [hashlib.sha256(key.encode()).hexdigest() for key in _signing_keys()],
         "token_window": int(time.time() // max_age) if max_age and max_age > 0 else None,
     }
@@ -1142,12 +1603,10 @@ def _usable_preset(user, preset_id):
 
 def _serve_user_composition(user, preset=None):
     """Serve `user`'s aggregate: every server they selected or, with `preset`,
-    the servers the preset names that the user may use (enabled and permitted
-    by the ACL). A named group is a self-contained set (e.g. for a small local
-    model, one agent's task, or one an administrator predefined), so it does
-    not depend on what the user subscribed to on /servers - but it never
-    reaches a server the ACL denies, and it never changes the selection
-    (vitex#197)."""
+    those of them the preset names. A named group narrows the subscription
+    (e.g. for a small local model or one agent's task): a member the user does
+    not subscribe to is inactive and left out, as is one that is disabled or
+    that the ACL denies. A group never changes the selection (vitex#197)."""
     g.mcprack_relay_user_id = user.id
     _warn_if_single_threaded()
     try:
@@ -1176,8 +1635,9 @@ def _serve_user_composition(user, preset=None):
             # stable "<prefix>__<tool>" (vitex#218).
             "namespace": f"{server.tool_prefix}_",
             "label": server.tool_prefix,
-            "url": _signed_proxy_relay_url(user, server),
-            "timeout": _composition_request_timeout(server),
+            "url": _signed_proxy_relay_url(user, server, aggregate=True),
+            "timeout": _composition_request_timeout(server, user),
+            "list_timeout": _composition_list_timeout(server, user),
         }
         if legacy:
             connector["legacy_namespace"] = _legacy_namespace(server)
@@ -1194,23 +1654,15 @@ def _serve_user_composition(user, preset=None):
         logger.error("Composition proxy failed for user %s: %s", user.id, exc)
         return _jsonrpc_error_response(_jsonrpc_request_id(request.get_data()), exc.public_message)
 
-    # The aggregate waits up to its backend timeout for a slow backend (a cold
-    # start) before it answers without it; give it that long, and a little
-    # more, instead of cutting it off at the relay's default.
-    timeout = max(_composition_request_timeout(server) for server in servers) + 5
+    # The aggregate waits for a slow backend before it answers without it;
+    # give it that long and more instead of cutting it off at the relay's
+    # default.
+    timeout = _composition_relay_timeout(servers, user)
     if request.method == "GET":
-        return _forward_to_user_proxy(port, server_name="aggregate", timeout=timeout)
+        # the same endless stream a single server's GET is refused for
+        return Response(status=405, headers={"Allow": "POST, DELETE", "Cache-Control": "no-store"})
     with composition_proxy.relay_guard(user.id, preset_id):
         return _forward_to_user_proxy(port, server_name="aggregate", timeout=timeout)
-
-
-@bp.route("/proxy/mcp/aggregate/<token>", methods=["GET", "POST", "DELETE", "OPTIONS"])
-def user_proxy_mcp_aggregate(token):
-    if request.method == "OPTIONS":
-        return Response(status=204)
-
-    user = _composition_token_user(token)
-    return _serve_user_composition(user)
 
 
 def _composition_token_user(token):
@@ -1248,16 +1700,6 @@ def user_proxy_mcp_aggregate_preset_bearer(preset_id):
     return _serve_user_composition(user, _preset_or_404(user, preset_id))
 
 
-@bp.route("/proxy/mcp/aggregate", methods=["GET", "POST", "DELETE", "OPTIONS"])
-def user_proxy_mcp_aggregate_bearer():
-    if request.method == "OPTIONS":
-        return Response(status=204)
-    user = _bearer_aggregate_user("/proxy/mcp/aggregate")
-    if not isinstance(user, User):
-        return user
-    return _serve_user_composition(user)
-
-
 def _bearer_aggregate_user(resource_path):
     """The User behind the request's Bearer token, or the 401/404 response."""
     oauth_on = bool(current_app.config.get("OAUTH_ENABLED"))
@@ -1285,8 +1727,6 @@ def _bearer_aggregate_user(resource_path):
 csrf.exempt(user_proxy_mcp)
 csrf.exempt(user_proxy_mcp_oauth)
 csrf.exempt(user_proxy_mcp_chat)
-csrf.exempt(user_proxy_mcp_aggregate)
-csrf.exempt(user_proxy_mcp_aggregate_bearer)
 csrf.exempt(user_proxy_mcp_aggregate_preset)
 csrf.exempt(user_proxy_mcp_aggregate_preset_bearer)
 
@@ -1309,6 +1749,36 @@ def set_user_selection(user_id, submitted_ids):
         db.session.add(UserServerSelection(user_id=user_id, server_id=server_id))
 
     return submitted_ids
+
+
+@bp.route("/skills")
+@login_required
+def skills():
+    """The user's choice of Agent Skills, synced to their clients."""
+    selected = skills_catalog.selected_slugs(current_user.id)
+    return render_template(
+        "skills.html",
+        skills=[{**s, "selected": s["id"] in selected} for s in skills_catalog.available_skills()],
+    )
+
+
+@bp.route("/skills/<skill_id>/selection", methods=["POST"])
+@login_required
+def skill_selection(skill_id):
+    """Switch one skill on or off; the skills page saves each switch at once."""
+    if skill_id not in {skill["id"] for skill in skills_catalog.available_skills()}:
+        abort(403)
+    state = request.form.get("state")
+    if state not in ("on", "off"):
+        abort(400)
+    selected = skills_catalog.selected_slugs(current_user.id)
+    if state == "on":
+        selected.add(skill_id)
+    else:
+        selected.discard(skill_id)
+    skills_catalog.set_user_skill_selection(current_user.id, selected)
+    db.session.commit()
+    return jsonify({"skill_id": skill_id, "selected": state == "on"})
 
 
 @bp.route("/selection", methods=["POST"])
@@ -1700,7 +2170,7 @@ def _selected_server_connectors(user):
 
 # Clients whose generated file must not contain the per-user path token: they
 # get the secret-free Bearer URL instead.
-BEARER_CLIENTS = frozenset({"claude-code", "hermes"})
+BEARER_CLIENTS = frozenset({"claude-code", "codex", "hermes", "omp", "opencode"})
 
 
 def _bearer_relay_url(server):
@@ -1708,15 +2178,13 @@ def _bearer_relay_url(server):
 
 
 def _aggregate_relay_url(user, bearer=False, preset_id=None):
-    """The aggregate URL of `user`, or of one of their presets."""
+    """The aggregate URL of one of `user`'s server groups (presets)."""
+    if preset_id is None:
+        raise ValueError("preset_id is required: the default /proxy/mcp/aggregate endpoint was removed")
     if bearer or current_app.config.get("OAUTH_ENABLED"):
-        if preset_id is not None:
-            return _external_proxy_url("catalog.user_proxy_mcp_aggregate_preset_bearer", preset_id=preset_id)
-        return _external_proxy_url("catalog.user_proxy_mcp_aggregate_bearer")
+        return _external_proxy_url("catalog.user_proxy_mcp_aggregate_preset_bearer", preset_id=preset_id)
     token = _make_composition_token(user)
-    if preset_id is not None:
-        return _external_proxy_url("catalog.user_proxy_mcp_aggregate_preset", token=token, preset_id=preset_id)
-    return _external_proxy_url("catalog.user_proxy_mcp_aggregate", token=token)
+    return _external_proxy_url("catalog.user_proxy_mcp_aggregate_preset", token=token, preset_id=preset_id)
 
 
 def _claude_code_uses_header(auth=None):
@@ -1734,9 +2202,9 @@ CONFIG_MODES = ("aggregate", "servers")
 
 
 def _config_mode(value):
-    """`aggregate` (one URL for everything, the default) or `servers` (one URL
-    per selected server). Anything else means the default."""
-    return value if value in CONFIG_MODES else "aggregate"
+    """Per-server config is the only mode now (the catch-all aggregate URL
+    was removed). Accept the legacy value but always resolve to per-server."""
+    return "servers"
 
 
 def _resolve_preset(user, ref):
@@ -1781,11 +2249,25 @@ def _build_client_config_json(client, user=None, auth=None, mode="aggregate", pr
     if not selected:
         return None, filename, "You haven't selected any MCP servers yet."
 
-    if _config_mode(mode) == "servers":
-        # One entry - one relay URL - per selected server: the file lists every
-        # server by name, so a client (or a person) can see and add them one by
-        # one, and one slow backend cannot hold up the others. Never log these
-        # URLs: with a path token each one is a bearer credential.
+    chosen = _resolve_preset(user, preset)
+    if chosen is None and preset not in (None, ""):
+        # Never answer for an unknown group with every selected server.
+        return None, filename, "No such server group."
+    if chosen is not None:
+        # A specific server group: one aggregate URL for that group only.
+        slug = re.sub(r"[^a-z0-9]+", "-", chosen.name.lower()).strip("-") or f"group-{chosen.id}"
+        entries = [
+            {
+                "name": f"mcprack-{slug}",
+                "transport": "http",
+                "url": _aggregate_relay_url(user, bearer=client in BEARER_CLIENTS, preset_id=chosen.id),
+                "env": {},
+            }
+        ]
+    else:
+        # Default: one URL per selected server. The old catch-all
+        # /proxy/mcp/aggregate endpoint was removed (small-context models);
+        # users who want one URL create a server group instead.
         entries = [
             {
                 "name": server.name,
@@ -1799,25 +2281,12 @@ def _build_client_config_json(client, user=None, auth=None, mode="aggregate", pr
             }
             for server in selected
         ]
-    else:
-        chosen = _resolve_preset(user, preset)
-        entries = [
-            {
-                "name": "mcprack",
-                "transport": "http",
-                "url": _aggregate_relay_url(
-                    user, bearer=client in BEARER_CLIENTS
-                ),
-                "env": {},
-                "disabled": chosen is not None,
-            }
-        ]
         if client == "cline":
-            # every group the user may use is an entry of its own; exactly one
-            # entry is on, so switching a group in Cline is one switch
+            # Every group the user may use is its own mcprack-* entry (disabled
+            # by default) so switching group in Cline is one toggle.
             from . import chat
 
-            seen = {"mcprack"}
+            seen = {e["name"] for e in entries}
             for group in chat._visible_presets(user):
                 slug = re.sub(r"[^a-z0-9]+", "-", group.name.lower()).strip("-") or f"group-{group.id}"
                 name = f"mcprack-{slug}"
@@ -1830,15 +2299,23 @@ def _build_client_config_json(client, user=None, auth=None, mode="aggregate", pr
                         "transport": "http",
                         "url": _aggregate_relay_url(user, bearer=False, preset_id=group.id),
                         "env": {},
-                        "disabled": chosen is None or chosen.id != group.id,
+                        "disabled": True,
                     }
                 )
 
-    if client in ("claude-code", "hermes"):
+    if client in BEARER_CLIENTS:
         payload = render_fn(entries, header=_claude_code_uses_header(auth))
     else:
         payload = render_fn(entries)
     return json.dumps(payload, indent=2), filename, None
+
+
+def client_config_text(client, config_json):
+    """(text, mimetype) of a generated config as a person saves it: Codex reads
+    TOML, every other client the JSON itself."""
+    if client == "codex":
+        return codex_toml(json.loads(config_json)), "application/toml"
+    return config_json, "application/json"
 
 
 @bp.route("/download/<client>")
@@ -1860,26 +2337,26 @@ def download(client):
 
     audit.log_audit_event("config_download", "success", user=current_user)
     telemetry.record_config_download(client)
+    text, mimetype = client_config_text(client, config_json)
     return Response(
-        config_json,
-        mimetype="application/json",
+        text,
+        mimetype=mimetype,
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
 
-@bp.route("/view/<client>")
-@login_required
-def view(client):
+def _client_view_context(client):
+    """(template context, error message) of one client's generated config,
+    shared by the View & Copy page and the Client configuration page."""
     mode = _config_mode(request.args.get("mode"))
     preset = request.args.get("preset")
-    models_json, groups, llm_yaml = None, [], None
+    models_json, groups, llm_yaml, llm_json, sync_base_url = None, [], None, None, None
     with telemetry.span("catalog.generate_config", {"client_type": client}):
         config_json, filename, error_message = _build_client_config_json(
             client, auth=request.args.get("auth"), mode=mode, preset=preset
         )
     if config_json is None:
-        flash(error_message, "error")
-        return redirect(url_for("catalog.index"))
+        return None, error_message
 
     commands = None
     if client == "hermes":
@@ -1889,6 +2366,15 @@ def view(client):
             header=any("headers" in entry for entry in servers.values()),
         )
         llm_yaml = hermes_llm_yaml(recommended_llm(current_app.config, user=current_user))
+    elif client == "codex":
+        servers = json.loads(config_json)["mcp_servers"]
+        commands = codex_commands(
+            [{"name": name, "url": entry["url"]} for name, entry in servers.items()],
+            header=any("bearer_token_env_var" in entry for entry in servers.values()),
+        )
+    elif client == "opencode":
+        llm_config = opencode_llm_config(recommended_llm(current_app.config, user=current_user))
+        llm_json = json.dumps(llm_config, indent=2) if llm_config else None
     elif client == "claude-code":
         servers = json.loads(config_json)["mcpServers"]
         commands = claude_code_commands(
@@ -1896,6 +2382,7 @@ def view(client):
             header=any("headers" in entry for entry in servers.values()),
         )
     elif client == "cline":
+        sync_base_url = external_url("catalog.index").rstrip("/")
         servers = json.loads(config_json)["mcpServers"]
         llm = recommended_llm(current_app.config, user=current_user)
         efforts = (llm or {}).get("reasoning_efforts") or next(
@@ -1910,7 +2397,20 @@ def view(client):
         from . import chat
 
         groups = [{"id": g["id"], "name": g["name"]} for g in chat._presets_payload(current_user)]
-    return render_template(
-        "view_config.html", client=client, filename=filename, config_json=config_json, commands=commands, mode=mode,
-        models_json=models_json, groups=groups, preset=preset, llm_yaml=llm_yaml,
-    )
+    elif client == "vibe":
+        sync_base_url = external_url("catalog.index").rstrip("/")
+    return {
+        "client": client, "filename": filename, "config_json": client_config_text(client, config_json)[0], "commands": commands, "mode": mode,
+        "models_json": models_json, "groups": groups, "preset": preset, "llm_yaml": llm_yaml,
+        "llm_json": llm_json, "sync_base_url": sync_base_url,
+    }, None
+
+
+@bp.route("/view/<client>")
+@login_required
+def view(client):
+    context, error_message = _client_view_context(client)
+    if context is None:
+        flash(error_message, "error")
+        return redirect(url_for("catalog.index"))
+    return render_template("view_config.html", **context)

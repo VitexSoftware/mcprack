@@ -19,3 +19,7 @@ debian/debhelper-build-stamp
 .vscode/
 .DS_Store
 *.mo
+
+# e2e failure screenshots
+tests/e2e/failures/
+tests/e2e/screenshots/

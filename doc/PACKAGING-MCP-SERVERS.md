@@ -45,6 +45,13 @@ them together.
   proxied), and sharing a name means whichever mechanism runs last silently
   overwrites the other's `transport`/`command`.
 
+## What the server is for
+
+The `/servers` catalog shows the `description` of `server.json` under each
+server's label, in place of its technical name, unless the administrator wrote
+their own. Make it one sentence saying what the server does for the user, such
+as "Compose background music in NumPy and put it under videos."
+
 ## Functional topics in server metadata
 
 Ship `server.json` at `/usr/share/mcp-server-<name>/server.json` as specified
@@ -355,6 +362,24 @@ For both packages after every change:
    `mcprack server show mcp-server-<name>` reflects the right
    `command`/`transport`/`env config`; remove the companion package, confirm
    `mcprack server show mcp-server-<name>` reports "No such MCP server".
+
+## Service logo (`serviceIcon`)
+
+Besides the AppStream stock icon (`<binary>.svg`, the *package* icon) a server
+for a particular service ships that service's own logo, which mcprack shows in
+listings:
+
+- `debian/<binary>-service.svg`: square SVG readable at 24 px, **without** the
+  MCP mark or lettering.
+- Install it to `/usr/share/icons/hicolor/scalable/apps/` (in a `.install` file
+  keep the `debian/` prefix on the source path).
+- In `server.json`, block `cz.vitexsoftware.mcp`:
+  `"serviceIcon": "<binary>-service"` (bare icon name, no path or suffix). The
+  manifest must be installed to `/usr/share/<binary>/server.json`.
+- Add a `Files: debian/<binary>-service.svg` paragraph naming the trademark
+  owner and the source to `debian/copyright`.
+
+Generic servers with no target service (filesystem, datetime, …) omit it.
 
 ## Configuration manifest (`server.json`)
 

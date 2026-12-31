@@ -18,6 +18,8 @@ PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
 # prefix is the part that tells servers apart.
 _NOISE_PREFIXES = ("mcprack_mcp_server_", "mcp_server_", "mcprack_", "mcp_")
 _NOISE_SUFFIXES = ("_mcp_server", "_mcp")
+# "mcprack" names the aggregate's own fixed tools (stable_tools.py).
+RESERVED = frozenset({"mcprack"})
 
 
 def derive(name):
@@ -38,7 +40,9 @@ def derive(name):
 
 
 def unique(name, taken):
-    """derive(name), made unique against the set `taken` with _2, _3, ..."""
+    """derive(name), made unique against the set `taken` with _2, _3, ...
+    A reserved prefix counts as taken."""
+    taken = set(taken) | RESERVED
     base = derive(name)
     if base not in taken:
         return base
@@ -57,4 +61,6 @@ def error(prefix):
         return "tool_prefix must be 1-24 characters: a lowercase letter, then lowercase letters, digits or _"
     if prefix.endswith("_") or "__" in prefix:
         return "tool_prefix must not end with _ or contain __ (the separator of the tool name)"
+    if prefix in RESERVED:
+        return f"tool_prefix {prefix} is reserved for the aggregate's own tools"
     return None

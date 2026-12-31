@@ -3,3 +3,4 @@ segno
 pytest-flask
 pytest-cov
 openapi-spec-validator
+selenium

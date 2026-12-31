@@ -67,7 +67,7 @@ def _add_html_alternative(msg, body, button_url=None, button_label=None):
         button = (
             f'<p><a href="{html.escape(button_url, quote=True)}" '
             'style="display:inline-block;padding:10px 18px;background:#2f7d32;'
-            'color:#fff;text-decoration:none;border-radius:6px">'
+            'color:#fff;text-decoration:none;border-radius:4px">'
             f"{html.escape(button_label or button_url)}</a></p>"
         )
     msg.add_alternative(

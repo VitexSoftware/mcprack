@@ -64,8 +64,29 @@ def test_api_changes_the_prefix_with_validation(app, client):
     client.post("/login", data={"username": "boss", "password": "boss-long-password-1"})
     assert client.get(f"/api/v1/admin/servers/{a_id}").get_json()["data"]["tool_prefix"] == "email"
     assert client.put(f"/api/v1/admin/servers/{a_id}", json={"tool_prefix": "Bad"}).status_code == 400
+    assert client.put(f"/api/v1/admin/servers/{a_id}", json={"tool_prefix": "mcprack"}).status_code == 400
     taken = client.put(f"/api/v1/admin/servers/{a_id}", json={"tool_prefix": "judr"})
     assert taken.status_code == 409
     ok = client.put(f"/api/v1/admin/servers/{a_id}", json={"tool_prefix": "mail"})
     assert ok.status_code == 200 and ok.get_json()["data"]["tool_prefix"] == "mail"
     assert any("renames every tool" in w for w in ok.get_json()["data"]["warnings"])
+
+
+def test_the_stable_tools_prefix_is_reserved():
+    assert tool_prefix.error("mcprack")
+    assert tool_prefix.unique("mcprack", set()) == "mcprack_2"
+    assert tool_prefix.unique("mcp-server-mcprack", {"mcprack_2"}) == "mcprack_3"
+
+
+def test_a_server_from_before_the_reservation_is_renamed(app, caplog):
+    from mcprack import catalog
+
+    with app.app_context():
+        server = McpServer(name="mcprack", label="M", transport="stdio", command="/bin/true",
+                           tool_prefix="mcprack")
+        db.session.add(server)
+        db.session.commit()
+        with caplog.at_level("WARNING", logger="mcprack.catalog"):
+            catalog._ensure_tool_prefixes([server])
+        assert db.session.get(McpServer, server.id).tool_prefix == "mcprack_2"
+        assert "is reserved; renamed to mcprack_2" in caplog.text
