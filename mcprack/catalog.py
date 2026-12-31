@@ -33,6 +33,7 @@ from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from . import appstream_icons, composition_proxy, server_info
 from . import audit
 from . import client_apps
+from . import dashboard
 from . import endpoint_policy
 from . import env_detection
 from . import env_policy
@@ -816,10 +817,17 @@ def _group_cards(user, only_subscribed=True):
 @bp.route("/")
 @login_required
 def index():
-    servers = _selected_enabled_allowed_servers(current_user)
+    servers = sorted(
+        _selected_enabled_allowed_servers(current_user), key=lambda s: (s.label or s.name).lower()
+    )
+    states = dashboard.server_states(current_user, servers)
     return render_template(
         "catalog.html",
         servers=servers,
+        states=states,
+        problems=[s for s in servers if states[s.id] in ("needs_config", "down")],
+        decided=dashboard.decided_requests(current_user, set(states)),
+        client_seen=dashboard.last_client_activity(current_user),
         group_cards=_group_cards(current_user, only_subscribed=True),
     )
 

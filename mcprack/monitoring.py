@@ -389,6 +389,15 @@ def _read_snapshot():
         return None
 
 
+def last_results(max_age):
+    """{server_id: ok} of the last snapshot not older than `max_age` seconds.
+    Read only: never starts a refresh, so it is safe in a page view."""
+    snapshot = _read_snapshot()
+    if not snapshot or time.time() - snapshot.get("generated_at", 0) > max_age:
+        return {}
+    return {r["id"]: r["ok"] for r in snapshot.get("servers", [])}
+
+
 def _refresh(app, lock_file):
     """Runs in a background thread holding the (non-blocking) flock, so only
     one worker process probes at a time; the result goes to a shared file

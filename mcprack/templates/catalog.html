@@ -2,12 +2,70 @@
 {% block title %}{{ _('Overview') }} — mcprack{% endblock %}
 {% block content %}
 
+{% if problems or decided %}
+<section class="section dash-attention" aria-labelledby="dash-attention-title">
+  <h2 id="dash-attention-title">{{ _('Needs attention') }}</h2>
+  <ul class="dash-list">
+    {% for server in problems %}
+    <li>
+      <strong>{{ server.label or server.name }}</strong>
+      <span class="text-muted">{{ _('Required settings are missing.') if states[server.id] == 'needs_config' else _('The last check could not reach this server.') }}</span>
+      <a class="btn btn-secondary" href="{{ url_for('catalog.server_page', server_uuid=server.uuid) }}">{{ _('Fix') if states[server.id] == 'needs_config' else _('Details') }}</a>
+    </li>
+    {% endfor %}
+    {% for item in decided %}
+    <li>
+      <strong>{{ item.server.label or item.server.name }}</strong>
+      <span class="text-muted">{{ _('Your access request was approved.') if item.status == 'approved' else _('Your access request was denied.') }}</span>
+      <a class="btn btn-secondary" href="{{ url_for('catalog.server_page', server_uuid=item.server.uuid) }}">{{ _('Details') }}</a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if not servers %}
+<section class="section">
+  <h2>{{ _('Get started in three steps') }}</h2>
+  <ol class="dash-steps">
+    <li><a href="{{ url_for('catalog.servers') }}" class="btn btn-primary">{{ _('Choose MCP servers') }}</a></li>
+    <li>{{ _('Fill in the access data of each server that asks for it.') }}</li>
+    <li><a href="{{ url_for('catalog.client_config') }}" class="btn btn-secondary">{{ _('Connect your AI client') }}</a></li>
+  </ol>
+</section>
+{% else %}
+<section class="section" aria-labelledby="dash-servers-title">
+  <h2 id="dash-servers-title">{{ _('My MCP servers') }}</h2>
+  {% set state_labels = {'ok': _('Working'), 'down': _('Unreachable'), 'needs_config': _('Needs settings'), 'unknown': _('Not checked')} %}
+  <div class="dash-servers">
+    {% for server in servers %}
+    <a class="dash-server" href="{{ url_for('catalog.server_page', server_uuid=server.uuid) }}">
+      <img src="{{ server_icon_url(server) }}" alt="" loading="lazy" width="28" height="28">
+      <span class="dash-server-name">{{ server.label or server.name }}</span>
+      <span class="dash-state dash-state-{{ states[server.id] }}">{{ state_labels[states[server.id]] }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  <div class="flex-gap-wrap mt-md">
+    <a href="{{ url_for('catalog.servers') }}" class="btn btn-secondary">{{ _('Manage server subscriptions') }}</a>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="dash-client-title">
+  <h2 id="dash-client-title">{{ _('AI client') }}</h2>
+  <p>
+    {% if client_seen %}{{ _('Last contact from your client:') }} <time datetime="{{ client_seen.strftime('%Y-%m-%dT%H:%M:%SZ') }}">{{ client_seen.strftime('%Y-%m-%d %H:%M') }} UTC</time>
+    {% else %}{{ _('No client has connected yet.') }}{% endif %}
+  </p>
+  <a href="{{ url_for('catalog.client_config') }}" class="btn {{ 'btn-secondary' if client_seen else 'btn-primary' }}">{{ _('Connect your AI client') }}</a>
+</section>
+
 {% if group_cards %}
 <section class="section">
   <h2>{{ _('Group MCP URLs') }}</h2>
-  <p class="text-muted text-sm">{{ _('Each server group has its own aggregate URL containing only its members. Create or edit groups to control which tools a client sees (useful for small context windows).') }}</p>
   <details class="auth-note">
     <summary>{{ _('How do these URLs authenticate?') }}</summary>
+    <p class="text-muted text-sm">{{ _('Each server group has its own aggregate URL containing only its members. Create or edit groups to control which tools a client sees (useful for small context windows).') }}</p>
     {% include "_proxy_auth_note.html" %}
   </details>
   <div class="group-url-cards">
@@ -33,18 +91,15 @@
   </div>
   <div class="flex-gap-wrap mt-md">
     <a href="{{ url_for('catalog.groups') }}" class="btn btn-secondary">{{ _('Manage groups') }}</a>
-    <a href="{{ url_for('catalog.servers') }}" class="btn btn-secondary">{{ _('Manage server subscriptions') }}</a>
   </div>
 </section>
 {% else %}
 <section class="section">
-  <h2>{{ _('No group MCP URLs yet') }}</h2>
-  <p class="text-muted">{{ _('The default aggregate URL was removed. To connect a client to several MCP servers through one URL, create a server group and put your subscribed servers in it.') }}</p>
-  <div class="flex-gap-wrap">
-    <a href="{{ url_for('catalog.groups') }}" class="btn btn-primary">{{ _('Create a group') }}</a>
-    <a href="{{ url_for('catalog.servers') }}" class="btn btn-secondary">{{ _('Browse MCP servers') }}</a>
-  </div>
+  <h2>{{ _('Group MCP URLs') }}</h2>
+  <p class="text-muted">{{ _('To connect a client to several MCP servers through one URL, put them in a server group.') }}</p>
+  <a href="{{ url_for('catalog.groups') }}" class="btn btn-secondary">{{ _('Create a group') }}</a>
 </section>
+{% endif %}
 {% endif %}
 
 <script src="{{ url_for('static', filename='copy-connector.js') }}"></script>

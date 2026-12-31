@@ -3990,3 +3990,26 @@ input[type="submit"]:active:not(:disabled) {
 @media (max-width: 640px) {
   .chat-page .chat-composer textarea { min-height: 3.8rem; }
 }
+
+/* Dashboard (home page) */
+.dash-attention { border-left: 3px solid var(--color-warning, #d29922); padding-left: var(--space-md, 1rem); }
+.dash-list { list-style: none; margin: 0; padding: 0; }
+.dash-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); padding: var(--space-xs) 0; }
+.dash-list li .btn { margin-left: auto; }
+.dash-steps { padding-left: 1.5rem; }
+.dash-steps li { margin-bottom: var(--space-sm); }
+.dash-servers { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: var(--space-sm); }
+.dash-server {
+  display: flex; align-items: center; gap: var(--space-sm);
+  padding: var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-sm);
+  color: inherit; text-decoration: none;
+}
+.dash-server:hover { border-color: currentColor; }
+.dash-server-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-state { font-size: var(--fs-xs); white-space: nowrap; }
+.dash-state-ok { color: var(--color-success, #3fb950); }
+.dash-state-down { color: var(--color-error); }
+.dash-state-needs_config { color: var(--color-warning, #d29922); }
+.dash-state-unknown { opacity: 0.7; }

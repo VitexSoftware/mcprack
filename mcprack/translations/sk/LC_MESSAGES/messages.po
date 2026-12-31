@@ -5953,3 +5953,60 @@ msgstr "configure sa opýta na osobný API token; pre LLM bránu mu pridajte opr
 
 msgid "Or install <code>mcprack-sync-opencode</code> and run <code>mcprack-sync-opencode sync</code> to keep this file up to date automatically."
 msgstr "Alebo nainštalujte <code>mcprack-sync-opencode</code> a spustite <code>mcprack-sync-opencode sync</code>, súbor sa potom udržiava aktuálny automaticky."
+
+msgid "Needs attention"
+msgstr "Vyžaduje pozornosť"
+
+msgid "Required settings are missing."
+msgstr "Chýbajú povinné údaje."
+
+msgid "The last check could not reach this server."
+msgstr "Pri poslednej kontrole server neodpovedal."
+
+msgid "Fix"
+msgstr "Doplniť"
+
+msgid "Your access request was approved."
+msgstr "Žiadosť o prístup bola schválená."
+
+msgid "Your access request was denied."
+msgstr "Žiadosť o prístup bola zamietnutá."
+
+msgid "Get started in three steps"
+msgstr "Začnite v troch krokoch"
+
+msgid "Choose MCP servers"
+msgstr "Vyberte MCP servery"
+
+msgid "Fill in the access data of each server that asks for it."
+msgstr "Vyplňte prístupové údaje pri serveroch, ktoré ich vyžadujú."
+
+msgid "Connect your AI client"
+msgstr "Pripojiť AI klienta"
+
+msgid "My MCP servers"
+msgstr "Moje MCP servery"
+
+msgid "Working"
+msgstr "Funguje"
+
+msgid "Unreachable"
+msgstr "Neodpovedá"
+
+msgid "Needs settings"
+msgstr "Chýbajú údaje"
+
+msgid "Not checked"
+msgstr "Neoverené"
+
+msgid "AI client"
+msgstr "AI klient"
+
+msgid "Last contact from your client:"
+msgstr "Váš klient sa naposledy ozval:"
+
+msgid "No client has connected yet."
+msgstr "Zatiaľ sa nepripojil žiadny klient."
+
+msgid "To connect a client to several MCP servers through one URL, put them in a server group."
+msgstr "Ak chcete klienta pripojiť k viacerým MCP serverom jednou URL, dajte ich do skupiny."
