@@ -61,6 +61,9 @@ _DENIED_EXACT = frozenset(
 
 # Whole families (compared upper-cased).
 _DENIED_PREFIXES = (
+    # mcp-server-rea: REA_TENANT says whose files the sandbox shows, the other
+    # REA_ variables name executables and widen what the server may do
+    "REA_",
     "LD_",  # dynamic linker: LD_PRELOAD, LD_LIBRARY_PATH, LD_AUDIT, ...
     "DYLD_",
     "MALLOC_",

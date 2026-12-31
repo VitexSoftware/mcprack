@@ -224,3 +224,24 @@ def test_default_env_never_overrides_an_administrator(app, existing, expected):
     assert result.exit_code == 0, result.output
     db.session.refresh(server)
     assert server.env_config == expected
+
+
+def test_user_id_macro_tells_users_apart(app):
+    env = {"REA_TENANT": "u{MCPRACK_USER_ID}"}
+    first, second = _user("a2"), _user("b2")
+    paths = user_proxy._paths(first.id, 1)
+    assert user_proxy._expand_user_macros(env, paths, "rea", first.id)["REA_TENANT"] == f"u{first.id}"
+    assert user_proxy._expand_user_macros(env, paths, "rea", second.id)["REA_TENANT"] == f"u{second.id}"
+
+
+def test_user_cannot_choose_the_rea_tenant(app):
+    app.config["BW_SERVER"] = ""
+    macro = "u{MCPRACK_USER_ID}"
+    user, server = _user(), _server(REA_TENANT=macro)
+    with pytest.raises(secret_store.SecretStoreError):
+        secret_store.save_user_override(server, user, {"REA_TENANT": "u1"}, {})
+    db.session.rollback()
+    db.session.add(UserServerOverride(user_id=user.id, server_id=server.id,
+                                      env_config={"REA_TENANT": "u1"}))
+    db.session.commit()
+    assert secret_store.resolve_server_env(server, user=user)["REA_TENANT"] == macro

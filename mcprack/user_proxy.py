@@ -877,6 +877,8 @@ def _expand_user_macros(env, paths, server_name, user_id):
         return env
 
     values = {}
+    if "MCPRACK_USER_ID" in names:
+        values["MCPRACK_USER_ID"] = str(int(user_id))
     if "MCPRACK_CHAT_FILES" in names:
         values["MCPRACK_CHAT_FILES"] = str(chat_artifacts.user_dir(user_id, create=True))
     if "MCPRACK_LLM_KEY" in names:
