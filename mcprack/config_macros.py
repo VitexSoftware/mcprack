@@ -14,9 +14,10 @@ braces:
 * ``{MCPRACK_CHAT_FILES}`` - the folder holding the files of the user's web
   chats (``chat_artifacts.user_dir``). Per-user, expanded at spawn. Meant for
   ``FS_ROOT`` of mcp-server-filesystem.
-* ``{MCPRACK_USER_ID}`` - the numeric id of the user the server runs for.
-  Per-user, expanded at spawn. Lets a server that serves several users from one
-  command keep their data apart (``REA_TENANT`` of mcp-server-rea).
+* ``{MCPRACK_USER_UID}`` - a never reused identifier of the user the server
+  runs for (``User.data_uid``). Per-user, expanded at spawn. Lets a server that
+  serves several users from one command keep their data apart (``REA_TENANT``
+  of mcp-server-rea).
 
 An unknown macro is left untouched, so a typo stays visible in the process
 environment instead of silently becoming an empty string.
@@ -28,7 +29,7 @@ import re
 _MACRO_RE = re.compile(r"\{([A-Za-z][A-Za-z0-9_]*)\}")
 
 # Macros that depend on the user the server runs for (resolved at spawn).
-USER_MACROS = frozenset({"MCPRACK_LLM_KEY", "MCPRACK_CHAT_FILES", "MCPRACK_USER_ID"})
+USER_MACROS = frozenset({"MCPRACK_LLM_KEY", "MCPRACK_CHAT_FILES", "MCPRACK_USER_UID"})
 
 
 def llm_url():

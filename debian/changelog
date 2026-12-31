@@ -1,7 +1,7 @@
 mcprack (1.15.0-1) UNRELEASED; urgency=medium
 
-  * New per-user macro {MCPRACK_USER_ID} for server environment variables, so
-    a server can keep the data of each user apart. Users cannot override
+  * New per-user macro {MCPRACK_USER_UID} for server environment variables, so
+    a server can keep the data of each user apart; "mcprack user uid" prints it. Users cannot override
     REA_ variables. Refs vitex#436
 
  -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 31 Dec 2026 20:00:00 +0100

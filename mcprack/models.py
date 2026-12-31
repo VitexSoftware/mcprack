@@ -105,6 +105,15 @@ class User(UserMixin, db.Model):
         db.Integer, db.ForeignKey("config_templates.id", ondelete="SET NULL"), nullable=True
     )
 
+    @property
+    def data_uid(self):
+        """Name for data kept outside mcprack ({MCPRACK_USER_UID}). Unlike the
+        numeric id, which SQLite gives out again after the last user is
+        deleted, it carries the creation time, so a new account never inherits
+        an old one's files."""
+        created = self.created_at.strftime("%Y%m%d%H%M%S") if self.created_at else "0"
+        return f"{self.id}-{created}"
+
     owned_servers = db.relationship("McpServer", back_populates="owner", cascade="all, delete")
     training_samples = db.relationship("TrainingSample", cascade="all, delete-orphan", lazy="select")
     training_replays = db.relationship(

@@ -2,6 +2,7 @@
 `{MCPRACK_CHAT_FILES}` macro, the on-disk layout and `server create
 --default-env`."""
 
+from datetime import datetime, timezone
 import json
 import os
 import time
@@ -226,17 +227,31 @@ def test_default_env_never_overrides_an_administrator(app, existing, expected):
     assert server.env_config == expected
 
 
-def test_user_id_macro_tells_users_apart(app):
-    env = {"REA_TENANT": "u{MCPRACK_USER_ID}"}
+def test_user_uid_macro_tells_users_apart(app):
+    env = {"REA_TENANT": "u{MCPRACK_USER_UID}"}
     first, second = _user("a2"), _user("b2")
     paths = user_proxy._paths(first.id, 1)
-    assert user_proxy._expand_user_macros(env, paths, "rea", first.id)["REA_TENANT"] == f"u{first.id}"
-    assert user_proxy._expand_user_macros(env, paths, "rea", second.id)["REA_TENANT"] == f"u{second.id}"
+    for user in (first, second):
+        expanded = user_proxy._expand_user_macros(env, paths, "rea", user.id)
+        assert expanded["REA_TENANT"] == f"u{user.data_uid}"
+    assert first.data_uid != second.data_uid
+
+
+def test_user_uid_is_not_inherited_with_a_reused_id(app):
+    old = _user("a3")
+    old.created_at = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    db.session.commit()
+    old_id, old_uid = old.id, old.data_uid
+    db.session.delete(old)
+    db.session.commit()
+    new = _user("b3")
+    assert new.id == old_id
+    assert new.data_uid != old_uid
 
 
 def test_user_cannot_choose_the_rea_tenant(app):
     app.config["BW_SERVER"] = ""
-    macro = "u{MCPRACK_USER_ID}"
+    macro = "u{MCPRACK_USER_UID}"
     user, server = _user(), _server(REA_TENANT=macro)
     with pytest.raises(secret_store.SecretStoreError):
         secret_store.save_user_override(server, user, {"REA_TENANT": "u1"}, {})

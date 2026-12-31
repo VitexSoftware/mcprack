@@ -147,6 +147,13 @@ def user_list():
         click.echo(f"{u.id}\t{u.username}\t{u.auth_type}\t{u.email or '-'}{flag_str}")
 
 
+@user_cli.command("uid")
+@click.argument("username")
+def user_uid(username):
+    """Print the {MCPRACK_USER_UID} value of an account."""
+    click.echo(_get_user_or_fail(username).data_uid)
+
+
 @user_cli.command("create")
 @click.option("--username", prompt=True)
 @click.option("--password", prompt=True, hide_input=True, confirmation_prompt=True)

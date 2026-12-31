@@ -211,9 +211,10 @@ configuration and in a user's override):
   subfolder per chat). Use it as `FS_ROOT` of `mcp-server-filesystem`. Only
   stdio servers can use it.
 
-- `{MCPRACK_USER_ID}` — the numeric id of the user the server instance runs
-  for. For a server that keeps the data of several users apart, as
-  `mcp-server-rea` does with `REA_TENANT=u{MCPRACK_USER_ID}`. Only stdio
+- `{MCPRACK_USER_UID}` — identifier of the user the server instance runs for,
+  `<id>-<creation time>`; `mcprack user uid <name>` prints it. It is never
+  reused, unlike the numeric id. For a server that keeps the data of several
+  users apart, as `mcp-server-rea` does with `REA_TENANT=u{MCPRACK_USER_UID}`. Only stdio
   servers can use it. Users cannot set any `REA_*` variable themselves.
 
 - `{MCPRACK_LLM_URL}` — the LLM gateway address, `PUBLIC_BASE_URL` +
