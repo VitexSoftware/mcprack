@@ -76,6 +76,13 @@ def test_selected_agent_skills_stay_selected_after_reload(live_app, browser, tmp
         encoding="utf-8",
     )
     monkeypatch.setitem(live_app.config, "SKILLS_DIR", str(tmp_path))
+    with live_app.app_context():
+        from mcprack import skills_catalog
+        from mcprack.extensions import db
+
+        # the picker offers only skills an administrator has enabled
+        skills_catalog.set_enabled_skills(["api-design"])
+        db.session.commit()
 
     browser.login(USER)
     browser.open("/chat/")
