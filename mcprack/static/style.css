@@ -1305,6 +1305,13 @@ tr.row-warn {
   font-size: var(--fs-xs);
 }
 
+/* URLs on one instance differ only at the end: overflow and ellipsis go to the
+   left. The inner <bdi dir="ltr"> keeps the characters in their normal order. */
+.connector-url {
+  direction: rtl;
+  text-align: left;
+}
+
 .aggregate-url {
   font-size: var(--fs-sm, 0.875rem);
   overflow: hidden;

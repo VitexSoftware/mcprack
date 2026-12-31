@@ -18,7 +18,7 @@
         <small class="text-muted">{{ _('%(count)s servers', count=group.members|length) }}</small>
       </div>
       <div class="connector-field">
-        <code class="connector-value connector-url aggregate-url" title="{{ group.url }}">{{ group.url }}</code>
+        <code class="connector-value connector-url aggregate-url" title="{{ group.url }}"><bdi dir="ltr">{{ group.url }}</bdi></code>
         <button type="button" class="btn btn-secondary copy-btn" data-copy-value="{{ group.url }}">{{ _('Copy URL') }}</button>
       </div>
       <div class="group-members group-view mt-sm">

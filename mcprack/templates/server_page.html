@@ -64,7 +64,7 @@
       {% if relay_url %}
       <div class="connector-field mt-md">
         <span class="connector-field-label">{{ _('Individual MCP URL') }}</span>
-        <code class="connector-value connector-url">{{ relay_url }}</code>
+        <code class="connector-value connector-url" title="{{ relay_url }}"><bdi dir="ltr">{{ relay_url }}</bdi></code>
         <button type="button" class="btn btn-secondary copy-btn" data-copy-value="{{ relay_url }}">{{ _('Copy URL') }}</button>
       </div>
       {% endif %}
