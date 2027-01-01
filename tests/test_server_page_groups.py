@@ -8,7 +8,7 @@ import pytest
 
 from mcprack.extensions import db
 from mcprack.models import (
-    ChatPreset, ChatPresetServer, McpServer, User, UserServerPermission, UserServerSelection,
+    ApiToken, ChatPreset, ChatPresetServer, McpServer, User, UserServerPermission, UserServerSelection,
 )
 
 LLM = {"RECOMMENDED_LLM_BASE_URL": "http://llm.test:8080/v1", "RECOMMENDED_LLM_MODEL": "qwen"}
@@ -123,3 +123,19 @@ def test_chat_not_allowed_no_test_chat(client, setup):
 def test_unknown_model_is_refused(client, setup):
     _user_id, _server_id, url = setup
     assert client.post(f"{url}/test-chat", data={"model": "nope"}).status_code == 404
+
+
+def test_a_bearer_token_can_use_neither_form(app, client, setup):
+    user_id, _server_id, url = setup
+    raw, _token = ApiToken.generate("read only", user_id, scopes=["config:read"])
+    db.session.add(_token)
+    db.session.commit()
+    app.config["WTF_CSRF_ENABLED"] = False
+    bearer = app.test_client()
+    headers = {"Authorization": f"Bearer {raw}"}
+
+    with app.app_context():
+        assert bearer.post(f"{url}/group", data={"name": "Work"}, headers=headers).status_code == 403
+    with app.app_context():
+        assert bearer.post(f"{url}/test-chat", headers=headers).status_code == 403
+    assert ChatPreset.query.count() == 0

@@ -1177,12 +1177,20 @@ def _back_to(server):
     return redirect(url_for("catalog.server_page", server_uuid=server.uuid))
 
 
+def _browser_session_only():
+    """403 for a bearer token: it could read the CSRF token off the page, and
+    neither of the two forms below checks its scopes."""
+    if getattr(g, "api_token", None) is not None:
+        abort(403)
+
+
 @bp.route("/server/<uuid:server_uuid>/group", methods=["POST"])
 @login_required
 def server_group_create(server_uuid):
     """A new private group holding this server (the form on its page)."""
     from . import chat  # lazily: chat imports this module
 
+    _browser_session_only()
     server = _page_server(server_uuid)
     try:
         group = chat.create_group(current_user, request.form.get("name", ""), [server.id])
@@ -1200,6 +1208,7 @@ def server_test_chat(server_uuid):
     by asking the model to prove it can call the server's tools."""
     from . import chat  # lazily: chat imports this module
 
+    _browser_session_only()
     server = _page_server(server_uuid)
     models = [view["id"] for view in chat.local_models()]
     model = request.form.get("model") or (models[0] if models else "")
