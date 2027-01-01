@@ -2165,6 +2165,7 @@ the catalog on `apt install`.
 - [REA](https://github.com/Vitexus/mcp-server-rea) — static reverse engineering of binaries, packages and firmware files (`mcp-server-rea` + companion; Node.js, fork of morluto/rea; the companion runs it outside mcprack in a per-user sandbox without network)
 - [Redmine](https://github.com/Vitexus/mcp-server-redmine) — Redmine issues, projects and time entries (+ companion)
 - [Relate](https://github.com/Vitexus/relate) — embedded Cypher property graph database, read-only by default (`mcp-server-relate` + companion; fork of relatedb/relate)
+- [Chrome DevTools](https://github.com/Vitexus/mcp-server-chrome-devtools) — debug and profile web pages in headless Chromium (`mcp-server-chrome-devtools` + companion)
 - [Selenium WebDriver](https://github.com/VitexSoftware/mcp-server-webdriver) — browser automation and devtools diagnostics (+ companion)
 - [Semaphore UI](https://github.com/VitexSoftware/mcp-server-semaphore) — Semaphore Ansible projects, templates and tasks (+ companion)
 - [Snipe-IT](https://github.com/Spoje-NET/mcp-server-snipeit) — Snipe-IT asset management (`mcp-server-snipeit` + companion; fork of jameshgordy/snipeit-mcp, MIT)
