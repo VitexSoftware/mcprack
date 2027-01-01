@@ -2117,6 +2117,7 @@ def admin_users():
         )
         user.set_password(password)
         db.session.add(user)
+        accounts.provision_starter_group(user)
         db.session.commit()
         if data.get("training_mode_allowed"):
             training.set_allowed(user, True, current_user)

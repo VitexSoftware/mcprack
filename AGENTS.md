@@ -184,8 +184,13 @@ Two ways in:
 - **Catalog server** — with `OAUTH_ENABLED`, `ensure_catalog_server()` (called
   from `create_app`) inserts an `McpServer` row named `mcprack-management`
   if none exists. It is an ordinary row afterwards: ACL, access requests
-  and subscription apply, and it is never selected for anybody
-  automatically. `_serve_user_proxy_mcp` recognises it **by name** after the
+  and subscription apply. **New accounts** are the exception to opting in
+  (vitex#440): every path creating a user calls
+  `accounts.provision_starter_group()` before its commit (web form, REST, CLI
+  `user create`, `create-admin`, first LDAP login) - permission, subscription
+  and the private group `MCPRack`; `mcprack user starter-group` does it for
+  older accounts, an explicit deny is kept, and `apply_template_to_user` drops
+  the subscription only on a template deny. `_serve_user_proxy_mcp` recognises it **by name** after the
   usual enabled/permitted/selected checks and hands the request to
   `relay_selected_server()` instead of relaying to the row's `url`; the
   relay grants read + manage scopes, plus the admin scopes when the user is
@@ -231,7 +236,8 @@ explicit `ON` clause. Icons: `user_icons.py`, `server_icon_url()` in templates.
 - A **newly registered** server is allowed for every user existing at that
   moment (`admin.grant_new_server()`, vitex#427): call it in every path that
   inserts a catalog row, never on update. Accounts created later and the
-  built-in `mcprack-management` row get nothing.
+  built-in `mcprack-management` row get nothing from it (new accounts get
+  the latter through `provision_starter_group`).
 - **Admins** may use every **enabled** server without an explicit allow row;
   an explicit **deny** still wins (so a server registered after their ACL was
   written is usable without requesting access).

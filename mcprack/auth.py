@@ -360,12 +360,15 @@ def login():
             attrs = None
 
         if attrs is not None:
-            if user is None:
+            first_login = user is None
+            if first_login:
                 user = User(username=username, auth_type="ldap")
                 db.session.add(user)
             user.first_name = attrs["first_name"] or user.first_name
             user.last_name = attrs["last_name"] or user.last_name
             user.email = attrs["email"] or user.email
+            if first_login:
+                accounts.provision_starter_group(user)
             db.session.commit()
             if not user.is_active:
                 audit.log_audit_event(

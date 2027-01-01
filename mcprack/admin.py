@@ -25,6 +25,7 @@ from . import endpoint_policy
 from . import env_detection
 from . import health
 from . import installer
+from . import management_mcp
 from . import mfa
 from . import server_changes
 from . import passwords
@@ -1883,6 +1884,7 @@ def user_new():
         )
         user.set_password(password)
         db.session.add(user)
+        accounts.provision_starter_group(user)
         db.session.commit()
         if training.enabled() and request.form.get("training_mode_allowed") == "on":
             training.set_allowed(user, True, current_user)
@@ -1967,6 +1969,16 @@ def apply_template_to_user(user, template):
     CLI command."""
     available_servers = McpServer.query.filter_by(enabled=True, parent_id=None).all()
     entries = {e.server_id: e for e in template.entries}
+    # A template must not cut the user's agent off from mcprack by merely not
+    # pre-selecting the management server (the form stores a row for every
+    # server); only an explicit deny does (vitex#440).
+    kept = {
+        row.server_id
+        for row in UserServerSelection.query.join(McpServer, McpServer.id == UserServerSelection.server_id)
+        .filter(UserServerSelection.user_id == user.id, McpServer.name == management_mcp.CATALOG_NAME)
+        .all()
+        if row.server_id not in entries or entries[row.server_id].is_allowed
+    }
 
     permission_overrides = {server_id: e.is_allowed for server_id, e in entries.items()}
     set_user_server_permissions(user, available_servers, permission_overrides)
@@ -1974,7 +1986,7 @@ def apply_template_to_user(user, template):
     selected_ids = {
         server_id for server_id, e in entries.items() if e.is_allowed and e.is_selected
     }
-    catalog.set_user_selection(user.id, selected_ids | _selected_instance_ids(user))
+    catalog.set_user_selection(user.id, selected_ids | kept | _selected_instance_ids(user))
     user.config_template_id = template.id
 
 

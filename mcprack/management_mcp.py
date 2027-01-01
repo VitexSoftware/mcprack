@@ -265,7 +265,11 @@ TOOLS = [
     {
         "name": "mcprack_subscribe",
         "title": "Subscribe to MCP Server",
-        "description": "Add a permitted MCP server to the user's selected servers.",
+        "description": (
+            "Add a permitted MCP server to the user's selected servers. A server group URL (such as "
+            "the one this tool may be called through) serves only the group's members: also add the "
+            "server to the group with mcprack_update_group."
+        ),
         "inputSchema": _schema(
             {"server_id": {"type": "integer", "description": "MCP server id."}},
             ("server_id",),

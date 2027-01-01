@@ -8,10 +8,63 @@ tokens and the MCP server processes already running on its behalf.
 import logging
 import time
 
+from flask import current_app
+
 from . import user_proxy
-from .models import new_token_version
+from .extensions import db
+from .models import (
+    ChatPreset,
+    ChatPresetServer,
+    McpServer,
+    UserServerPermission,
+    UserServerSelection,
+    new_token_version,
+)
 
 logger = logging.getLogger(__name__)
+
+STARTER_GROUP_NAME = "MCPRack"
+
+
+def provision_starter_group(user):
+    """Let `user` manage mcprack through an AI agent right away (vitex#440):
+    allow and subscribe the built-in management server and put it into their
+    private group STARTER_GROUP_NAME, whose URL is what an agent connects to.
+    All three are needed, a group alone serves nothing. Returns "added",
+    "unchanged", "denied" (an explicit deny is kept) or "unavailable" (no
+    enabled management server, e.g. without OAUTH_ENABLED). Caller commits."""
+    from .chat import MAX_PRESETS_PER_USER
+    from .management_mcp import CATALOG_NAME
+
+    server = McpServer.query.filter_by(name=CATALOG_NAME, parent_id=None, enabled=True).first()
+    if server is None:
+        return "unavailable"
+    db.session.flush()
+    changed = False
+    row = UserServerPermission.query.filter_by(user_id=user.id, server_id=server.id).first()
+    if row is not None and not row.is_allowed:
+        return "denied"
+    # Without STRICT_SERVER_PERMISSIONS a user with no rows sees every server,
+    # and a first row would hide all the others (see admin.grant_new_server).
+    if row is None and (
+        current_app.config["STRICT_SERVER_PERMISSIONS"]
+        or UserServerPermission.query.filter_by(user_id=user.id).first() is not None
+    ):
+        db.session.add(UserServerPermission(user_id=user.id, server_id=server.id, is_allowed=True))
+        changed = True
+    if UserServerSelection.query.filter_by(user_id=user.id, server_id=server.id).first() is None:
+        db.session.add(UserServerSelection(user_id=user.id, server_id=server.id))
+        changed = True
+    groups = ChatPreset.query.filter_by(owner_id=user.id)
+    if (
+        groups.filter_by(name=STARTER_GROUP_NAME).first() is None
+        and groups.count() < MAX_PRESETS_PER_USER
+    ):
+        group = ChatPreset(owner_id=user.id, name=STARTER_GROUP_NAME, scope="private")
+        group.entries.append(ChatPresetServer(server_id=server.id))
+        db.session.add(group)
+        changed = True
+    return "added" if changed else "unchanged"
 
 
 def revoke_tokens(user):

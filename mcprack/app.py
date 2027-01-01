@@ -536,7 +536,7 @@ def register_cli(app):
     @click.option("--email", default="")
     def create_admin(username, password, password_file, email):
         """Create the first local admin account."""
-        from . import passwords
+        from . import accounts, passwords
         from .models import User
 
         if password_file:
@@ -555,6 +555,7 @@ def register_cli(app):
         user = User(username=username, email=email, auth_type="local", is_admin=True)
         user.set_password(password)
         db.session.add(user)
+        accounts.provision_starter_group(user)
         db.session.commit()
         click.echo(f"Admin user '{username}' created.")
 

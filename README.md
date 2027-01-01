@@ -451,6 +451,7 @@ mcprack user token revoke alice 42
 mcprack user mfa-status alice
 mcprack user mfa-reset alice
 mcprack user delete alice --yes
+mcprack user starter-group --all              # the "MCPRack" group for accounts that predate it
 ```
 
 **`server`** — manage MCP catalog servers:
@@ -615,9 +616,13 @@ then on it is an ordinary catalog entry:
 - an administrator can disable it or restrict it per user like any other
   server (with `STRICT_SERVER_PERMISSIONS` a non-admin needs an allow row,
   or asks for access from the server card);
-- nobody is subscribed to it automatically, and (unlike a server an
-  administrator registers) nobody is granted it — a permitted user subscribes
-  to it under **MCP servers**;
+- every **new account** gets it ready to use: permission, subscription and a
+  private server group **MCPRack** holding it, whose URL (**Server groups**) is
+  all an AI agent needs to manage mcprack for its owner. The user may edit or
+  delete the group and it does not come back. A configuration template removes
+  the subscription only when it denies the server. Existing accounts get the
+  same with `mcprack user starter-group USERNAME` or `--all`; an explicit deny
+  is always kept;
 - once subscribed, it is reached the same way as every other subscribed
   server: through the user's aggregate endpoint, or through its own relay
   URL shown on the server card. Generated client configurations contain no

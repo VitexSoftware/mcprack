@@ -169,8 +169,29 @@ def user_create(username, password, email, admin):
     user = User(username=username, email=email, auth_type="local", is_admin=admin)
     user.set_password(password)
     db.session.add(user)
+    accounts.provision_starter_group(user)
     db.session.commit()
     click.echo(f"User '{username}' created{' (admin)' if admin else ''}.")
+
+
+@user_cli.command("starter-group")
+@click.argument("username", required=False)
+@click.option("--all", "everybody", is_flag=True, help="Every account.")
+def user_starter_group(username, everybody):
+    """Give an existing account the "MCPRack" group (server mcprack-management)
+    that new accounts get, so an AI agent can manage mcprack for its owner.
+    An explicit deny of the server is kept."""
+    if bool(username) == everybody:
+        raise click.UsageError("Give USERNAME or --all.")
+    users = User.query.order_by(User.username).all() if everybody else [_get_user_or_fail(username)]
+    for user in users:
+        result = accounts.provision_starter_group(user)
+        if result == "unavailable":
+            raise click.ClickException(
+                "No enabled mcprack-management server (it is registered with OAUTH_ENABLED=true)."
+            )
+        db.session.commit()
+        click.echo(f"{user.username}\t{result}")
 
 
 @user_cli.command("delete")
