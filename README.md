@@ -1593,6 +1593,12 @@ tool or **manually** (copy or download the file, with the path for your OS).
 Each application links to its project homepage. `?app=<client>` is a deep link
 and the last one picked is remembered in a cookie. `/view/<client>` still works.
 
+**Windows.** The page has a Linux / macOS and a Windows view, chosen from the
+`User-Agent` or by `?os=windows|linux`. Windows commands install `uv` with
+winget and the `mcprack-sync-*` tools from PyPI; the manual commands and the
+LLM gateway setup are written for PowerShell. The mcprack server itself stays
+Linux only.
+
 Logos belong to their owners and only identify the client
 (`mcprack/static/client-logos/`); add one there with every new client in
 `mcprack/client_apps.py`.

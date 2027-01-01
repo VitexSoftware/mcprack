@@ -836,6 +836,15 @@ def index():
 _CLIENT_COOKIE = "mcprack_client"
 
 
+def _reader_os():
+    """"windows" or "linux" (macOS gets the Linux view): ?os= wins, otherwise
+    the User-Agent - the choice works without JavaScript."""
+    requested = request.args.get("os")
+    if requested in ("linux", "windows"):
+        return requested
+    return "windows" if "Windows" in (request.user_agent.string or "") else "linux"
+
+
 @bp.route("/client-config")
 @login_required
 def client_config():
@@ -853,16 +862,22 @@ def client_config():
     way = "manual" if request.args.get("way") == "manual" or not selected["sync_url"] else "auto"
     context, error_message = _client_view_context(selected["id"])
     base_url = external_url("catalog.index").rstrip("/")
+    client_os = _reader_os()
+    context = {
+        **(context or {"client": selected["id"]}),
+        "client_os": client_os,
+        "sync_blocks": client_apps.sync_commands(selected["id"], base_url, client_os),
+    }
     response = make_response(render_template(
         "client_config.html",
         apps=apps,
         app_info=selected,
         way=way,
         error_message=error_message,
-        sync_commands=client_apps.sync_commands(selected["id"], base_url),
+        os_param=request.args.get("os") if request.args.get("os") in ("linux", "windows") else None,
         base_url=base_url,
         recommended_llm=recommended_llm(current_app.config),
-        **(context or {"client": selected["id"]}),
+        **context,
     ))
     if client_apps.find(apps, requested):
         response.set_cookie(
@@ -2399,7 +2414,9 @@ def _client_view_context(client):
     shared by the View & Copy page and the Client configuration page."""
     mode = _config_mode(request.args.get("mode"))
     preset = request.args.get("preset")
-    models_json, groups, llm_yaml, llm_json, sync_base_url = None, [], None, None, None
+    models_json, groups, llm_yaml, llm_json, sync_blocks = None, [], None, None, None
+    client_os = _reader_os()
+    shell = "powershell" if client_os == "windows" else "bash"
     with telemetry.span("catalog.generate_config", {"client_type": client}):
         config_json, filename, error_message = _build_client_config_json(
             client, auth=request.args.get("auth"), mode=mode, preset=preset
@@ -2413,6 +2430,7 @@ def _client_view_context(client):
         commands = hermes_commands(
             [{"name": name, "url": entry["url"]} for name, entry in servers.items()],
             header=any("headers" in entry for entry in servers.values()),
+            shell=shell,
         )
         llm_yaml = hermes_llm_yaml(recommended_llm(current_app.config, user=current_user))
     elif client == "codex":
@@ -2420,6 +2438,7 @@ def _client_view_context(client):
         commands = codex_commands(
             [{"name": name, "url": entry["url"]} for name, entry in servers.items()],
             header=any("bearer_token_env_var" in entry for entry in servers.values()),
+            shell=shell,
         )
     elif client == "opencode":
         llm_config = opencode_llm_config(recommended_llm(current_app.config, user=current_user))
@@ -2429,9 +2448,10 @@ def _client_view_context(client):
         commands = claude_code_commands(
             [{"name": name, "url": entry["url"]} for name, entry in servers.items()],
             header=any("headers" in entry for entry in servers.values()),
+            shell=shell,
         )
     elif client == "cline":
-        sync_base_url = external_url("catalog.index").rstrip("/")
+        sync_blocks = client_apps.sync_commands(client, external_url("catalog.index").rstrip("/"), client_os)
         servers = json.loads(config_json)["mcpServers"]
         llm = recommended_llm(current_app.config, user=current_user)
         efforts = (llm or {}).get("reasoning_efforts") or next(
@@ -2441,17 +2461,18 @@ def _client_view_context(client):
             [{"name": name, "url": entry["url"]} for name, entry in servers.items()],
             llm=llm,
             thinking=efforts[-1] if efforts else None,
+            shell=shell,
         )
         models_json = json.dumps(cline_model_info(llm), indent=2) if cline_model_info(llm) else None
         from . import chat
 
         groups = [{"id": g["id"], "name": g["name"]} for g in chat._presets_payload(current_user)]
     elif client == "vibe":
-        sync_base_url = external_url("catalog.index").rstrip("/")
+        sync_blocks = client_apps.sync_commands(client, external_url("catalog.index").rstrip("/"), client_os)
     return {
         "client": client, "filename": filename, "config_json": client_config_text(client, config_json)[0], "commands": commands, "mode": mode,
         "models_json": models_json, "groups": groups, "preset": preset, "llm_yaml": llm_yaml,
-        "llm_json": llm_json, "sync_base_url": sync_base_url,
+        "llm_json": llm_json, "sync_blocks": sync_blocks, "client_os": client_os,
     }, None
 
 

@@ -1,0 +1,8 @@
+{# Commands of sync_blocks: one block on Linux, two on Windows. #}
+{% for block in sync_blocks %}
+  {% if client_os == 'windows' %}
+  <p class="text-sm">{% if loop.first %}{{ _('1. Run in PowerShell:') }}{% else %}{{ _('2. Open a new PowerShell window, so the installed programs are found, and run:') }}{% endif %}</p>
+  {% endif %}
+  <pre class="client-commands"><code>{{ block }}</code></pre>
+  <button type="button" class="btn btn-primary copy-btn" data-copy-value="{{ block }}">{{ _('Copy') }}</button>
+{% endfor %}

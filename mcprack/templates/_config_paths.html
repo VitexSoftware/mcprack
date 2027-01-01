@@ -7,6 +7,7 @@
   <table>
     <tbody>
       <tr><td>{{ _('Global (Linux / macOS)') }}</td><td><code>~/.config/opencode/opencode.json</code></td></tr>
+      <tr><td>{{ _('Windows') }}</td><td><code>%USERPROFILE%\.config\opencode\opencode.json</code></td></tr>
       <tr><td>{{ _('Project') }}</td><td><code>opencode.json</code></td></tr>
     </tbody>
   </table>
@@ -21,6 +22,7 @@
   <table>
     <tbody>
       <tr><td>{{ _('Linux / macOS') }}</td><td><code>~/.omp/agent/mcp.json</code></td></tr>
+      <tr><td>{{ _('Windows') }}</td><td><code>%USERPROFILE%\.omp\agent\mcp.json</code></td></tr>
       <tr><td>{{ _('Profile') }}</td><td><code>~/.omp/profiles/&lt;profile&gt;/agent/mcp.json</code></td></tr>
       <tr><td>{{ _('Project') }}</td><td><code>.omp/mcp.json</code></td></tr>
     </tbody>
@@ -36,6 +38,7 @@
   <table>
     <tbody>
       <tr><td>{{ _('Linux / macOS') }}</td><td><code>~/.codex/config.toml</code></td></tr>
+      <tr><td>{{ _('Windows') }}</td><td><code>%USERPROFILE%\.codex\config.toml</code></td></tr>
       <tr><td>{{ _('With CODEX_HOME') }}</td><td><code>$CODEX_HOME/config.toml</code></td></tr>
       <tr><td>{{ _('Trusted project') }}</td><td><code>.codex/config.toml</code></td></tr>
     </tbody>
@@ -51,6 +54,7 @@
   <table>
     <tbody>
       <tr><td>{{ _('Linux / macOS') }}</td><td><code>~/.hermes/config.yaml</code></td></tr>
+      <tr><td>{{ _('Windows') }}</td><td><code>%LOCALAPPDATA%\hermes\config.yaml</code></td></tr>
     </tbody>
   </table>
 </details>
@@ -62,6 +66,7 @@
   <table>
     <tbody>
       <tr><td>{{ _('Linux / macOS') }}</td><td><code>~/.cline/data/settings/cline_mcp_settings.json</code></td></tr>
+      <tr><td>{{ _('Windows') }}</td><td><code>%USERPROFILE%\.cline\data\settings\cline_mcp_settings.json</code></td></tr>
       <tr><td>{{ _('With CLINE_DIR') }}</td><td><code>$CLINE_DIR/data/settings/cline_mcp_settings.json</code></td></tr>
     </tbody>
   </table>
@@ -78,6 +83,7 @@
       <tr><td>{{ _('Linux') }}</td><td><code>~/.config/Claude/claude_desktop_config.json</code></td></tr>
       <tr><td>{{ _('macOS') }}</td><td><code>~/Library/Application Support/Claude/claude_desktop_config.json</code></td></tr>
       <tr><td>{{ _('Windows') }}</td><td><code>%APPDATA%\Claude\claude_desktop_config.json</code></td></tr>
+      <tr><td>{{ _('Windows (Microsoft Store / MSIX)') }}</td><td><code>%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude\claude_desktop_config.json</code></td></tr>
     </tbody>
   </table>
 
@@ -130,8 +136,7 @@
     <tbody>
       <tr><td>{{ _('Linux') }}</td><td><code>~/.config/Cursor/User/mcp.json</code></td></tr>
       <tr><td>{{ _('macOS') }}</td><td><code>~/Library/Application Support/Cursor/User/mcp.json</code></td></tr>
-      <tr><td>{{ _('Windows') }}</td><td><code>%APPDATA%\Cursor\User\mcp.json</code></td></tr>
-      <tr><td>{{ _('Also checked') }}</td><td><code>~/.cursor/mcp.json</code></td></tr>
+      <tr><td>{{ _('Windows') }}</td><td><code>%USERPROFILE%\.cursor\mcp.json</code></td></tr>
     </tbody>
   </table>
 

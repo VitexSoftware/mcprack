@@ -51,26 +51,31 @@ def find(apps_list, client):
     return next((app for app in apps_list if app["id"] == client), None)
 
 
-def sync_commands(client, base_url):
-    """Shell commands that install and configure mcprack-sync-<client>, as in
-    that tool's README; None for a client without one."""
+def sync_commands(client, base_url, os="linux"):
+    """Command blocks that install and configure mcprack-sync-<client>, as in
+    that tool's README; None for a client without one. Linux is one block.
+    Windows (PowerShell) is two: the second must run in a new window, where uv
+    is on PATH."""
     # Claude Code and Claude Desktop share one tool.
     tool = "mcprack-sync-claude" if client == "claude-code" else f"mcprack-sync-{client}"
+    known = ("claude", "claude-code", "cline", "codex", "cursor", "hermes", "omp", "opencode", "vibe", "vscode")
+    if client not in known:
+        return None
+    # The other tools are newer and refuse plain http without this flag.
+    plain_http = base_url.startswith("http://") and client not in ("cursor", "vscode")
+    insecure = " --allow-insecure" if plain_http else ""
+    default = " --set-default" if client in ("cline", "hermes") else ""
+    flag = " --claude-code" if client == "claude-code" else ""
+    if os == "windows":
+        return _windows_commands(client, tool, base_url, insecure, flag + default)
     token = ""
     if client in ("cursor", "vscode"):
         token = " --token mcr_your_token_here"
     elif client == "claude":
         token = " --token-file ~/.config/mcprack/token"
-    elif client not in ("claude-code", "cline", "codex", "hermes", "omp", "opencode", "vibe"):
-        return None
-    plain_http = base_url.startswith("http://") and client in ("claude", "claude-code", "cline", "codex", "hermes", "omp", "opencode", "vibe")
-    insecure = " --allow-insecure" if plain_http else ""
     packages = {"cline": "cline-client ", "vibe": "mistral-vibe "}.get(client, "")
-    default = " --set-default" if client in ("cline", "hermes") else ""
     setup = []
-    flag = ""
     if client == "claude-code":
-        flag = " --claude-code"
         # The packaged timer syncs Claude Desktop; point it at Claude Code.
         drop_in = f"~/.config/systemd/user/{tool}.service.d"
         setup = [
@@ -78,10 +83,35 @@ def sync_commands(client, base_url):
             f"printf '%s\\n' '[Service]' 'ExecStart=' 'ExecStart=/usr/bin/{tool} sync{flag}' > {drop_in}/claude-code.conf",
             "systemctl --user daemon-reload",
         ]
-    return "\n".join([
+    return ["\n".join([
         f"sudo apt install {packages}{tool}",
-        f"{tool} configure --url {base_url}{token}{insecure}",
+        _configure_command(client, tool, base_url, token + insecure),
         f"{tool} sync{flag}{default}",
         *setup,
         f"systemctl --user enable --now {tool}.timer",
-    ])
+    ])]
+
+
+def _configure_command(client, tool, base_url, extra):
+    # mcprack-sync-vibe has its own CLI: these options go before the subcommand.
+    if client == "vibe":
+        return f"{tool} --url {base_url}{extra} configure"
+    return f"{tool} configure --url {base_url}{extra}"
+
+
+def _windows_commands(client, tool, base_url, insecure, sync_flags):
+    """The tools come from PyPI through uv. No token on a command line:
+    `configure` asks for it, and `sync` offers the scheduled task itself."""
+    prerequisites = ["winget install --id astral-sh.uv -e"]
+    install = []
+    if client == "cline":
+        prerequisites.append("winget install --id OpenJS.NodeJS.LTS -e")
+        install.append("npm install -g cline")
+    elif client == "vibe":
+        install.append("uv tool install mistral-vibe")
+    install += [
+        f"uv tool install {tool}",
+        "uvx " + _configure_command(client, tool, base_url, insecure),
+        f"uvx {tool} sync{sync_flags}",
+    ]
+    return ["\n".join(prerequisites), "\n".join(install)]

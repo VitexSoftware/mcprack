@@ -126,21 +126,38 @@ def render_omp_config(servers, header=True):
     return render_claude_code_config(servers, header=header)
 
 
-def claude_code_commands(servers, header=True, scope="user"):
+_POWERSHELL_QUOTES = "'\u2018\u2019\u201a\u201b"
+
+
+def shell_quote(value, shell="bash"):
+    """One word for bash, or for PowerShell: a single-quoted string, where
+    every character PowerShell reads as a single quote is doubled."""
+    if shell != "powershell":
+        import shlex
+
+        return shlex.quote(value)
+    for quote in _POWERSHELL_QUOTES:
+        value = value.replace(quote, quote * 2)
+    return f"'{value}'"
+
+
+def env_reference(name, shell="bash"):
+    return f"$env:{name}" if shell == "powershell" else f"${name}"
+
+
+def claude_code_commands(servers, header=True, scope="user", shell="bash"):
     """`claude mcp add` command lines equivalent to the `.mcp.json`. Every
     value is shell-quoted; the header is double-quoted so the user's own shell
     expands $MCPRACK_TOKEN when they run it."""
-    import shlex
-
     lines = []
     for server in servers:
         command = [
             "claude", "mcp", "add", "--transport", "http", "--scope", scope,
-            shlex.quote(server["name"]), shlex.quote(server["url"]),
+            shell_quote(server["name"], shell), shell_quote(server["url"], shell),
         ]
         line = " ".join(command)
         if header:
-            line += f' --header "Authorization: Bearer ${CLAUDE_CODE_TOKEN_VARIABLE}"'
+            line += f' --header "Authorization: Bearer {env_reference(CLAUDE_CODE_TOKEN_VARIABLE, shell)}"'
         lines.append(line)
     return lines
 
@@ -195,16 +212,14 @@ def cline_model_info(llm):
     return {"version": 1, "providers": {llm["provider"]: {"models": models}}}
 
 
-def cline_commands(servers, llm=None, thinking=None):
+def cline_commands(servers, llm=None, thinking=None, shell="bash"):
     """`cline mcp add` lines equivalent to render_cline_config, plus one
     `cline auth` line for the advertised LLM (see recommended_llm). Every value
     is shell-quoted. A real API key is never printed: it is left as
     "$MCPRACK_LLM_KEY" for the user's shell to expand."""
-    import shlex
-
     lines = [
         " ".join(
-            ["cline", "mcp", "add", shlex.quote(server["name"]), shlex.quote(server["url"]),
+            ["cline", "mcp", "add", shell_quote(server["name"], shell), shell_quote(server["url"], shell),
              "--transport", "streamableHttp", "--yes"]
         )
         for server in servers
@@ -213,17 +228,18 @@ def cline_commands(servers, llm=None, thinking=None):
         key = llm.get("api_key") or ("" if llm.get("gateway") else "none")
         # The gateway has no shared key - never "none": each user mints a personal one
         # (/account/llm) and exports it as MCPRACK_LLM_KEY.
-        key_arg = shlex.quote(key) if key == "none" else '"$MCPRACK_LLM_KEY"'
+        key_arg = shell_quote(key, shell) if key == "none" else f'"{env_reference("MCPRACK_LLM_KEY", shell)}"'
         if llm.get("gateway"):
-            lines.append("# export MCPRACK_LLM_KEY=<your personal key from /account/llm> first")
+            assign = "$env:MCPRACK_LLM_KEY = " if shell == "powershell" else "export MCPRACK_LLM_KEY="
+            lines.append(f"# {assign}<your personal key from /account/llm> first")
         lines.append(
             " ".join(
-                ["cline", "auth", "-p", shlex.quote(llm["provider"]), "-b", shlex.quote(llm["base_url"]),
-                 "-m", shlex.quote(llm["model"]), "-k", key_arg]
+                ["cline", "auth", "-p", shell_quote(llm["provider"], shell), "-b", shell_quote(llm["base_url"], shell),
+                 "-m", shell_quote(llm["model"], shell), "-k", key_arg]
             )
         )
     if thinking:
-        lines.append(f"# reasoning: cline --thinking {shlex.quote(thinking)}")
+        lines.append(f"# reasoning: cline --thinking {shell_quote(thinking, shell)}")
     return lines
 
 
@@ -302,43 +318,56 @@ def opencode_llm_config(llm):
     }
 
 
-def llm_client_setup(client, llm, key=None):
+def llm_client_setup(client, llm, key=None, shell="bash"):
     """What a user of agent `client` has to do to use the advertised gateway
     LLM: a list of steps, each {title, language, content}. The key is only ever
     exported as MCPRACK_LLM_KEY (a shell line, `key` filled in when just minted);
     config files reference the variable, so they hold no secret. [] when no LLM
-    is advertised or the client is unknown."""
+    is advertised or the client is unknown. `shell` "powershell" gives the
+    commands and file locations for Windows."""
     import json
     import shlex
 
     if not llm or not llm.get("base_url") or not llm.get("model") or llm_client_label(client) is None:
         return []
     shown = shlex.quote(key) if key else "<your-key>"
-    steps = [{"title": "Key", "language": "bash", "content": f"export {LLM_KEY_VARIABLE}={shown}"}]
+    windows = shell == "powershell"
+    key_ref = env_reference(LLM_KEY_VARIABLE, shell)
+    export = (f"$env:{LLM_KEY_VARIABLE} = {shell_quote(key or '<your-key>', shell)}" if windows
+              else f"export {LLM_KEY_VARIABLE}={shown}")
+    steps = [{"title": "Key", "language": shell, "content": export}]
     base, model = llm["base_url"], llm["model"]
     if client == "cline":
-        steps.append({"title": "Cline", "language": "bash", "content":
-                      f'cline auth -p {shlex.quote(llm["provider"])} -b {shlex.quote(base)} '
-                      f'-m {shlex.quote(model)} -k "${LLM_KEY_VARIABLE}"'})
+        steps.append({"title": "Cline", "language": shell, "content":
+                      f'cline auth -p {shell_quote(llm["provider"], shell)} -b {shell_quote(base, shell)} '
+                      f'-m {shell_quote(model, shell)} -k "{key_ref}"'})
         info = cline_model_info(llm)
         if info:
-            steps.append({"title": "~/.cline/data/settings/models.json", "language": "json",
+            steps.append({"title": (r"%USERPROFILE%\.cline\data\settings\models.json" if windows
+                                    else "~/.cline/data/settings/models.json"), "language": "json",
                           "content": json.dumps(info, indent=2)})
     elif client == "opencode":
         config = {"$schema": OPENCODE_SCHEMA, **opencode_llm_config(llm)}
-        steps.append({"title": "~/.config/opencode/opencode.json", "language": "json",
+        steps.append({"title": (r"%USERPROFILE%\.config\opencode\opencode.json" if windows
+                                else "~/.config/opencode/opencode.json"), "language": "json",
                       "content": json.dumps(config, indent=2)})
     elif client == "hermes":
         text = hermes_llm_yaml(llm)
         if text:
-            steps.append({"title": "~/.hermes/config.yaml", "language": "yaml", "content": text})
-        steps.append({"title": "~/.hermes/.env", "language": "bash",
+            steps.append({"title": r"%LOCALAPPDATA%\hermes\config.yaml" if windows else "~/.hermes/config.yaml",
+                          "language": "yaml", "content": text})
+        steps.append({"title": r"%LOCALAPPDATA%\hermes\.env" if windows else "~/.hermes/.env", "language": "bash",
                       "content": f"{LLM_KEY_VARIABLE}={shown}"})
     else:
-        steps.append({"title": "OpenAI-compatible", "language": "bash", "content":
-                      f'export OPENAI_BASE_URL={shlex.quote(base)}\n'
-                      f'export OPENAI_API_KEY="${LLM_KEY_VARIABLE}"\n'
-                      f'curl -s -H "Authorization: Bearer ${LLM_KEY_VARIABLE}" {shlex.quote(base)}/models'})
+        if windows:
+            content = (f"$env:OPENAI_BASE_URL = {shell_quote(base, shell)}\n"
+                       f"$env:OPENAI_API_KEY = {key_ref}\n"
+                       f'curl.exe -s -H "Authorization: Bearer {key_ref}" {shell_quote(base + "/models", shell)}')
+        else:
+            content = (f'export OPENAI_BASE_URL={shlex.quote(base)}\n'
+                       f'export OPENAI_API_KEY="${LLM_KEY_VARIABLE}"\n'
+                       f'curl -s -H "Authorization: Bearer ${LLM_KEY_VARIABLE}" {shlex.quote(base)}/models')
+        steps.append({"title": "OpenAI-compatible", "language": shell, "content": content})
     return steps
 
 
@@ -402,15 +431,13 @@ def hermes_llm_yaml(llm):
     return yaml.safe_dump(config, sort_keys=False, default_flow_style=False) if config else None
 
 
-def hermes_commands(servers, header=True):
+def hermes_commands(servers, header=True, shell="bash"):
     """`hermes mcp add` lines equivalent to render_hermes_config. Every value
     is shell-quoted. With `header` Hermes asks for the bearer token itself and
     stores it in ~/.hermes/.env; without it (OAuth) `--auth oauth` runs the login."""
-    import shlex
-
     suffix = "" if header else " --auth oauth"
     return [
-        f"hermes mcp add {shlex.quote(server['name'])} --url {shlex.quote(server['url'])}{suffix}"
+        f"hermes mcp add {shell_quote(server['name'], shell)} --url {shell_quote(server['url'], shell)}{suffix}"
         for server in servers
     ]
 
@@ -456,16 +483,15 @@ def codex_toml(config):
     return "\n".join(tables)
 
 
-def codex_commands(servers, header=True):
+def codex_commands(servers, header=True, shell="bash"):
     """`codex mcp add` lines equivalent to render_codex_config, followed by
     `codex mcp login` with OAuth. Every value is shell-quoted."""
     import re
-    import shlex
 
     commands = []
     for server in servers:
-        name = shlex.quote(re.sub(_CODEX_CLI_NAME_REFUSED, "-", server["name"]))
-        command = f"codex mcp add {name} --url {shlex.quote(server['url'])}"
+        name = shell_quote(re.sub(_CODEX_CLI_NAME_REFUSED, "-", server["name"]), shell)
+        command = f"codex mcp add {name} --url {shell_quote(server['url'], shell)}"
         if header:
             commands.append(f"{command} --bearer-token-env-var {CODEX_TOKEN_VARIABLE}")
         else:

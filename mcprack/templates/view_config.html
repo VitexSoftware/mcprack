@@ -25,30 +25,16 @@
   {% include "_proxy_auth_note.html" %}
   {% include "_config_paths.html" %}
 
-  {% if client == 'cline' and sync_base_url %}
-  <div class="card mt-lg mb-lg">
-    <h2>{{ _('Easiest: mcprack-sync-cline') }}</h2>
-    <p class="text-sm text-muted">{{ _('Needs a personal API token (create one on the tokens page); configure asks for it. The tool keeps your servers and the recommended LLM up to date.') }} <a href="{{ url_for('account.tokens') }}">{{ _('Create a token') }}</a></p>
-    {% if sync_base_url.startswith('http://') %}<p class="text-sm text-muted">{{ _('This address is plain http: add --allow-insecure to configure (trusted private network only).') }}</p>{% endif %}
-    <textarea id="cline-sync-commands" rows="7" readonly>sudo apt install cline-client mcprack-sync-cline
-mcprack-sync-cline configure --url {{ sync_base_url }}   # asks for the token
-mcprack-sync-cline sync --set-default
-cline "which MCP tools do you have?"
-# keep it up to date automatically:
-systemctl --user enable --now mcprack-sync-cline.timer</textarea>
-  </div>
-  {% endif %}
+  {% set os_links = {
+    'linux': url_for('catalog.view', client=client, os='linux', mode=request.args.get('mode'), preset=preset),
+    'windows': url_for('catalog.view', client=client, os='windows', mode=request.args.get('mode'), preset=preset)} %}
+  {% include "_os_switch.html" %}
 
-  {% if client == 'vibe' and sync_base_url %}
+  {% if sync_blocks %}
   <div class="card mt-lg mb-lg">
-    <h2>{{ _('Easiest: mcprack-sync-vibe') }}</h2>
-    <p class="text-sm text-muted">{{ _('Needs a personal API token (create one on the tokens page) or OAuth. The tool keeps your servers synchronized with Mistral Vibe.') }} <a href="{{ url_for('account.tokens') }}">{{ _('Create a token') }}</a></p>
-    {% if sync_base_url.startswith('http://') %}<p class="text-sm text-muted">{{ _('This address is plain http: use --allow-insecure with configure (trusted private network only).') }}</p>{% endif %}
-    <textarea id="vibe-sync-commands" rows="7" readonly>sudo apt install mistral-vibe mcprack-sync-vibe
-mcprack-sync-vibe configure --url {{ sync_base_url }}   # asks for token or OAuth
-mcprack-sync-vibe sync
-# keep it up to date automatically:
-systemctl --user enable --now mcprack-sync-vibe.timer</textarea>
+    <h2>{{ _('Easiest: mcprack-sync-%(client)s', client=client) }}</h2>
+    <p class="text-sm text-muted">{{ _('Needs a personal API token (create one on the tokens page); configure asks for it. The tool keeps your servers up to date.') }} <a href="{{ url_for('account.tokens') }}">{{ _('Create a token') }}</a></p>
+    {% include "_sync_blocks.html" %}
   </div>
   {% endif %}
 
@@ -76,5 +62,6 @@ systemctl --user enable --now mcprack-sync-vibe.timer</textarea>
 </section>
 
 <script src="{{ url_for('static', filename='copy-config.js') }}"></script>
+<script src="{{ url_for('static', filename='copy-connector.js') }}"></script>
 
 {% endblock %}

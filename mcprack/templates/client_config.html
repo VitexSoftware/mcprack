@@ -20,7 +20,7 @@
     {% for app in apps %}
     <a class="client-chip{% if app.recommended %} client-recommended{% endif %}" data-client="{{ app.id }}"
        data-search="{{ app.name }} {{ app.id }} {{ app.keywords }}"
-       href="{{ url_for('catalog.client_config', app=app.id) }}"
+       href="{{ url_for('catalog.client_config', app=app.id, os=os_param) }}"
        {% if app.id == app_info.id %}aria-current="true"{% endif %}>{{ logo(app.id, 24) }}{{ app.name }}{% if app.recommended %} {{ icon('star', 14, _('Recommended')) }}{% endif %}</a>
     {% endfor %}
   </nav>
@@ -37,23 +37,32 @@
 
     {% if app_info.sync_url %}
     <nav class="client-ways" aria-label="{{ _('Setup method') }}">
-      <a href="{{ url_for('catalog.client_config', app=app_info.id) }}" {% if way == 'auto' %}aria-current="true"{% endif %}>{{ _('Automatic (recommended)') }}</a>
-      <a href="{{ url_for('catalog.client_config', app=app_info.id, way='manual') }}" {% if way == 'manual' %}aria-current="true"{% endif %}>{{ _('Manual') }}</a>
+      <a href="{{ url_for('catalog.client_config', app=app_info.id, os=os_param) }}" {% if way == 'auto' %}aria-current="true"{% endif %}>{{ _('Automatic (recommended)') }}</a>
+      <a href="{{ url_for('catalog.client_config', app=app_info.id, way='manual', os=os_param) }}" {% if way == 'manual' %}aria-current="true"{% endif %}>{{ _('Manual') }}</a>
     </nav>
     {% endif %}
+
+    {% set os_links = {
+      'linux': url_for('catalog.client_config', app=app_info.id, way=way, os='linux'),
+      'windows': url_for('catalog.client_config', app=app_info.id, way=way, os='windows')} %}
+    {% include "_os_switch.html" %}
 
     {% if way == 'auto' %}
       <p>{{ _('Run in a terminal. The tool then keeps your servers up to date.') }}</p>
       {% if app_info.id == 'claude-code' %}
       <p class="text-sm">{{ _('configure asks for a personal API token. sync --claude-code merges your selected servers into ~/.claude.json (all your projects) and your selected skills into ~/.claude/skills; servers you added yourself are kept. The file then contains your personal access URLs: keep it private.') }}</p>
+      {% if client_os == 'linux' %}
       <p class="text-sm text-muted">{{ _('The drop-in file makes the timer sync Claude Code instead of Claude Desktop. Check the result with mcprack-sync-claude status --claude-code, and preview changes with sync --claude-code --dry-run.') }}</p>
+      {% endif %}
       {% endif %}
       {% if app_info.id == 'opencode' %}
       <p class="text-sm">{{ _('configure asks for a personal API token; add the llm:access scope to use the LLM gateway. sync keeps your own servers and default model, and stores the token and the LLM key in private files next to opencode.json.') }}</p>
       {% endif %}
-      <pre class="client-commands"><code>{{ sync_commands }}</code></pre>
+      {% if client_os == 'windows' %}
+      <p class="text-sm">{{ _('configure asks for a personal API token. The first sync offers to create a scheduled task that repeats it every hour.') }}</p>
+      {% endif %}
+      {% include "_sync_blocks.html" %}
       <div class="flex-gap-wrap">
-        <button type="button" class="btn btn-primary copy-btn" data-copy-value="{{ sync_commands }}">{{ _('Copy') }}</button>
         <a href="{{ url_for('account.tokens') }}" class="btn btn-secondary">{{ _('Create a token') }}</a>
         <a href="{{ app_info.sync_url }}" target="_blank" rel="noopener noreferrer">{{ _('mcprack-sync-%(client)s project', client=app_info.id) }} ↗</a>
       </div>
@@ -70,6 +79,7 @@
       <form method="get" class="flex-gap-wrap mb-lg" aria-label="{{ _('Server group') }}">
         <input type="hidden" name="app" value="cline">
         <input type="hidden" name="way" value="manual">
+        {% if os_param %}<input type="hidden" name="os" value="{{ os_param }}">{% endif %}
         <label for="cline-preset">{{ _('Server group switched on in Cline') }}</label>
         <select id="cline-preset" name="preset" class="form-control" data-auto-submit>
           <option value="">{{ _('All my servers (mcprack)') }}</option>

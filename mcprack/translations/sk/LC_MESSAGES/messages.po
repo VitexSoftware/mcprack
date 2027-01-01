@@ -6133,3 +6133,25 @@ msgstr "Nový testovací chat"
 
 msgid "Remove this row"
 msgstr "Odstrániť tento riadok"
+
+msgid "Windows (Microsoft Store / MSIX)"
+msgstr "Windows (Microsoft Store / MSIX)"
+
+msgid "Operating system"
+msgstr "Operačný systém"
+
+msgid "1. Run in PowerShell:"
+msgstr "1. Spustite v PowerShelli:"
+
+msgid "2. Open a new PowerShell window, so the installed programs are found, and run:"
+msgstr "2. Otvorte nové okno PowerShellu, aby sa našli nainštalované programy, a spustite:"
+
+msgid "configure asks for a personal API token. The first sync offers to create a scheduled task that repeats it every hour."
+msgstr "configure sa opýta na osobný API token. Prvý sync ponúkne vytvorenie naplánovanej úlohy, ktorá ho každú hodinu zopakuje."
+
+#, python-format
+msgid "Easiest: mcprack-sync-%(client)s"
+msgstr "Najjednoduchšia cesta: mcprack-sync-%(client)s"
+
+msgid "Needs a personal API token (create one on the tokens page); configure asks for it. The tool keeps your servers up to date."
+msgstr "Potrebuje osobný API token (vytvoríte ho na stránke tokenov); configure sa naň opýta. Nástroj udržiava vaše servery aktuálne."

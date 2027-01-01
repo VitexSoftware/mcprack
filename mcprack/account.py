@@ -191,7 +191,8 @@ def llm_key_create():
     raw, token = llm_gateway.mint_llm_key(current_user, client, host)
     ctx = _llm_context(selected=client)
     return render_template(
-        "account_llm.html", new_key=raw, new_token=token, setup=llm_client_setup(client, ctx["llm"], raw), **ctx
+        "account_llm.html", new_key=raw, new_token=token, setup=llm_client_setup(client, ctx["llm"], raw),
+        setup_windows=llm_client_setup(client, ctx["llm"], raw, shell="powershell"), **ctx
     )
 
 

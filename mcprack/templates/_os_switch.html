@@ -1,0 +1,5 @@
+{# Linux / Windows links; `os_links` is {os: url}. #}
+<nav class="client-ways" aria-label="{{ _('Operating system') }}">
+  <a href="{{ os_links.linux }}" {% if client_os == 'linux' %}aria-current="true"{% endif %}>Linux / macOS</a>
+  <a href="{{ os_links.windows }}" {% if client_os == 'windows' %}aria-current="true"{% endif %}>Windows</a>
+</nav>
