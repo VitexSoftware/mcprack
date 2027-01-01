@@ -144,3 +144,35 @@ def test_keep_names_the_chat_and_lists_it_in_the_workspace_menu(live_app, browse
     WebDriverWait(browser.driver, 10).until(
         lambda d: d.find_elements(By.CSS_SELECTOR, ".chat-server-item.is-excluded")
     )
+
+
+CHAT_D = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee04"
+
+
+def test_a_sound_of_a_tool_has_a_player_and_a_download_link(live_app, browser, tmp_path, monkeypatch):
+    monkeypatch.setitem(live_app.config, "CHAT_ARTIFACT_DIR", str(tmp_path))
+    with live_app.app_context():
+        from mcprack import chat_artifacts
+        from mcprack.extensions import db
+        from mcprack.models import ChatHistory, User
+
+        user = User.query.filter_by(username=USER[0]).one()
+        item = chat_artifacts.from_base64(user.id, CHAT_D, "song.ogg", "audio/ogg", "aGVsbG8=")
+        url = f"/chat/api/artifacts/{CHAT_D}/{item['id']}"
+        messages = [
+            {"role": "user", "content": "compose a song"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "music_generate", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": "done", "artifacts": [
+                {"id": item["id"], "name": "song.ogg", "mime_type": "audio/ogg", "size": 5, "url": url}]},
+        ]
+        db.session.add(ChatHistory(
+            user_id=user.id, chat_id=CHAT_D, title="Song", messages_json=json.dumps(messages), revision=1))
+        db.session.commit()
+
+    browser.login(USER)
+    browser.open("/chat/?chat=" + CHAT_D)
+    player = browser.wait_css(".chat-tool-audio audio")
+    assert player.get_attribute("controls") and player.get_attribute("src").endswith(url)
+    link = browser.css(".chat-tool-audio a.chat-tool-artifact-link")[0]
+    assert (link.text, link.get_attribute("download")) == ("song.ogg", "song.ogg")

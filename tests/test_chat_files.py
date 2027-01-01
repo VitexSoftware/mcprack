@@ -12,7 +12,7 @@ import pytest
 
 from mcprack import chat, chat_artifacts, probe, secret_store, user_proxy
 from mcprack.extensions import db
-from mcprack.models import McpServer, User, UserServerOverride
+from mcprack.models import ChatHistory, McpServer, User, UserServerOverride
 
 from test_chat import PW, _login, erin  # noqa: F401 - fixture
 
@@ -260,3 +260,83 @@ def test_user_cannot_choose_the_rea_tenant(app):
                                       env_config={"REA_TENANT": "u1"}))
     db.session.commit()
     assert secret_store.resolve_server_env(server, user=user)["REA_TENANT"] == macro
+
+
+def _age(path, days=3):
+    old = time.time() - days * 24 * 3600
+    os.utime(path, (old, old))
+
+
+def test_files_written_outside_the_chat_folder_are_adopted(app, tmp_path):
+    user = _user()
+    root = chat_artifacts.user_dir(user.id, create=True)
+    (root / "old.ogg").write_bytes(b"old")
+    (tmp_path / "secret").write_text("top")
+    before = chat_artifacts.file_snapshot(user.id, CHAT)
+
+    (root / "track.ogg").write_bytes(b"music")
+    (root / "track.json").write_text("{}")
+    (root / ".state").write_text("x")
+    (root / "link").symlink_to(tmp_path / "secret")
+    (root / "old.ogg").rename(root / "renamed.ogg")
+    chat_artifacts.adopt_new(user.id, CHAT, before)
+
+    assert [i["name"] for i in chat_artifacts.sync_chat(user.id, CHAT)] == ["track.ogg"]
+    assert (root / "track.ogg").read_bytes() == b"music"  # the server still has it
+    assert chat_artifacts.storage_usage(user.id) == len(b"music") + len(b"{}") + len(b"x") + len(b"old")
+    chat_artifacts.adopt_new(user.id, CHAT, before)  # not twice
+    assert sorted(p.name for p in (root / CHAT).iterdir()) == ["track.ogg"]
+
+
+def test_an_adopted_file_lives_as_long_as_the_saved_chat(app):
+    user = _user()
+    root = chat_artifacts.user_dir(user.id, create=True)
+    before = chat_artifacts.file_snapshot(user.id, CHAT)
+    (root / "track.ogg").write_bytes(b"music")
+    chat_artifacts.adopt_new(user.id, CHAT, before)
+    chat_artifacts.sync_chat(user.id, CHAT)
+    db.session.add(ChatHistory(user_id=user.id, chat_id=CHAT, title="t", messages_json="[]"))
+    db.session.commit()
+
+    _age(root / "track.ogg")
+    assert chat_artifacts.cleanup_expired() == 0  # the other name still holds it
+    assert not (root / "track.ogg").exists()
+    assert (root / CHAT / "track.ogg").read_bytes() == b"music"
+
+
+def test_a_copy_with_an_old_date_does_not_expire_at_once(app):
+    user = _user()
+    folder = chat_artifacts.chat_dir(user.id, CHAT, create=True)
+    (folder / "copy.ogg").write_bytes(b"music")
+    _age(folder / "copy.ogg")
+    [item] = chat_artifacts.list_for_chat(user.id, CHAT)
+    chat_artifacts.cleanup_expired()
+    assert chat_artifacts.metadata(user.id, CHAT, item["id"])[1].is_file()
+
+
+@pytest.mark.parametrize("also_saved", [False, True])
+def test_audio_of_a_tool_can_be_played_and_downloaded(app, client, erin, monkeypatch, also_saved):
+    server = McpServer.query.filter_by(name="zabbix").one()
+    server.env_config = {"FS_ROOT": MACRO}
+    db.session.commit()
+    _login(client)
+    original = probe.rpc
+
+    def audio_rpc(url, method, params=None, **kwargs):
+        if method != "tools/call":
+            return original(url, method, params, **kwargs)
+        if also_saved:
+            (chat_artifacts.user_dir(erin["user"]) / "song.ogg").write_bytes(b"hello")
+        return {"content": [{"type": "audio", "mimeType": "audio/ogg", "data": "aGVsbG8="}]}
+
+    monkeypatch.setattr(probe, "rpc", audio_rpc)
+    payload = client.post(
+        "/chat/api/tool", json={"name": "zabbix_host_get", "arguments": {}, "chat_id": CHAT}
+    ).get_json()
+
+    [artifact] = payload["artifacts"]
+    assert artifact["name"] == ("song.ogg" if also_saved else "mcp-audio-1.ogg")
+    assert artifact["id"] in payload["content"] and artifact["name"] in payload["content"]
+    part = client.get(artifact["url"], headers={"Range": "bytes=1-2"})
+    assert part.status_code == 206 and part.data == b"el"
+    assert part.headers["Content-Disposition"].startswith("inline")

@@ -3173,6 +3173,16 @@ table.dataTable thead th.sorting_desc::after { content: "↓"; opacity: 1; color
 .chat-usage { grid-column: 1 / -1; }
 .chat-usage span { font-variant-numeric: tabular-nums; }
 
+/* a sound a tool returned: player and file name */
+.chat-tool-audio {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+}
+.chat-tool-audio audio { width: min(100%, 512px); }
+
 /* an image a tool returned, shown in the conversation, not only in its result */
 .chat-tool-image {
   display: block;

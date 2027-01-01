@@ -127,7 +127,8 @@ file stays available to tools by `artifact_id`. MCprack resolves an
 to a same-host path for stdio servers or a short-lived signed download URL for
 network servers; `CHAT_ARTIFACT_BACKEND_BASE_URL` sets the base of that URL for
 backends that cannot use `PUBLIC_BASE_URL`. Standard MCP image content is
-stored as an artifact and shown inline.
+stored as an artifact and shown inline; audio content gets a player and a
+download link.
 
 The model also gets a few tools of the chat itself, next to the MCP servers'
 tools: `mcprack_files_list`, `mcprack_files_read` and `mcprack_files_write`
@@ -145,7 +146,11 @@ model. Context and quota progress bars share the composer row at equal width.
 
 A stdio server whose environment uses `{MCPRACK_CHAT_FILES}` works on these
 files directly: the chat tells the model which folder belongs to the current
-chat, and files the server writes there are offered for download. Files are
+chat, and files the server writes there are offered for download. What a tool
+call writes outside the chat folders (a music generator with its output
+directory set to the root, say) is hard linked into the chat's folder, at most
+20 files a call; the original stays where the server expects it, and a
+`.json` description next to a media file of the same name is left out. Files are
 stored under their real names; their metadata is kept in
 `<CHAT_ARTIFACT_DIR>/.meta`, out of the server's reach. The quota does not stop
 such a server from writing (the model is warned), and files left outside a

@@ -17,6 +17,7 @@ import base64
 import binascii
 import contextlib
 import fcntl
+import filecmp
 import json
 import mimetypes
 import os
@@ -36,6 +37,8 @@ from .models import ChatHistory, User
 
 _ARTIFACT_TOKEN_SALT = "mcprack-chat-artifact"
 _MAX_FILENAME = 200
+# more new files than this from one call is a checkout or an archive, not output
+_MAX_ADOPTED = 20
 
 
 class ChatArtifactError(ValueError):
@@ -270,7 +273,9 @@ def sync_chat(user_id, chat_id):
                         "mime_type": _clean_mime(None, path.name),
                         "size": stat.st_size,
                         "source": "agent",
-                        "created_at": int(stat.st_mtime),
+                        # when the chat got it: a copy may keep an old mtime,
+                        # which must not make it expire at once
+                        "created_at": int(time.time()),
                         "mtime_ns": stat.st_mtime_ns,
                     }
                 elif (item.get("size"), item.get("mtime_ns")) != (stat.st_size, stat.st_mtime_ns):
@@ -280,6 +285,73 @@ def sync_chat(user_id, chat_id):
                 _save_metadata(user_id, chat_id, item)
                 changed.append(item)
     return sorted(changed, key=lambda item: item["path"])
+
+
+def _signature(stat):
+    return stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
+def _scan(user_id, chat_id):
+    """({path: signature} of the visible files outside every chat folder,
+    [signature] of the files of this chat)."""
+    parent = user_dir(user_id)
+    outside, inside = {}, []
+    for path in _walk_files(parent):
+        parts = path.relative_to(parent).parts
+        in_chat = len(parts) > 1 and _is_chat_id(parts[0])
+        if (in_chat and parts[0] != chat_id) or (not in_chat and any(p.startswith(".") for p in parts)):
+            continue
+        with contextlib.suppress(OSError):
+            if in_chat:
+                inside.append(_signature(path.stat()))
+            else:
+                outside[path] = _signature(path.stat())
+    return outside, inside
+
+
+def file_snapshot(user_id, chat_id):
+    """What the user's files look like before a tool call, for adopt_new():
+    (size, mtime) of each, which a rename and most copies keep."""
+    outside, inside = _scan(user_id, validate_chat_id(chat_id))
+    return {signature[1:] for signature in [*outside.values(), *inside]}
+
+
+def adopt_new(user_id, chat_id, before):
+    """Hard link into the chat's folder what a call wrote outside every chat
+    folder, so the chat offers it and a saved chat keeps it. The original
+    stays where the server expects it. Renamed and copied files are not new."""
+    chat_id = validate_chat_id(chat_id)
+    directory = chat_dir(user_id, chat_id, create=True)
+    with _locked(user_id):
+        outside, inside = _scan(user_id, chat_id)
+        linked = {signature[0] for signature in inside}
+        new = sorted(path for path, signature in outside.items() if signature[1:] not in before)
+        # a generator's <name>.json next to <name>.ogg describes it, no more
+        media = {
+            path.with_suffix("") for path in new
+            if _clean_mime(None, path.name).split("/")[0] in ("audio", "video", "image")
+        }
+        new = [
+            path for path in new
+            if outside[path][0] not in linked
+            and not (path.suffix == ".json" and path.with_suffix("") in media)
+        ]
+        for path in new[:_MAX_ADOPTED]:
+            try:
+                name = _free_name(directory, _display_name(path.name))
+                os.link(path, directory / name, follow_symlinks=False)
+            except (OSError, UnicodeError) as exc:
+                current_app.logger.warning("chat file not adopted: %s", exc)
+
+
+def same_content(user_id, chat_id, first, second):
+    """Do two records of this chat hold the same bytes?"""
+    if first.get("size") != second.get("size"):
+        return False
+    paths = [_content_path(user_id, chat_id, item) for item in (first, second)]
+    if None in paths:
+        return False
+    return filecmp.cmp(*paths, shallow=False)
 
 
 def _write_bytes(user_id, chat_id, name, mime_type, data, source):
@@ -326,11 +398,12 @@ def storage_usage(user_id):
     parent = user_dir(user_id)
     if not parent.is_dir():
         return 0
-    total = 0
+    sizes = {}  # by inode: an adopted file has two names
     for path in _walk_files(parent):
         with contextlib.suppress(OSError):  # removed while we were counting
-            total += path.stat().st_size
-    return total
+            stat = path.stat()
+            sizes[stat.st_dev, stat.st_ino] = stat.st_size
+    return sum(sizes.values())
 
 
 def _is_chat_id(value):
@@ -481,6 +554,10 @@ def _ttl():
     return int(current_app.config.get("CHAT_ARTIFACT_TTL_SECONDS", 24 * 60 * 60))
 
 
+def ttl_hours():
+    return max(1, _ttl() // 3600)
+
+
 def _last_change(item):
     return max(int(item.get("created_at", 0)), int(item.get("updated_at", 0)))
 
@@ -573,7 +650,8 @@ def cleanup_expired():
                 path.unlink()
             except OSError:
                 continue
-            freed += stat.st_size
+            if stat.st_nlink == 1:
+                freed += stat.st_size
             if record is not None:
                 record.unlink(missing_ok=True)
         # empty folders go; u<user> stays, a running server has it as its root

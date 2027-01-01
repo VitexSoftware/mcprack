@@ -1,5 +1,9 @@
 mcprack (1.15.0-1) UNRELEASED; urgency=medium
 
+  * Web chat: sounds returned by a tool can be played and downloaded in the
+    chat. Files a server writes into the chat files area outside the chat's
+    folder are added to the chat, so a saved chat keeps them; a copy of an old
+    file no longer expires at once. Refs vitex#445
   * New per-user macro {MCPRACK_USER_UID} for server environment variables, so
     a server can keep the data of each user apart; "mcprack user uid" prints it. Users cannot override
     REA_ variables. Refs vitex#436

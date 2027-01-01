@@ -1241,6 +1241,10 @@
     return !!(item && item.mime_type && /^image\/(png|jpe?g|gif|webp|bmp)$/.test(item.mime_type));
   }
 
+  function playableArtifact(item) {
+    return !!(item && item.mime_type && /^audio\//.test(item.mime_type));
+  }
+
   function renderArtifact(parent, item) {
     var wrap = el('div', 'chat-tool-artifact');
     if (previewableArtifact(item)) {
@@ -1270,6 +1274,20 @@
     // A generated image is the answer the user waits for: show it in the
     // conversation, not only inside the collapsed result.
     (items || []).forEach(function (item) {
+      if (playableArtifact(item)) {
+        var box = el('div', 'chat-tool-audio');
+        var audio = el('audio');
+        audio.controls = true;
+        audio.preload = 'none';
+        audio.src = item.url;
+        audio.setAttribute('aria-label', item.name || '');
+        box.appendChild(audio);
+        var file = el('a', 'chat-tool-artifact-link', item.name || item.id);
+        file.href = item.url;
+        file.download = item.name || '';
+        box.appendChild(file);
+        card.appendChild(box);
+      }
       if (!previewableArtifact(item)) return;
       var link = el('a', 'chat-tool-image');
       link.href = item.url;
@@ -1738,7 +1756,7 @@
     var copy = log.cloneNode(true);
     copy.removeAttribute('id');
     copy.removeAttribute('aria-live');
-    Array.prototype.forEach.call(copy.querySelectorAll('[hidden], button, input, .chat-tool-actions'), function (n) { n.remove(); });
+    Array.prototype.forEach.call(copy.querySelectorAll('[hidden], button, input, audio, .chat-tool-actions'), function (n) { n.remove(); });
     Array.prototype.forEach.call(copy.querySelectorAll('[aria-busy], [data-call-id], [data-tool-name], [data-server-id]'), function (n) {
       n.removeAttribute('aria-busy'); n.removeAttribute('data-call-id');
       n.removeAttribute('data-tool-name'); n.removeAttribute('data-server-id');

@@ -25,6 +25,7 @@ servers, so mcprack's scope and tool approval do not apply there.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import http.client
 import json
@@ -1213,6 +1214,11 @@ def _chat_files_prompt(scope, chat_id):
         f"The file tools of {', '.join(servers)} work directly on the user's chat files; paths are relative.",
         f"The files of this chat are in the folder `{chat_id}/`; other folders belong to other chats.",
         f"Save new files into `{chat_id}/` so the user can download them here.",
+        f"To play, show or hand a file to the user, copy it into `{chat_id}/`: the chat then "
+        "displays a player or a download link by itself.",
+        "Files outside the chat folders are temporary and deleted after "
+        f"{chat_artifacts.ttl_hours()} hours. If a file is missing, say it no longer exists; "
+        "do not repeat the same call.",
     ])
 
 
@@ -2206,11 +2212,19 @@ def _artifact_view(item, chat_id):
     }
 
 
+_AUDIO_EXTENSIONS = {
+    "audio/mpeg": ".mp3", "audio/mp3": ".mp3", "audio/ogg": ".ogg", "audio/opus": ".opus",
+    "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/flac": ".flac", "audio/x-flac": ".flac",
+    "audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/aac": ".aac", "audio/webm": ".weba",
+}
+
+
 # Types a browser may render inline from our origin. SVG and HTML are missing
 # on purpose: they can run script when opened directly, so they are downloads.
 _INLINE_SAFE_MIME = {
     "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp",
     "text/plain", "application/pdf",
+    *_AUDIO_EXTENSIONS,
 }
 
 
@@ -2260,6 +2274,22 @@ def _result_payload(result, user_id, chat_id):
             )
             artifacts.append(artifact)
             parts.append(f"[Image artifact: {artifact['name']} (artifact_id: {artifact['id']})]")
+        elif kind == "audio" and item.get("data"):
+            mime = str(item.get("mimeType") or "").lower()
+            try:
+                artifact = chat_artifacts.from_base64(
+                    user_id,
+                    chat_id,
+                    f"mcp-audio-{len(artifacts) + 1}{_AUDIO_EXTENSIONS.get(mime, '.bin')}",
+                    mime,
+                    item["data"],
+                )
+            except chat_artifacts.ChatArtifactError as exc:
+                # the rest of the result still counts
+                parts.append(f"[Audio content not stored: {exc}]")
+                continue
+            artifacts.append(artifact)
+            parts.append(f"[Audio artifact: {artifact['name']} (artifact_id: {artifact['id']})]")
         else:
             parts.append(f"[{kind} content not shown]")
     if not parts and result.get("structuredContent") is not None:
@@ -2291,6 +2321,28 @@ def _result_text(result):
     if len(text) > MAX_TOOL_RESULT_CHARS:
         text = text[:MAX_TOOL_RESULT_CHARS] + f"\n[... truncated, {len(text) - MAX_TOOL_RESULT_CHARS} more characters]"
     return text
+
+
+def _drop_duplicate_audio(user_id, chat_id, returned, written, text):
+    """A server may both save a track and send it inline: keep the file, which
+    has the real name."""
+    kept = []
+    for item in returned:
+        twin = None
+        if item["source"] == "mcp" and item["mime_type"].startswith("audio/"):
+            twin = next(
+                (other for other in written if chat_artifacts.same_content(user_id, chat_id, item, other)),
+                None,
+            )
+        if twin is None:
+            kept.append(item)
+            continue
+        text = text.replace(
+            f"{item['name']} (artifact_id: {item['id']})", f"{twin['name']} (artifact_id: {twin['id']})"
+        )
+        with contextlib.suppress(chat_artifacts.ChatArtifactError):
+            chat_artifacts.remove(user_id, chat_id, item["id"])
+    return kept, text
 
 
 def _run_builtin(kind, arguments, chat_id, scope):
@@ -2472,6 +2524,7 @@ def _tool_data(user, body, allow_api=False):
         except chat_artifacts.ChatArtifactError as exc:
             return _err(str(exc))
         chat_artifacts.sync_chat(user.id, chat_id)  # only what this call writes is its output
+        before = chat_artifacts.file_snapshot(user.id, chat_id)
     started = time.monotonic()
     try:
         if server is None:
@@ -2501,7 +2554,12 @@ def _tool_data(user, body, allow_api=False):
         is_error, text = True, f"Tool artifact could not be stored: {exc}"
         output_artifacts = []
     if watch_files:
-        written = chat_artifacts.sync_chat(user.id, chat_id)  # also after a failed call
+        try:  # also after a failed call
+            chat_artifacts.adopt_new(user.id, chat_id, before)
+        except (OSError, chat_artifacts.ChatArtifactError) as exc:
+            current_app.logger.warning("chat files not adopted: %s", exc)
+        written = chat_artifacts.sync_chat(user.id, chat_id)
+        output_artifacts, text = _drop_duplicate_audio(user.id, chat_id, output_artifacts, written, text)
         output_artifacts = [*output_artifacts, *written]
         if written and chat_artifacts.storage_usage(user.id) > chat_artifacts.quota_bytes(user.id):
             text += "\n\nWarning: the user's chat file quota is exceeded. Delete files that are not needed."
