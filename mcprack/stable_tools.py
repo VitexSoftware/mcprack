@@ -21,6 +21,14 @@ CALL_READ = f"{NAMESPACE}__call_read_tool"
 CALL = f"{NAMESPACE}__call_tool"
 NAMES = (FIND, CALL_READ, CALL)
 
+# Sent with what find_tools found: a small model that only gets the names may
+# search again and again instead of calling one (vitex#452).
+HOW_TO_CALL = (
+    f"These tools are not run by {FIND}. To run one, call {CALL_READ} (tools with "
+    f'readOnlyHint true) or {CALL} (all others) with {{"name": "<its name>", '
+    f'"arguments": {{...}}}}.'
+)
+
 DEFAULT_LIMIT = 10
 MAX_LIMIT = 50
 _MAX_QUERY_WORDS = 20
@@ -39,7 +47,8 @@ _DEFINITIONS = (
         "name": FIND,
         "description": (
             "Search the tools this group has right now (they can change). "
-            "Use it when a tool you need is missing from your tool list."
+            f"Use it when a tool you need is missing from your tool list. "
+            f"It only searches: run what it finds with {CALL_READ} or {CALL}."
         ),
         "parameters": {
             "type": "object",

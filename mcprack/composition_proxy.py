@@ -611,6 +611,8 @@ def _aggregate_guard(server, backends, legacy=None, stable=False):
             [listable(tool) for tool in tools], query, min(limit, stable_tools.MAX_LIMIT)
         )
         payload = {
+            # first, so it is read before the long list
+            **({"how_to_call": stable_tools.HOW_TO_CALL} if found else {}),
             "tools": [stable_tools.describe(tool) for tool in found],
             "omitted": omitted,
             "unavailable": [

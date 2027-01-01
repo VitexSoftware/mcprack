@@ -189,6 +189,14 @@ def test_find_tools_returns_what_a_call_needs():
     assert found["omitted"] == 0 and found["unavailable"] == []
 
 
+def test_find_tools_says_how_to_run_what_it_found():
+    server = _server({"a_": _backend()})
+    answer = _find(server)
+    assert next(iter(answer)) == "how_to_call"
+    assert CALL_READ in answer["how_to_call"] and CALL in answer["how_to_call"]
+    assert "how_to_call" not in _find(server, query="nosuchword")
+
+
 def test_find_tools_counts_what_it_left_out():
     server = _server({"a_": _backend()})
     everything = _find(server, limit=50)

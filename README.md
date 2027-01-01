@@ -1290,7 +1290,7 @@ offers three that never change:
 
 | Tool | Annotations | What it does |
 |---|---|---|
-| `mcprack__find_tools` | read-only | Searches the tools the aggregate has now, by name and description (`query`, `server` = tool prefix, `limit`: default 10, at most 50). Returns name, description, `inputSchema` and annotations, how many matches were `omitted` and which servers were `unavailable`. |
+| `mcprack__find_tools` | read-only | Searches the tools the aggregate has now, by name and description (`query`, `server` = tool prefix, `limit`: default 10, at most 50). Returns name, description, `inputSchema` and annotations, how many matches were `omitted` and which servers were `unavailable`. When it finds something, `how_to_call` says to run it with one of the two tools below. |
 | `mcprack__call_read_tool` | read-only | Calls a tool (`name`, `arguments`) only if its server marks it `readOnlyHint: true` - a tool without the annotation counts as writing. |
 | `mcprack__call_tool` | destructive | Calls any tool of the aggregate. |
 
