@@ -274,6 +274,19 @@ def init_oauth(app):
                 "code_challenge_methods_supported": ["S256"],
             }
 
+        def generate_client_info(self, *args, **kwargs):
+            """Do not tell a public client a secret: authlib builds the
+            response from this dict before save_client() runs, and a client
+            that then uses the secret is refused with invalid_client."""
+            # The arguments differ between authlib releases (1.3 passes none),
+            # so the metadata is read from the Flask request.
+            info = super().generate_client_info(*args, **kwargs)
+            metadata = request.get_json(silent=True) or {}
+            if metadata.get("token_endpoint_auth_method", "none") == "none":
+                info.pop("client_secret", None)
+                info.pop("client_secret_expires_at", None)
+            return info
+
         def save_client(self, client_info, client_metadata, request):
             cfg = current_app.config
             metadata = dict(client_metadata or {})
@@ -286,11 +299,12 @@ def init_oauth(app):
             metadata.setdefault("grant_types", ["authorization_code", "refresh_token"])
             metadata.setdefault("response_types", ["code"])
             metadata.setdefault("token_endpoint_auth_method", "none")
-            # Public clients (token_endpoint_auth_method=none) must not keep a
-            # secret — authlib still generates one in client_info, discard it.
+            # Public clients (token_endpoint_auth_method=none) have no secret,
+            # see generate_client_info(); the columns still need a value.
             info = dict(client_info)
             if metadata.get("token_endpoint_auth_method") == "none":
                 info["client_secret"] = ""
+                info["client_secret_expires_at"] = 0
             client = OAuthClient(user_id=None, **info)
             client.set_client_metadata(metadata)
             db.session.add(client)

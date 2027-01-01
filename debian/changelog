@@ -15,6 +15,8 @@ mcprack (1.15.0-1) UNRELEASED; urgency=medium
   * Server groups page: own groups come first, members are shown with their
     names and can be added or removed on the card, servers without a group
     stay beside the groups. Refs vitex#439
+  * OAuth: a public client is no longer told a client secret when it registers.
+    Claude Code used that secret and its sign-in failed with invalid_client.
 
  -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 31 Dec 2026 20:00:00 +0100
 

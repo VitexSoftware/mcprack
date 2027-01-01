@@ -137,6 +137,41 @@ def test_too_many_redirect_uris_are_refused(oauth_client):
     assert _register(oauth_client, [f"http://localhost:{i}/cb" for i in range(1, 12)]).status_code == 400
 
 
+# --- public clients get no secret -----------------------------------------------------
+
+
+def _register_raw(client, **extra):
+    return client.post("/oauth/register", json={"client_name": "c", "redirect_uris": [CALLBACK], **extra})
+
+
+@pytest.mark.parametrize("extra", [{"token_endpoint_auth_method": "none"}, {}])
+def test_a_public_client_is_not_told_a_secret(oauth_client, extra):
+    """1 Jan 2027: the response carried a generated secret while the stored
+    client had none. Claude Code then failed its sign-in: a client that uses
+    that secret at the token endpoint is refused with invalid_client."""
+    resp = _register_raw(oauth_client, **extra)
+
+    assert resp.status_code == 201
+    assert "client_secret" not in resp.get_json()
+    assert "client_secret_expires_at" not in resp.get_json()
+    assert not OAuthClient.query.one().client_secret
+
+
+@pytest.mark.parametrize("method", ["client_secret_post", "client_secret_basic"])
+def test_a_confidential_client_can_use_the_secret_it_was_told(oauth_client, method):
+    info = _register_raw(oauth_client, token_endpoint_auth_method=method).get_json()
+    data = {"grant_type": "authorization_code", "code": "bogus", "redirect_uri": CALLBACK, "code_verifier": "a" * 50}
+    auth = None
+    if method == "client_secret_post":
+        data.update(client_id=info["client_id"], client_secret=info["client_secret"])
+    else:
+        auth = (info["client_id"], info["client_secret"])
+
+    resp = oauth_client.post("/oauth/token", data=data, auth=auth)
+
+    assert resp.get_json()["error"] == "invalid_grant"  # authenticated; only the code is wrong
+
+
 # --- registration cap and pruning --------------------------------------------------
 
 
