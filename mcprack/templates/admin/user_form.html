@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ _('Edit user') if user else _('New user') }} — mcprack{% endblock %}
 {% block content %}
 <section class="section user-edit">
@@ -12,8 +13,8 @@
           <code>{{ user.username }}</code>
           <span class="badge {{ 'badge-http' if user.auth_type == 'ldap' else 'badge-stdio' }}">{{ user.auth_type | upper }}</span>
           {% if user.is_admin %}<span class="badge badge-admin">{{ _('Admin') }}</span>{% endif %}
-          {% if user.is_active %}<span class="badge badge-success">✓ {{ _('Active') }}</span>{% else %}<span class="badge badge-error">{{ _('Disabled') }}</span>{% endif %}
-          {% if user.totp_enabled %}<span class="badge badge-success">🔐 {{ _('2FA') }}</span>{% endif %}
+          {% if user.is_active %}<span class="badge badge-success">{{ icon('check') }} {{ _('Active') }}</span>{% else %}<span class="badge badge-error">{{ _('Disabled') }}</span>{% endif %}
+          {% if user.totp_enabled %}<span class="badge badge-success">{{ icon('lock') }} {{ _('2FA') }}</span>{% endif %}
         </div>
         {% if user.config_template %}
         <p class="text-muted m-0">{{ _('Last based on template: %(label)s', label=user.config_template.label) }}</p>
@@ -21,7 +22,7 @@
       </div>
     </div>
     {% else %}
-    <h1>👤 {{ _('Create local user') }}</h1>
+    <h1>{{ _('Create local user') }}</h1>
     {% endif %}
     <a href="{{ url_for('admin.users_list') }}" class="btn btn-secondary">← {{ _('Users') }}</a>
   </div>
@@ -83,7 +84,7 @@
 
       {% if user and saved_chats %}
       <div class="form-card">
-        <h2 class="form-card-title">💬 {{ _('Saved chats') }}</h2>
+        <h2 class="form-card-title">{{ _('Saved chats') }}</h2>
         <ul class="admin-saved-chats">
           {% for saved in saved_chats %}
           <li>
@@ -105,7 +106,7 @@
 
       {% if user %}
       <div class="form-card">
-        <h2 class="form-card-title">🔧 {{ _('Server access &amp; config selection') }}</h2>
+        <h2 class="form-card-title">{{ _('Server access &amp; config selection') }}</h2>
         <p class="form-card-description">{{ _('Allow or deny each server for this user, and tick which allowed servers should actually be included in their generated config — the admin decides this on their behalf, no login required.') }}</p>
         {% if available_servers %}
         {% include '_server_filters.html' %}
@@ -150,7 +151,7 @@
                 </td>
                 <td>
                   <a href="{{ url_for('admin.user_override', user_id=user.id, server_id=server.id) }}" class="btn btn-sm btn-secondary">
-                    ✏️ {{ _('Edit values') }}{% if server.id in override_ids %} ({{ _('set') }}){% endif %}
+                    {{ icon('edit') }} {{ _('Edit values') }}{% if server.id in override_ids %} ({{ _('set') }}){% endif %}
                   </a>
                   {% if not server.allow_user_override %}
                   <br><small class="text-muted">{{ _('self-service override disabled — admin only') }}</small>
@@ -167,7 +168,7 @@
       </div>
 
       <div class="form-card">
-        <h2 class="form-card-title">📥 {{ _('Client configs') }}</h2>
+        <h2 class="form-card-title">{{ _('Client configs') }}</h2>
         <p class="form-card-description">{{ _("View or download this user's MCP client config directly — useful for users who never log in themselves.") }}</p>
         <div class="flex-gap-wrap">
           {% for client in clients %}
@@ -186,7 +187,7 @@
 
   {% if user and templates %}
   <div class="form-card mt-lg">
-    <h2 class="form-card-title">🧩 {{ _('Apply a configuration template') }}</h2>
+    <h2 class="form-card-title">{{ _('Apply a configuration template') }}</h2>
     <p class="form-card-description">{{ _('Replaces this user\'s access and selection with the template\'s. Individual credentials already set for this user are kept.') }}</p>
     <form method="post" action="{{ url_for('admin.user_apply_template', user_id=user.id) }}" class="flex-gap-wrap items-end">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -204,7 +205,7 @@
 
   {% if user %}
   <div class="form-card mt-lg">
-    <h2 class="form-card-title">🛡️ {{ _('Security') }}</h2>
+    <h2 class="form-card-title">{{ _('Security') }}</h2>
     <p class="form-card-description">
       {% if user.totp_enabled %}{{ _('Two-factor authentication is on for this user.') }}{% else %}{{ _('Two-factor authentication is off for this user.') }}{% endif %}
     </p>

@@ -1,26 +1,21 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ _('MCP Servers') }} — {{ _('Admin') }} — mcprack{% endblock %}
 {% from "_mascot.html" import empty_state %}
+{% from "_page_header.html" import page_header %}
 {% block content %}
 
 <section class="section">
-  <h1>🔧 {{ _('MCP Server Registry') }}</h1>
-  <p class="text-muted">{{ _('Manage MCP servers available in your catalog. Register new servers, check their health status, and manage credentials.') }}</p>
-
-  <div class="flex-gap-wrap mb-lg">
-    <a href="{{ url_for('admin.server_new') }}" class="btn btn-primary">
-      ➕ {{ _('Register New Server') }}
-    </a>
+  {% call page_header(_('MCP Server Registry'), _('Manage MCP servers available in your catalog. Register new servers, check their health status, and manage credentials.')) %}
+    <a href="{{ url_for('admin.server_new') }}" class="btn btn-primary">{{ icon('plus') }} {{ _('Register New Server') }}</a>
     <form method="post" action="{{ url_for('admin.servers_autodetect') }}" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="btn btn-secondary">
-        {{ _('Autodetect Local Servers') }}
-      </button>
+      <button type="submit" class="btn btn-secondary">{{ _('Autodetect Local Servers') }}</button>
     </form>
-  </div>
+  {% endcall %}
 
   <div class="card-tertiary mb-lg">
-    <p class="m-0"><strong>ℹ️ {{ _('Autodetect:') }}</strong> {{ _("Scans this machine for Claude Desktop config, running mcp-rack-* proxies, and known MCP binaries on PATH. Registers any servers not already in the catalog. Only command and args are imported—you'll need to set default credentials.") }}</p>
+    <p class="m-0"><strong>{{ icon('info') }} {{ _('Autodetect:') }}</strong> {{ _("Scans this machine for Claude Desktop config, running mcp-rack-* proxies, and known MCP binaries on PATH. Registers any servers not already in the catalog. Only command and args are imported—you'll need to set default credentials.") }}</p>
   </div>
 
   <div class="table-scroll">
@@ -58,27 +53,27 @@
           <td>
             {% set user_count = usage_counts.get(server.id, 0) %}
             <span class="badge badge-users" title="{{ _('%(n)d user(s) have this server selected in their config', n=user_count) }}">
-              &#128101; {{ user_count }}
+              {{ icon('users') }} {{ user_count }}
             </span>
           </td>
           <td>
             {% if not h.get('reachable', True) %}
               <span class="badge badge-error" title="{% if server.transport == 'stdio' %}{{ _('Command not found on PATH') }}{% else %}{{ _('Host/port not reachable') }}{% endif %}">
-                &#9888; {{ _("won't start") if server.transport == "stdio" else _("unreachable") }}
+                {{ icon('warning') }} {{ _("won't start") if server.transport == "stdio" else _("unreachable") }}
               </span>
             {% endif %}
             {% if h.get('missing_credentials') %}
               <span class="badge badge-warning" title="{{ _('Missing in Vaultwarden: %(keys)s', keys=h['missing_credentials'] | join(', ')) }}">
-                &#128273; {{ _('missing: %(keys)s', keys=h['missing_credentials'] | join(', ')) }}
+                {{ icon('key') }} {{ _('missing: %(keys)s', keys=h['missing_credentials'] | join(', ')) }}
               </span>
             {% endif %}
             {% if h.get('missing_required') %}
               <span class="badge badge-warning" title="{{ _('No admin default value set — a user can only use this server if allow_user_override lets them supply their own.') }}">
-                &#9888; {{ _('%(n)d required value(s) missing', n=h['missing_required'] | length) }}
+                {{ icon('warning') }} {{ _('%(n)d required value(s) missing', n=h['missing_required'] | length) }}
               </span>
             {% endif %}
             {% if h.get('reachable', True) and not h.get('missing_credentials') and not h.get('missing_required') %}
-              <span class="badge badge-success">✓ {{ _('ok') }}</span>
+              <span class="badge badge-success">{{ icon('check') }} {{ _('ok') }}</span>
             {% endif %}
           </td>
           <td class="nowrap">
@@ -87,7 +82,7 @@
             <form class="inline" method="post" action="{{ url_for('admin.server_test_stdio', server_id=server.id) }}">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button type="submit" class="btn btn-sm btn-secondary" title="{{ _("Actually start the command briefly to catch runtime-broken registrations (e.g. a missing dependency) that 'file exists and is executable' alone can't.") }}">
-                🩺 {{ _('Test') }}
+                {{ icon('pulse') }} {{ _('Test') }}
               </button>
             </form>
             {% endif %}

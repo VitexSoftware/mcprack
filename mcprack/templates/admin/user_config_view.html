@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ filename }} — {{ _('for %(name)s', name=target_user.display_name) }} — mcprack{% endblock %}
 {% block content %}
 
@@ -18,7 +19,7 @@
       {{ _('Copy to clipboard') }}
     </button>
     <a href="{{ url_for('admin.user_config_download', user_id=target_user.id, client=client) }}" class="btn btn-secondary" download>
-      ⬇️ {{ _('Download File') }}
+      {{ icon('download') }} {{ _('Download File') }}
     </a>
     <a href="{{ url_for('admin.user_edit', user_id=target_user.id) }}" class="btn btn-secondary">
       ← {{ _('Back to %(username)s', username=target_user.username) }}
@@ -26,7 +27,7 @@
   </div>
 
   <div id="copy-status" class="success-flash">
-    ✓ {{ _('Copied to clipboard!') }}
+    {{ icon('check') }} {{ _('Copied to clipboard!') }}
   </div>
 </section>
 

@@ -1,0 +1,25 @@
+{# Stroke icons on a 24x24 grid, drawn in currentColor. They are decorative:
+   put the meaning in the text next to them, or pass `label` when the icon
+   stands alone. static/icons.js holds the subset used by scripts. #}
+{% set ICONS = {
+  'plus': 'M12 5v14M5 12h14',
+  'check': 'M5 13l4 4L19 7',
+  'x': 'M6 6l12 12M18 6L6 18',
+  'warning': 'M12 4l9 16H3zM12 10v4M12 17h.01',
+  'info': 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 8h.01',
+  'clock': 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2',
+  'download': 'M12 4v11M8 11l4 4 4-4M5 20h14',
+  'upload': 'M12 20V9M8 13l4-4 4 4M5 4h14',
+  'edit': 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
+  'lock': 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
+  'shield': 'M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z',
+  'users': 'M16 20v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 20v-1a4 4 0 0 0-3-3.9',
+  'key': 'M15 7a4 4 0 1 1-3.5 6L4 20.5V17h3v-3h3l1.5-1.5A4 4 0 0 1 15 7z',
+  'pulse': 'M3 12h4l3-8 4 16 3-8h4',
+  'link': 'M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1',
+  'search': 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
+  'star': 'M12 4l2.5 5 5.5.8-4 3.9.9 5.5L12 16.6l-4.9 2.6.9-5.5-4-3.9 5.5-.8z',
+} %}
+{% macro icon(name, size=16, label=None) -%}
+<svg class="icon icon-{{ name }}" viewBox="0 0 24 24" width="{{ size }}" height="{{ size }}" {% if label %}role="img" aria-label="{{ label }}"{% else %}aria-hidden="true"{% endif %} focusable="false"><path d="{{ ICONS[name] }}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+{%- endmacro %}

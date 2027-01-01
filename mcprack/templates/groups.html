@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ _('Server groups') }}{% endblock %}
 {% from "_mascot.html" import empty_state %}
 {% macro server_chip(server, inactive=false, removable=false) %}
@@ -43,7 +44,7 @@
     {% endif %}
     {% if group.members %}
     {% set url = group.aggregate_url_signed or group.aggregate_url %}
-    <button type="button" class="btn btn-secondary group-url-copy" data-url="{{ url }}" data-t-copied="{{ _('Copied') }} ✓" aria-live="polite">{{ _('Copy URL') }}</button>
+    <button type="button" class="btn btn-secondary group-url-copy" data-url="{{ url }}" data-t-copied="{{ _('Copied') }}" aria-live="polite">{{ _('Copy URL') }}</button>
     {% endif %}
     {% if group.editable %}
     <button type="button" class="btn btn-secondary group-edit-open" data-group-id="{{ group.id }}">{{ _('Edit') }}</button>
@@ -76,7 +77,7 @@
      data-t-confirm-empty="{{ _('This is the last server of the group “%(name)s”. Delete the group together with its aggregate URL?', name='{name}') }}">
   <div class="group-card-head">
     <h1>{{ _('Server groups') }}</h1>
-    <button type="button" id="group-new" class="btn btn-primary">+ {{ _('New group') }}</button>
+    <button type="button" id="group-new" class="btn btn-primary">{{ icon('plus') }} {{ _('New group') }}</button>
   </div>
   <p class="groups-lead">{{ _('Build groups of MCP servers and choose which servers belong to each one. Every group has its own URL for your AI client.') }}</p>
   <details class="group-help text-sm">

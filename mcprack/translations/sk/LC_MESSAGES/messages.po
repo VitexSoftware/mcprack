@@ -6130,3 +6130,6 @@ msgstr ""
 
 msgid "New test chat"
 msgstr "Nový testovací chat"
+
+msgid "Remove this row"
+msgstr "Odstrániť tento riadok"

@@ -1,15 +1,13 @@
 {% extends "base.html" %}
 {% block title %}{{ _('MCP servers') }} — mcprack{% endblock %}
 {% from "_mascot.html" import empty_state %}
+{% from "_page_header.html" import page_header %}
 {% block content %}
 
-<section class="section">
-  <h1>{{ _('MCP servers') }}</h1>
-  <p class="text-muted">{{ _('Choose which permitted servers are available through your aggregate endpoint. Ask an administrator for access to other servers.') }}</p>
-</section>
-
-<p class="text-sm"><a href="{{ url_for('catalog.groups') }}">{{ _('Server groups') }}</a>
-  <span class="text-muted">— {{ _('named sets of servers with their own aggregate URL; they do not change your subscriptions.') }}</span></p>
+{% call page_header(_('MCP servers'), _('Choose which permitted servers are available through your aggregate endpoint. Ask an administrator for access to other servers.')) %}
+  <a class="btn btn-secondary" href="{{ url_for('catalog.groups') }}"
+     title="{{ _('named sets of servers with their own aggregate URL; they do not change your subscriptions.') }}">{{ _('Server groups') }}</a>
+{% endcall %}
 
 <section class="section">
   <div id="server-selection" data-csrf="{{ csrf_token() }}"

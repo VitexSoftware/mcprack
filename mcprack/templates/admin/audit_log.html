@@ -1,9 +1,10 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ _('Audit Log') }} — {{ _('Admin') }} — mcprack{% endblock %}
 {% block content %}
 
 <section class="section">
-  <h1>📜 {{ _('Audit Log') }}</h1>
+  <h1>{{ _('Audit Log') }}</h1>
   <p class="text-muted">
     {{ _('Append-only security audit trail — who did what, against which server, and whether it succeeded. Entries cannot be edited or deleted here.') }}
     {% if retention_days %}{{ _('Entries older than %(days)s days are archived and purged by the <code>flask audit-archive</code> CLI command.', days=retention_days) }}{% endif %}
@@ -72,9 +73,9 @@
           <td><code>{{ e.action }}</code></td>
           <td>
             {% if e.result == 'success' %}
-              <span class="badge badge-success">✓ {{ _('success') }}</span>
+              <span class="badge badge-success">{{ icon('check') }} {{ _('success') }}</span>
             {% else %}
-              <span class="badge badge-error" title="{{ e.error_code or '' }}">✗ {{ _('error') }}</span>
+              <span class="badge badge-error" title="{{ e.error_code or '' }}">{{ icon('x') }} {{ _('error') }}</span>
             {% endif %}
           </td>
           <td>{{ e.error_message or '—' }}</td>
@@ -82,7 +83,7 @@
           <td>{{ (e.duration_ms ~ ' ms') if e.duration_ms is not none else '—' }}</td>
           <td>
             {% if e.request_id %}
-            <a href="{{ url_for('admin.audit_log_request', request_id=e.request_id) }}" title="{{ e.request_id }}">🔗</a>
+            <a href="{{ url_for('admin.audit_log_request', request_id=e.request_id) }}" title="{{ e.request_id }}">{{ icon('link', label=_('Audit Trail for Request')) }}</a>
             {% else %}—{% endif %}
           </td>
         </tr>

@@ -927,7 +927,9 @@
     });
     row.appendChild(open);
     if (item.pinned) {
-      var pin = el('span', 'chat-session-pin', '★');
+      var pin = el('span', 'chat-session-pin');
+      pin.appendChild(mcprackIcon('star'));
+      pin.setAttribute('role', 'img');
       pin.title = d.tPinnedTitle;
       pin.setAttribute('aria-label', d.tPinnedTitle);
       row.appendChild(pin);

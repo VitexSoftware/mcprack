@@ -17,7 +17,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const serverId = btn.dataset.serverId;
       const serverName = btn.dataset.serverName;
 
-      modalTitle.textContent = `🔍 ${serverName} — Tools & Resources`;
+      modalTitle.textContent = `${serverName} — Tools & Resources`;
       modalContent.innerHTML = '<p class="text-muted">Loading capabilities…</p>';
       modal.showModal();
 

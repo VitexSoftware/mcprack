@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ info.title }} — mcprack{% endblock %}
 {% block content %}
 <section class="section server-page">
@@ -221,7 +222,7 @@
     {% endif %}
 
     <div class="form-card">
-      <h2 class="form-card-title">ℹ️ {{ _('What it does') }}</h2>
+      <h2 class="form-card-title">{{ icon('info') }} {{ _('What it does') }}</h2>
       {% if info.summary %}<p class="lead">{{ info.summary }}</p>{% endif %}
       {% for block in info.description %}
         {% if block is string %}
@@ -315,8 +316,8 @@
         </dd>
         <dt>{{ _('Metadata sources') }}</dt>
         <dd>
-          manifest: {% if info.manifest_format == 'server.json' %}server.json ✓{% elif info.manifest_format %}{{ info.manifest_format }} ({{ _('only lhm.plugin.json found — add server.json') }}){% else %}✗{% endif %} ·
-          AppStream: {{ '✓' if info.has_appstream else '✗' }}
+          manifest: {% if info.manifest_format == 'server.json' %}server.json {{ icon('check') }}{% elif info.manifest_format %}{{ info.manifest_format }} ({{ _('only lhm.plugin.json found — add server.json') }}){% else %}{{ icon('x', label=_('no')) }}{% endif %} ·
+          AppStream: {{ icon('check', label=_('yes')) if info.has_appstream else icon('x', label=_('no')) }}
           {% if info.missing %}<br><small class="text-muted">{{ _('Missing information') }}: {{ info.missing | join(', ') }}</small>{% endif %}
         </dd>
       </dl>

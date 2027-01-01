@@ -8,7 +8,7 @@ function copyConnectorValue(value, button) {
   var originalLabel = button.textContent;
 
   function showCopied() {
-    button.textContent = "✓";
+    button.replaceChildren(mcprackIcon("check"));
     setTimeout(function () {
       button.textContent = originalLabel;
     }, 1500);

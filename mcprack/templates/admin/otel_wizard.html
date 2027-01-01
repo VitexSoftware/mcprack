@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ _('OTEL diagnostics') }} — mcprack{% endblock %}
 {% block content %}
 <h1>{{ _('OpenTelemetry diagnostics') }}</h1>
@@ -8,7 +9,7 @@
 
 <ol class="wizard">
   <li class="wizard-step wizard-{{ 'ok' if state.enabled else 'fail' if state.init_error else 'skipped' }}">
-    <span class="wizard-icon">{% if state.enabled %}&#10003;{% elif state.init_error %}&#10007;{% else %}&#8213;{% endif %}</span>
+    <span class="wizard-icon">{% if state.enabled %}{{ icon('check') }}{% elif state.init_error %}&#10007;{% else %}–{% endif %}</span>
     <div class="wizard-body">
       <div class="wizard-label">OTEL_ENABLED</div>
       <div class="wizard-detail">
@@ -25,7 +26,7 @@
   </li>
 
   <li class="wizard-step wizard-{{ 'ok' if state.endpoint else 'fail' if state.enabled else 'skipped' }}">
-    <span class="wizard-icon">{% if state.endpoint %}&#10003;{% else %}&#10007;{% endif %}</span>
+    <span class="wizard-icon">{% if state.endpoint %}{{ icon('check') }}{% else %}&#10007;{% endif %}</span>
     <div class="wizard-body">
       <div class="wizard-label">OTEL_EXPORTER_OTLP_ENDPOINT</div>
       <div class="wizard-detail">
@@ -35,7 +36,7 @@
   </li>
 
   <li class="wizard-step wizard-{{ 'warn' if state.protocol_fell_back else 'ok' if state.effective_protocol else 'skipped' }}">
-    <span class="wizard-icon">{% if state.protocol_fell_back %}&#9888;{% elif state.effective_protocol %}&#10003;{% else %}&#8213;{% endif %}</span>
+    <span class="wizard-icon">{% if state.protocol_fell_back %}{{ icon('warning') }}{% elif state.effective_protocol %}{{ icon('check') }}{% else %}–{% endif %}</span>
     <div class="wizard-body">
       <div class="wizard-label">{{ _('Protocol') }}</div>
       <div class="wizard-detail">
@@ -55,7 +56,7 @@
   </li>
 
   <li class="wizard-step wizard-{{ 'ok' if state.service_name else 'skipped' }}">
-    <span class="wizard-icon">{% if state.service_name %}&#10003;{% else %}&#8213;{% endif %}</span>
+    <span class="wizard-icon">{% if state.service_name %}{{ icon('check') }}{% else %}–{% endif %}</span>
     <div class="wizard-body">
       <div class="wizard-label">{{ _('Service name') }}</div>
       <div class="wizard-detail"><code>{{ state.service_name }}</code></div>
@@ -70,7 +71,7 @@
   <form method="post" action="{{ url_for('admin.otel_wizard_test') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button type="submit" class="btn btn-primary" {{ "disabled" if not state.enabled else "" }}>
-      🔭 {{ _('Send test span + metric') }}
+      {{ icon('pulse') }} {{ _('Send test span + metric') }}
     </button>
   </form>
   {% if not state.enabled %}

@@ -1,3 +1,4 @@
+{% from "_icons.html" import icon %}
 {#
   Shared markup for the two per-user override editors: the user's own
   /override/<id> page and the admin's /admin/users/<uid>/override/<sid>.
@@ -10,7 +11,7 @@
   <div class="known-keys-card mb-lg">
     <div class="known-keys-header">
       <div class="known-keys-title">
-        <strong>💡 {{ _('Available configuration keys') }}</strong>
+        <strong>{{ icon('info') }} {{ _('Available configuration keys') }}</strong>
         <span class="text-muted text-xs">({{ _('Click "+ Add" to override or prefill a key') }})</span>
       </div>
     </div>
@@ -24,10 +25,10 @@
               <span class="badge-tag badge-tag-required" title="{{ _('Required variable') }}">{{ _('required') }}</span>
             {% endif %}
             {% if item.sensitive %}
-              <span class="badge-tag badge-tag-secret" title="{{ _('Sensitive value / secret') }}">🔒 {{ _('secret') }}</span>
+              <span class="badge-tag badge-tag-secret" title="{{ _('Sensitive value / secret') }}">{{ icon('lock') }} {{ _('secret') }}</span>
             {% endif %}
             {% if item.admin_defined %}
-              <span class="badge-tag badge-tag-admin" title="{{ _('Configured by administrator') }}">🛡️ {{ _('admin') }}</span>
+              <span class="badge-tag badge-tag-admin" title="{{ _('Configured by administrator') }}">{{ icon('shield') }} {{ _('admin') }}</span>
             {% endif %}
           </div>
         </div>
@@ -39,7 +40,7 @@
         {% endif %}
         <div class="known-key-action">
           <button type="button" class="btn btn-sm btn-secondary" data-add-known-key="{{ item.key }}">
-            ➕ {{ _('Add') }}
+            {{ icon('plus') }} {{ _('Add') }}
           </button>
         </div>
       </div>
@@ -53,10 +54,10 @@
     <div class="override-toolbar mb-md flex-gap flex-between">
       <div class="flex-gap">
         <button type="button" class="btn btn-secondary add-override-row-btn">
-          ➕ {{ _('Add variable') }}
+          {{ icon('plus') }} {{ _('Add variable') }}
         </button>
         <label class="btn btn-secondary cursor-pointer m-0">
-          📥 {{ _('Import .env file') }}
+          {{ icon('upload') }} {{ _('Import .env file') }}
           <input type="file" class="hidden" data-override-import-input accept=".env,text/plain">
         </label>
       </div>

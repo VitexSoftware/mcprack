@@ -1,0 +1,12 @@
+{# Page title, one-line description and the page's main actions on the right.
+   Actions come from a {% call %} block:
+     {% call page_header(_('Users')) %}<a class="btn btn-primary" …>…</a>{% endcall %} #}
+{% macro page_header(title, lead=None) -%}
+<div class="page-head">
+  <div class="page-head-text">
+    <h1>{{ title }}</h1>
+    {% if lead %}<p class="page-lead">{{ lead }}</p>{% endif %}
+  </div>
+  {% if caller %}<div class="page-actions">{{ caller() }}</div>{% endif %}
+</div>
+{%- endmacro %}

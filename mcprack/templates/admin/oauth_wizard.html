@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ _('OAuth diagnostics') }} — mcprack{% endblock %}
 {% block content %}
 <h1>{{ _('MCP OAuth diagnostics') }}</h1>
@@ -8,7 +9,7 @@
 
 <ol class="wizard">
   <li class="wizard-step wizard-{{ 'ok' if state.enabled else 'skipped' }}">
-    <span class="wizard-icon">{% if state.enabled %}&#10003;{% else %}&#8213;{% endif %}</span>
+    <span class="wizard-icon">{% if state.enabled %}{{ icon('check') }}{% else %}–{% endif %}</span>
     <div class="wizard-body">
       <div class="wizard-label">OAUTH_ENABLED</div>
       <div class="wizard-detail">
@@ -22,7 +23,7 @@
   </li>
 
   <li class="wizard-step wizard-{{ 'ok' if state.public_base_url else 'fail' if state.enabled else 'skipped' }}">
-    <span class="wizard-icon">{% if state.public_base_url %}&#10003;{% elif state.enabled %}&#10007;{% else %}&#8213;{% endif %}</span>
+    <span class="wizard-icon">{% if state.public_base_url %}{{ icon('check') }}{% elif state.enabled %}&#10007;{% else %}–{% endif %}</span>
     <div class="wizard-body">
       <div class="wizard-label">PUBLIC_BASE_URL</div>
       <div class="wizard-detail">
@@ -39,7 +40,7 @@
   </li>
 
   <li class="wizard-step wizard-{{ 'warn' if state.insecure_transport else 'ok' if state.enabled else 'skipped' }}">
-    <span class="wizard-icon">{% if state.insecure_transport %}&#9888;{% elif state.enabled %}&#10003;{% else %}&#8213;{% endif %}</span>
+    <span class="wizard-icon">{% if state.insecure_transport %}{{ icon('warning') }}{% elif state.enabled %}{{ icon('check') }}{% else %}–{% endif %}</span>
     <div class="wizard-body">
       <div class="wizard-label">OAUTH_ALLOW_INSECURE_TRANSPORT</div>
       <div class="wizard-detail">
@@ -54,7 +55,7 @@
 
   {% if state.enabled %}
   <li class="wizard-step wizard-ok">
-    <span class="wizard-icon">&#10003;</span>
+    <span class="wizard-icon">{{ icon('check') }}</span>
     <div class="wizard-body">
       <div class="wizard-label">{{ _('Discovery') }}</div>
       <div class="wizard-detail">

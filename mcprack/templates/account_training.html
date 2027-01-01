@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ _('Training mode') }} — mcprack{% endblock %}
 {% block content %}
 
@@ -19,7 +20,7 @@
 
   <div class="card mt-lg">
     {% if state.active %}
-    <p><span class="badge badge-success">✓ {{ _('Active') }}</span> {{ _('Consent given %(date)s.', date=state.consented_at[:10]) }}</p>
+    <p><span class="badge badge-success">{{ icon('check') }} {{ _('Active') }}</span> {{ _('Consent given %(date)s.', date=state.consented_at[:10]) }}</p>
     {% elif not state.allowed %}
     <p class="text-muted">{{ _('Training mode is not offered to your account.') }}</p>
     {% elif state.consented_version %}

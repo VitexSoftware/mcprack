@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block title %}{{ _('Overview') }} — mcprack{% endblock %}
+{% from "_page_header.html" import page_header %}
 {% block content %}
+
+{{ page_header(_('Overview')) }}
 
 {% if problems or decided %}
 <section class="section dash-attention" aria-labelledby="dash-attention-title">

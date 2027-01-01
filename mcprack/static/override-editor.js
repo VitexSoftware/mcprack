@@ -97,7 +97,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     var n = container.querySelectorAll('.env-row-missing').length;
     summary.hidden = n === 0;
-    summary.textContent = '⚠ ' + missingSummaryTemplate.replace('{n}', String(n));
+    summary.replaceChildren(mcprackIcon('warning'), ' ' + missingSummaryTemplate.replace('{n}', String(n)));
   }
 
   function refreshRowErrors() {
@@ -264,20 +264,20 @@ document.addEventListener('DOMContentLoaded', function () {
       statusBadge.classList.remove('status-inherited', 'status-overridden', 'status-custom');
       if (isAdmin) {
         if (isOverridden) {
-          statusBadge.textContent = '✏️ ' + overriddenBadgeText;
+          statusBadge.replaceChildren(mcprackIcon('edit'), ' ' + overriddenBadgeText);
           statusBadge.className = 'override-status-badge status-overridden';
           if (revertBtn) {
             revertBtn.hidden = false;
           }
         } else {
-          statusBadge.textContent = '🛡️ ' + inheritedBadgeText;
+          statusBadge.replaceChildren(mcprackIcon('shield'), ' ' + inheritedBadgeText);
           statusBadge.className = 'override-status-badge status-inherited';
           if (revertBtn) {
             revertBtn.hidden = true;
           }
         }
       } else {
-        statusBadge.textContent = '➕ ' + customBadgeText;
+        statusBadge.replaceChildren(mcprackIcon('plus'), ' ' + customBadgeText);
         statusBadge.className = 'override-status-badge status-custom';
         if (revertBtn) {
           revertBtn.hidden = true;
@@ -308,7 +308,8 @@ document.addEventListener('DOMContentLoaded', function () {
       var removeBtn = document.createElement('button');
       removeBtn.type = 'button';
       removeBtn.className = 'btn btn-sm btn-danger remove-override-btn';
-      removeBtn.textContent = '✕';
+      removeBtn.appendChild(mcprackIcon('x'));
+      removeBtn.setAttribute('aria-label', 'Remove this row');
       removeBtn.title = 'Remove this row';
       removeBtn.addEventListener('click', function () {
         wrap.remove();

@@ -80,7 +80,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var n = c.querySelectorAll('.env-row-missing').length;
     summary.hidden = n === 0;
     var template = c.dataset.missingSummary || '{n} required value(s) missing — the MCP server will not start until they are filled in.';
-    summary.textContent = '⚠ ' + template.replace('{n}', String(n));
+    summary.replaceChildren(mcprackIcon('warning'), ' ' + template.replace('{n}', String(n)));
   }
 
   function addEnvRow(containerId, sensitiveLabel, key, value, sensitive, required, requiredLabel, meta) {
@@ -134,7 +134,9 @@ document.addEventListener('DOMContentLoaded', function () {
     var removeButton = document.createElement('button');
     removeButton.type = 'button';
     removeButton.className = 'btn btn-sm btn-danger';
-    removeButton.textContent = '✕';
+    removeButton.appendChild(mcprackIcon('x'));
+    removeButton.title = 'Remove this row';
+    removeButton.setAttribute('aria-label', 'Remove this row');
     removeButton.addEventListener('click', function () {
       wrap.remove();
       updateMissingSummary(containerId);

@@ -1,10 +1,11 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ _('Proxy instances & subscriptions') }} — mcprack{% endblock %}
 {% from "_mascot.html" import empty_state %}
 {% block content %}
 
 <section class="section">
-  <h1>🔷 {{ _('Server subscriptions') }}</h1>
+  <h1>{{ _('Server subscriptions') }}</h1>
   <p class="text-muted">{{ _('Which users have selected which MCP servers, and whether a live per-user proxy instance is currently running for that pair.') }}</p>
 
   <div class="table-scroll">
@@ -25,7 +26,7 @@
           <td>{{ row.selected_at.strftime('%Y-%m-%d %H:%M') if row.selected_at else '—' }}</td>
           <td>
             {% if row.proxy_running %}
-              <span class="badge badge-success">✓ {{ _('running') }}</span>
+              <span class="badge badge-success">{{ icon('check') }} {{ _('running') }}</span>
             {% elif row.is_stdio_proxy_candidate %}
               <span class="badge badge-warning">{{ _('not started yet') }}</span>
             {% else %}
@@ -72,7 +73,7 @@
           <td>{{ row.port }}</td>
           <td>
             {% if row.running %}
-            <span class="badge badge-success">✓ {{ _('running') }}</span>
+            <span class="badge badge-success">{{ icon('check') }} {{ _('running') }}</span>
             {% else %}
             <span class="badge badge-warning">{{ _('stale') }}</span>
             {% endif %}

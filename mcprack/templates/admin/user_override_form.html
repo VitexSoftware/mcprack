@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% import "_override_editor.html" as override_editor with context %}
 {% block title %}{{ _('%(username)s — %(label)s configuration', username=target_user.username, label=server.label) }} — {{ _('Admin') }} — mcprack{% endblock %}
 {% block content %}
@@ -11,7 +12,7 @@
 
   {% if not server.allow_user_override %}
   <div class="card-tertiary mt-lg mb-lg">
-    <p class="m-0">ℹ️ {{ _('Self-service override is disabled for this server — this user could not set this themselves even if they logged in. As an admin, you can still set it here.') }}</p>
+    <p class="m-0">{{ icon('info') }} {{ _('Self-service override is disabled for this server — this user could not set this themselves even if they logged in. As an admin, you can still set it here.') }}</p>
   </div>
   {% endif %}
 

@@ -13,7 +13,7 @@
     var btn = document.querySelector('.sidebar-toggle');
     var scrim = document.querySelector('.sidebar-scrim');
     if (!btn) { return; }
-    var mobile = window.matchMedia('(max-width: 800px)');
+    var mobile = window.matchMedia('(max-width: 768px)');
 
     btn.addEventListener('click', function () {
       if (mobile.matches) {

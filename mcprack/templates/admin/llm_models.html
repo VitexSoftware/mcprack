@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ _('LLM models') }} — mcprack{% endblock %}
 {% block content %}
 
@@ -50,7 +51,7 @@
       <tbody>
         {% for m in models %}
         <tr>
-          <td><code>{{ m.alias }}</code>{% if m.is_default %} ★{% endif %}</td>
+          <td><code>{{ m.alias }}</code>{% if m.is_default %} {{ icon('star', 14, _('default')) }}{% endif %}</td>
           <td>{{ m.provider or 'local' }}{% if m.provider and m.provider not in upstreams %} <span class="badge badge-warning">{{ _('not configured') }}</span>{% endif %}</td>
           <td><code>{{ m.upstream_model }}</code></td>
           <td>
