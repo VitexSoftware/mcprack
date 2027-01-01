@@ -42,7 +42,7 @@ def test_single_model_has_no_picker_and_no_reasoning_by_default(client, erin):  
     assert 'id="chat-model"' not in html and 'id="chat-model-name"' in html
     assert _models(html) == [{"id": "qwen", "name": "qwen", "reasoning": [], "thinking_toggle": False,
                               "efforts": [], "context_window": None, "price_input": 0.0,
-                              "price_output": 0.0}]
+                              "price_output": 0.0, "local": True}]
     client.post("/chat/api/complete", json=HI)
     payload = erin["calls"]["llm"][-1]
     assert "reasoning_effort" not in payload and "chat_template_kwargs" not in payload

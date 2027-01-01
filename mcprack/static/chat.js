@@ -96,6 +96,26 @@
     } catch (e) { /* keep the URL */ }
   }
   if (presetSelect) presetSelect.value = activePreset;
+  // "Test in a new chat" from a server's page: this chat has that server only,
+  // and the page says itself whether one of its tools really ran.
+  var diagnosis = null;
+  var onlyOption = null;
+  try { diagnosis = JSON.parse(d.diagnosis || 'null'); } catch (e) { diagnosis = null; }
+  if (diagnosis) {
+    activePreset = '';
+    chatServers = [diagnosis.server_id];
+    if (presetSelect) {
+      onlyOption = document.createElement('option');
+      onlyOption.value = 'only';
+      onlyOption.textContent = d.tOnlyServer;
+      presetSelect.appendChild(onlyOption);
+      presetSelect.value = 'only';
+    }
+  }
+  function dropOnlyOption() {
+    if (onlyOption) { onlyOption.remove(); onlyOption = null; }
+  }
+  function shownPreset() { return onlyOption ? 'only' : activePreset; }
   // ids of the active group, or null when all the user's servers are in play
   function scopeIds() {
     var preset = activePreset ? findPreset(activePreset) : null;
@@ -808,6 +828,8 @@
         chatServers = Array.isArray(chat.servers) ? chat.servers : null;
       }
       try { window.localStorage.setItem(PRESET_KEY, activePreset); } catch (e) { /* private mode */ }
+      dropOnlyOption();
+      diagnosis = null;
       if (presetSelect) presetSelect.value = activePreset;
       // The servers this chat had left out come back with it.
       excluded = {};
@@ -1283,6 +1305,9 @@
     var card = toolCard(call, meta, new Date().toISOString());
     return new Promise(function (resolve) {
       function finish(text, isError, items) {
+        if (diagnosis && !isError && meta && meta.server_id === diagnosis.server_id) {
+          diagnosis.tool = meta.tool_name || call.function.name;
+        }
         setToolRunning(card, false);
         showResult(card, text, isError, items);
         (items || []).forEach(function (item) { addArtifact(item); });
@@ -1397,7 +1422,15 @@
         log.appendChild(thought); scroll();
       }
       if (msg.content) setHtml(bubble('assistant', msg.content, msg.created_at), res.content_html);
-      if (!msg.tool_calls || !msg.tool_calls.length) return null;
+      if (!msg.tool_calls || !msg.tool_calls.length) {
+        if (diagnosis) {
+          bubble('note', diagnosis.tool
+            ? d.tDiagnosisOk.replace('{tool}', diagnosis.tool)
+            : d.tDiagnosisFailed);
+          diagnosis = null;
+        }
+        return null;
+      }
       // one after another, in the order the model asked
       return msg.tool_calls.reduce(function (p, call) {
         return p.then(function () {
@@ -1818,6 +1851,7 @@
     clearTimeout(saveTimer);
     saveTimer = null;
     toolServers = null;
+    diagnosis = null;
     syncUrl();
     persist();
     resetUsage();
@@ -1935,6 +1969,8 @@
   function applyPreset(value, summarized) {
     activePreset = value;
     chatServers = null;
+    diagnosis = null;
+    dropOnlyOption();
     try { window.localStorage.setItem(PRESET_KEY, value); } catch (e) { /* private mode */ }
     excluded = {};
     save(EXCLUDED_KEY, '[]');
@@ -1948,18 +1984,18 @@
   if (presetSelect) {
     presetSelect.addEventListener('change', function () {
       var next = presetSelect.value;
-      if (next === activePreset) return;
+      if (next === shownPreset()) return;
       var hasConversation = messages.some(function (m) { return m.role !== 'note'; });
       if (!hasConversation) { applyPreset(next, false); return; }
       var target = findPreset(next);
       if (send.disabled || !window.confirm(d.tSwitchConfirm.replace('{name}', target ? target.name : d.tAllServers))) {
-        presetSelect.value = activePreset;
+        presetSelect.value = shownPreset();
         return;
       }
       presetSelect.disabled = true;
       compactChat().then(function (ok) {
         presetSelect.disabled = false;
-        if (ok) applyPreset(next, true); else presetSelect.value = activePreset;
+        if (ok) applyPreset(next, true); else presetSelect.value = shownPreset();
       });
     });
   }
@@ -2102,4 +2138,9 @@
   loadHistory().catch(function (err) { bubble('error', err.message); });
   scheduleContext();
   input.focus();
+  if (diagnosis) {
+    excluded = {};
+    input.value = diagnosis.prompt;
+    form.requestSubmit();
+  }
 })();

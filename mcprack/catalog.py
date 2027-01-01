@@ -24,6 +24,7 @@ from flask import (
     request,
     Response,
     send_file,
+    session,
     url_for,
 )
 from flask_login import current_user, login_required
@@ -1067,8 +1068,15 @@ def server_page(server_uuid):
             .order_by(User.username.asc())
             .all()
         )
+    from . import chat  # lazily: chat imports this module
+
+    usable = server.enabled and permission_allowed and selected
+    chat_models = chat.local_models() if usable and configured is not False else []
     return render_template(
         "server_page.html",
+        server_groups=chat.groups_with(current_user, server.id),
+        can_add_group=usable,
+        test_chat_models=chat_models,
         server=server,
         info=server_info.describe(server),
         show_package_icon=_shows_package_icon(server),
@@ -1167,6 +1175,38 @@ def _page_server(server_uuid):
 
 def _back_to(server):
     return redirect(url_for("catalog.server_page", server_uuid=server.uuid))
+
+
+@bp.route("/server/<uuid:server_uuid>/group", methods=["POST"])
+@login_required
+def server_group_create(server_uuid):
+    """A new private group holding this server (the form on its page)."""
+    from . import chat  # lazily: chat imports this module
+
+    server = _page_server(server_uuid)
+    try:
+        group = chat.create_group(current_user, request.form.get("name", ""), [server.id])
+    except chat.ChatError as exc:
+        flash(str(exc), "error")
+    else:
+        flash(_("Group \"%(name)s\" was created.", name=group.name), "success")
+    return _back_to(server)
+
+
+@bp.route("/server/<uuid:server_uuid>/test-chat", methods=["POST"])
+@login_required
+def server_test_chat(server_uuid):
+    """Open a new chat with a local model and only this server, which starts
+    by asking the model to prove it can call the server's tools."""
+    from . import chat  # lazily: chat imports this module
+
+    server = _page_server(server_uuid)
+    models = [view["id"] for view in chat.local_models()]
+    model = request.form.get("model") or (models[0] if models else "")
+    if model not in models or server.id not in {s.id for s in _selected_enabled_allowed_servers(current_user)}:
+        abort(404)
+    session[chat.DIAGNOSIS_SESSION_KEY] = server.id
+    return redirect(url_for("chat.index", model=model, new=1, diagnose=1))
 
 
 @bp.route("/server/<uuid:server_uuid>/icon", methods=["POST"])

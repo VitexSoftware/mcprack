@@ -37,7 +37,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-from flask import Blueprint, current_app, g, jsonify, render_template, request, send_file, url_for
+from flask import Blueprint, current_app, g, jsonify, render_template, request, send_file, session, url_for
 from flask_babel import gettext as _
 from flask_login import current_user, login_required
 from markdown_it import MarkdownIt
@@ -226,11 +226,53 @@ def _chat_models():
             "context_window": llm.get("context_window"),
             "price_input": price_input,
             "price_output": price_output,
+            # runs on this installation's own hardware (not OpenRouter)
+            "local": llm.get("upstream_provider") != "openrouter",
         })
     return views
 
 
+def local_models():
+    """The local LLMs the current user may chat with, the default first."""
+    if not current_user.chat_allowed:
+        return []
+    return [view for view in _chat_models() if view["local"]]
+
+
+def groups_with(user, server_id):
+    """The server groups `user` can see that contain the server."""
+    return [preset for preset in _visible_presets(user) if server_id in preset.server_ids]
+
+
+def create_group(user, name, server_ids):
+    """A new private group of `user`'s own; ChatError when it is refused."""
+    if ChatPreset.query.filter_by(owner_id=user.id).count() >= MAX_PRESETS_PER_USER:
+        raise ChatError(f"you can keep at most {MAX_PRESETS_PER_USER} presets")
+    data = _preset_from_body({"name": name, "server_ids": server_ids, "scope": "private"}, user)
+    if ChatPreset.query.filter_by(owner_id=user.id, name=data["name"]).first():
+        raise ChatError("you already have a preset with this name")
+    preset = ChatPreset(owner_id=user.id)
+    _apply(preset, data)
+    db.session.add(preset)
+    db.session.commit()
+    _audit_preset("created", preset)
+    return preset
+
+
+def diagnostic_prompt(server):
+    """The first message of a test chat: it can only be answered well by a
+    model that really calls a tool of `server`."""
+    return _(
+        "Check that you can operate the tools of the MCP server \"%(server)s\". "
+        "Call one of its tools that only reads data and changes nothing, and wait for the result. "
+        "Then tell me which tool you called and what it returned, and end with the line "
+        "TOOLS OK, or TOOLS FAILED with the reason. Never answer from memory.",
+        server=server.label or server.name,
+    )
+
+
 REASONING_OFF = "off"
+DIAGNOSIS_SESSION_KEY = "chat_diagnostic"
 
 
 def _reasoning_choices(llm):
@@ -1024,8 +1066,18 @@ def index():
     chat_models = _chat_models()
     wanted_model = request.args.get("model") or ""
     initial_model = wanted_model if any(view["id"] == wanted_model for view in chat_models) else ""
+    # "Test in a new chat" on a server's page (catalog.server_test_chat): once
+    # only, and never from a link alone, as it makes the model call tools.
+    diagnosis = None
+    if request.args.get("diagnose") == "1":
+        wanted_server = session.pop(DIAGNOSIS_SESSION_KEY, None)
+        server = next((s for s in subscribed if s.id == wanted_server), None)
+        if server is not None and initial_model:
+            diagnosis = {"server_id": server.id, "label": server.label or server.name,
+                         "prompt": diagnostic_prompt(server)}
     return render_template(
         "chat.html",
+        diagnosis=diagnosis,
         chat_models=chat_models,
         initial_model=initial_model,
         model_unavailable=bool(wanted_model) and not initial_model,

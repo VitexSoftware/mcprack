@@ -99,6 +99,59 @@
       {% endif %}
     </div>
 
+    {% if server_groups or can_add_group %}
+    <div class="form-card" id="server-groups">
+      <h2 class="form-card-title">{{ _('Server groups') }}</h2>
+      {% if server_groups %}
+      <p class="form-card-description">{{ _('This server belongs to these groups:') }}</p>
+      <ul>
+        {% for group in server_groups %}
+        <li>
+          <a href="{{ url_for('catalog.groups', group=group.id) }}">{{ group.name }}</a>
+          {% if group.scope == 'all' %}<span class="badge badge-users">{{ _('Predefined') }}</span>
+          {% elif group.owner_id != current_user.id %}<span class="badge badge-users">{{ _('Shared with you') }}</span>{% endif %}
+          {% if not selected %}<span class="badge badge-warning" title="{{ _('A group only uses servers you subscribe to.') }}">{{ _('Inactive') }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="text-muted">{{ _('This server is not in any of your groups.') }}</p>
+      {% endif %}
+      {% if can_add_group %}
+      <form method="post" action="{{ url_for('catalog.server_group_create', server_uuid=server.uuid) }}" class="mt-md">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+          <label for="group_name"><span class="label-text">{{ _('Add to a new group') }}</span></label>
+          <input type="text" id="group_name" name="name" class="form-control" required maxlength="100" placeholder="{{ _('Group name') }}">
+        </div>
+        <button type="submit" class="btn btn-secondary">{{ _('Create group') }}</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% if test_chat_models %}
+    <div class="form-card" id="test-chat">
+      <h2 class="form-card-title">{{ _('Test with a local model') }}</h2>
+      <p class="form-card-description">{{ _('Opens a new chat with only this server and asks the model to call one of its tools. You approve the call; the chat then says whether the model really made it.') }}</p>
+      <form method="post" action="{{ url_for('catalog.server_test_chat', server_uuid=server.uuid) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if test_chat_models | length > 1 %}
+        <div class="form-group">
+          <label for="test_model"><span class="label-text">{{ _('Model') }}</span></label>
+          <select id="test_model" name="model" class="form-control">
+            {% for model in test_chat_models %}<option value="{{ model.id }}">{{ model.name }}</option>{% endfor %}
+          </select>
+        </div>
+        {% else %}
+        <input type="hidden" name="model" value="{{ test_chat_models[0].id }}">
+        <p class="text-sm">{{ _('Model') }}: <code>{{ test_chat_models[0].name }}</code></p>
+        {% endif %}
+        <button type="submit" class="btn btn-primary">{{ _('New test chat') }}</button>
+      </form>
+    </div>
+    {% endif %}
+
     {% if can_create_instance or instances %}
     <div class="form-card" id="instances">
       <h2 class="form-card-title">{{ _('More instances for you') }}</h2>

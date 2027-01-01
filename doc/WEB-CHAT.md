@@ -27,6 +27,21 @@ Skills are read-only guidance for the model. MCPrack does not execute skill
 files or give the model filesystem access. MCP tool permissions and approvals
 continue to be enforced independently of any selected skill.
 
+## Server groups and test chat on a server's page
+
+A server's page lists the server groups (your own, shared with you, or
+predefined) that contain it; a group is marked inactive when you do not
+subscribe to the server. **Create group** makes a new private group with this
+server.
+
+When a local LLM is available (a `local` gateway model, or the recommended LLM
+without the gateway) and you subscribe to the server, **New test chat** opens a
+chat with that model and only this server and sends a diagnostic prompt. Tool
+calls need your approval as usual. Under the final answer the chat says itself
+whether a tool of the server really returned a result, so the model's own claim
+is not taken for it. The prompt is sent only after the button is pressed, never
+from a link or a reload.
+
 ## Page layout
 
 The page fills the window: the conversation scrolls, the message box stays at

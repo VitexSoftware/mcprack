@@ -6058,3 +6058,75 @@ msgstr "Preddefinované a zdieľané"
 #: mcprack/templates/groups.html
 msgid "Drag a server into a group."
 msgstr "Presuňte server do skupiny."
+
+#, python-format
+msgid "Group \"%(name)s\" was created."
+msgstr "Skupina „%(name)s“ bola vytvorená."
+
+#, python-format
+msgid ""
+"Check that you can operate the tools of the MCP server \"%(server)s\". "
+"Call one of its tools that only reads data and changes nothing, and wait "
+"for the result. Then tell me which tool you called and what it returned, "
+"and end with the line TOOLS OK, or TOOLS FAILED with the reason. Never "
+"answer from memory."
+msgstr ""
+"Over, že vieš ovládať nástroje MCP servera „%(server)s“. Zavolaj jeden "
+"jeho nástroj, ktorý iba číta dáta a nič nemení, a počkaj na výsledok. "
+"Potom mi napíš, ktorý nástroj si zavolal a čo vrátil, a skonči riadkom "
+"TOOLS OK, alebo TOOLS FAILED s dôvodom. Nikdy neodpovedaj z pamäti."
+
+#, python-format
+msgid "Only %(server)s"
+msgstr "Iba %(server)s"
+
+#, python-brace-format
+msgid ""
+"Verified: the model called the tool {tool} of this server and got a "
+"result."
+msgstr "Overené: model zavolal nástroj {tool} tohto servera a dostal výsledok."
+
+msgid "Not verified: the model got no result from any tool of this server."
+msgstr "Neoverené: model nedostal výsledok zo žiadneho nástroja tohto servera."
+
+msgid "This server belongs to these groups:"
+msgstr "Tento server patrí do týchto skupín:"
+
+msgid "Predefined"
+msgstr "Preddefinovaná"
+
+msgid "Shared with you"
+msgstr "Zdieľaná s vami"
+
+msgid "A group only uses servers you subscribe to."
+msgstr "Skupina používa iba servery, ktoré odoberáte."
+
+msgid "Inactive"
+msgstr "Neaktívny"
+
+msgid "This server is not in any of your groups."
+msgstr "Tento server nie je v žiadnej z vašich skupín."
+
+msgid "Add to a new group"
+msgstr "Pridať do novej skupiny"
+
+msgid "Group name"
+msgstr "Názov skupiny"
+
+msgid "Create group"
+msgstr "Vytvoriť skupinu"
+
+msgid "Test with a local model"
+msgstr "Test s lokálnym modelom"
+
+msgid ""
+"Opens a new chat with only this server and asks the model to call one of "
+"its tools. You approve the call; the chat then says whether the model "
+"really made it."
+msgstr ""
+"Otvorí nový chat iba s týmto serverom a požiada model, aby zavolal "
+"niektorý jeho nástroj. Volanie schválite a chat potom povie, či ho model "
+"naozaj vykonal."
+
+msgid "New test chat"
+msgstr "Nový testovací chat"
