@@ -24,6 +24,7 @@ SCRIPT_SUFFIXES = (
     # Windows runs these on a double click.
     ".bat", ".cmd", ".com", ".exe", ".msi", ".scr", ".lnk", ".reg", ".hta",
     ".vbs", ".vbe", ".jse", ".wsf", ".wsh", ".psm1", ".psd1", ".pyw",
+    ".jar", ".cpl", ".msc", ".msp", ".pif", ".scf", ".sct", ".ws", ".vb", ".url", ".ps1xml",
 )
 _BUNDLE_PATH = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*){0,3}$")
 # SKILL.md can make an agent run programs by itself (Claude Code: hooks,
@@ -167,6 +168,7 @@ def _bundle_file(skill_dir: Path, path: Path):
     is_script = (
         relative.lower().startswith("scripts/")
         or executable
+        or content.startswith("#!")
         or relative.lower().endswith(SCRIPT_SUFFIXES)
         or (relative == "SKILL.md" and _is_active(content))
     )
