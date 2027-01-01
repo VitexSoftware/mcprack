@@ -19,7 +19,12 @@ MAX_SELECTED_SKILLS = 5
 MAX_BUNDLE_FILE_BYTES = 256 * 1024
 MAX_BUNDLE_BYTES = 1024 * 1024
 MAX_BUNDLE_FILES = 64
-SCRIPT_SUFFIXES = (".sh", ".py", ".js", ".ts", ".rb", ".pl", ".ps1")
+SCRIPT_SUFFIXES = (
+    ".sh", ".py", ".js", ".ts", ".rb", ".pl", ".ps1",
+    # Windows runs these on a double click.
+    ".bat", ".cmd", ".com", ".exe", ".msi", ".scr", ".lnk", ".reg", ".hta",
+    ".vbs", ".vbe", ".jse", ".wsf", ".wsh", ".psm1", ".psd1", ".pyw",
+)
 _BUNDLE_PATH = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*){0,3}$")
 # SKILL.md can make an agent run programs by itself (Claude Code: hooks,
 # allowed-tools, !`command` and ```! blocks). Such a file is a script.
@@ -160,7 +165,7 @@ def _bundle_file(skill_dir: Path, path: Path):
         return None
     executable = bool(info.st_mode & 0o111)
     is_script = (
-        relative.startswith("scripts/")
+        relative.lower().startswith("scripts/")
         or executable
         or relative.lower().endswith(SCRIPT_SUFFIXES)
         or (relative == "SKILL.md" and _is_active(content))
