@@ -4,7 +4,7 @@
 
 <section>
   <h1>{{ _('LLM usage') }}</h1>
-  <p class="text-muted">{{ _('Tokens and price (USD) of your calls to language models through this mcprack: the web chat and agents using your keys.') }}</p>
+  <p class="text-muted">{{ _('Tokens and price (USD) of your calls to language models through this mcprack (the web chat and agents using your keys) and of the images and videos you generated.') }}</p>
 
   <div class="card mt-lg">
     <form method="get" action="{{ url_for('account.usage') }}">
@@ -31,7 +31,7 @@
       <thead><tr>
         <th>{{ {'model': _('Model'), 'client': _('Client'), 'day': _('Day')}[group_by] }}</th>
         <th>{{ _('Calls') }}</th><th>{{ _('Input tokens') }}</th><th>{{ _('of which cached') }}</th>
-        <th>{{ _('Output tokens') }}</th><th>{{ _('Price (USD)') }}</th>
+        <th>{{ _('Output tokens') }}</th>{% if total.gpu_seconds %}<th>{{ _('GPU time (s)') }}</th>{% endif %}<th>{{ _('Price (USD)') }}</th>
       </tr></thead>
       <tbody>
       {% for row in rows %}
@@ -41,6 +41,7 @@
           <td>{{ '{:,}'.format(row.prompt_tokens) }}</td>
           <td>{{ '{:,}'.format(row.cached_tokens) }}</td>
           <td>{{ '{:,}'.format(row.completion_tokens) }}</td>
+          {% if total.gpu_seconds %}<td>{{ '%.1f'|format(row.gpu_seconds) }}</td>{% endif %}
           <td>{{ '%.4f'|format(row.cost_usd) }}</td>
         </tr>
       {% endfor %}
@@ -51,6 +52,7 @@
         <th>{{ '{:,}'.format(total.prompt_tokens) }}</th>
         <th>{{ '{:,}'.format(total.cached_tokens) }}</th>
         <th>{{ '{:,}'.format(total.completion_tokens) }}</th>
+        {% if total.gpu_seconds %}<th>{{ '%.1f'|format(total.gpu_seconds) }}</th>{% endif %}
         <th>{{ '%.4f'|format(total.cost_usd) }}</th>
       </tr></tfoot>
     </table>

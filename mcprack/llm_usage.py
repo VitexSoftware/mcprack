@@ -67,6 +67,7 @@ def summary(start, end, group_by="model", user_id=None):
         func.coalesce(func.sum(LlmUsage.cost_usd), 0.0),
         func.coalesce(func.sum(LlmUsage.upstream_cost_usd), 0.0),
         func.coalesce(func.sum(case((LlmUsage.billing_mode == "training", 1), else_=0)), 0),
+        func.coalesce(func.sum(case((LlmUsage.provider == "mcp", LlmUsage.duration_ms), else_=0)), 0),
     ).filter(LlmUsage.created_at >= start, LlmUsage.created_at < end)
     if group_by == "user":
         query = query.outerjoin(User, User.id == LlmUsage.user_id)
@@ -85,6 +86,8 @@ def summary(start, end, group_by="model", user_id=None):
             "upstream_cost_usd": round(float(row[6]), 6),
             # calls paid with data instead of money (training.py)
             "training_calls": int(row[7]),
+            # image and video generation (mcp_billing.py)
+            "gpu_seconds": round(float(row[8]) / 1000, 3),
         }
         for row in rows
     ]
@@ -92,12 +95,13 @@ def summary(start, end, group_by="model", user_id=None):
 
 def totals(rows):
     total = {"calls": 0, "prompt_tokens": 0, "cached_tokens": 0, "completion_tokens": 0, "cost_usd": 0.0,
-             "upstream_cost_usd": 0.0, "training_calls": 0}
+             "upstream_cost_usd": 0.0, "training_calls": 0, "gpu_seconds": 0.0}
     for row in rows:
         for name in total:
             total[name] += row[name]
     total["cost_usd"] = round(total["cost_usd"], 6)
     total["upstream_cost_usd"] = round(total["upstream_cost_usd"], 6)
+    total["gpu_seconds"] = round(total["gpu_seconds"], 3)
     return total
 
 

@@ -23,4 +23,5 @@ override_dh_install:
 # upgrade wait for a whole queued replay.
 override_dh_installsystemd:
 	dh_installsystemd mcprack.service mcprack.training-replay.timer \
+		mcprack.billing-settle.timer \
 		mcprack.llm-sync.timer mcprack.llm-price.timer

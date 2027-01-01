@@ -1,0 +1,9 @@
+[Unit]
+Description=Periodically bill uncollected mcprack generations
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target

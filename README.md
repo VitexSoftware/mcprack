@@ -419,6 +419,21 @@ see "Command-line administration" below) and to the same `/api/v1` REST API.
 For production use, prefer the Debian package below — it wires up gunicorn,
 systemd hardening, and dbconfig-common, none of which pip installs for you.
 
+## Billing image and video generation
+
+Set **Price per GPU second (USD)** on a server (Admin → Servers → edit, or
+`price_gpu_second` in `PUT /api/v1/admin/servers/<id>`) and generations made
+through it are charged by their run time. The server has to report the time
+in the tool result, as
+[mcp-server-invokeai](https://github.com/VitexSoftware/mcp-server-invokeai)
+does; other servers stay free. The charges show up with LLM usage (web "Usage"
+page, `/api/v1/me/llm/usage`, `mcprack_get_llm_usage`) with `gpu_seconds`.
+
+Each job is billed once, at the price valid when it was queued; failed and
+canceled jobs are not billed. Jobs whose result nobody fetched are collected by
+`mcprack billing settle` (the `mcprack.billing-settle.timer` unit). Users who
+can point a private instance at their own InvokeAI are charged there as well.
+
 ## Command-line administration
 
 Besides the web UI, users, MCP catalog servers, and per-server credentials

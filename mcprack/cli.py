@@ -1651,6 +1651,7 @@ def register_management_cli(app):
 
     app.cli.add_command(llm_cli)
     app.cli.add_command(training_cli)
+    app.cli.add_command(billing_cli)
 
 
 @server_cli.command("manifest-validate")
@@ -1674,6 +1675,19 @@ def server_manifest_validate(files):
 
 
 training_cli = AppGroup("training", help="Training mode (pay with data).")
+
+
+billing_cli = AppGroup("billing", help="Billing of image and video generation.")
+
+
+@billing_cli.command("settle")
+def billing_settle():
+    """Bill the finished generations whose result nobody collected."""
+    from . import mcp_billing
+
+    counts = mcp_billing.settle()
+    if any(counts.values()):
+        click.echo("billed {billed}, pending {pending}, expired {expired}".format(**counts))
 
 
 @training_cli.command("grant")

@@ -66,6 +66,7 @@ from .config_formats import (
     render_copilot_config,
     render_vibe_config,
 )
+from . import mcp_billing
 from .extensions import csrf, db
 from .urls import external_url
 from .models import (
@@ -185,6 +186,14 @@ def _parse_chat_token(token):
 
 def _chat_relay_url(user, server_id):
     return _external_proxy_url("catalog.user_proxy_mcp_chat", token=_make_chat_token(user, server_id), server_id=server_id)
+
+
+def settle_relay_url(user, server_id):
+    """The chat relay for mcp_billing.settle: works whether or not the user may
+    use the web chat."""
+    serializer = URLSafeTimedSerializer(_signing_keys(), salt=CHAT_TOKEN_SALT)
+    token = serializer.dumps({"u": user.id, "s": server_id, "v": user.token_version or 0, "b": 1})
+    return _external_proxy_url("catalog.user_proxy_mcp_chat", token=token, server_id=server_id)
 
 
 def _available_servers(user):
@@ -571,7 +580,11 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
                 silence_limit = _stream_silence_limit(conn)
                 user_id = getattr(g, "mcprack_relay_user_id", "?")  # the generator has no request context
 
+                billing = g.get("mcprack_billing") if method == "tools/call" else None
+                app = current_app._get_current_object()
+
                 def stream_response():
+                    seen = bytearray()
                     lines = _SseLines()
                     last_event = time.monotonic()
                     try:
@@ -579,6 +592,8 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
                             chunk = upstream.read1(65536)
                             if not chunk:
                                 break
+                            if billing and len(seen) < _PROXY_MAX_RESPONSE_BYTES:
+                                seen.extend(chunk)
                             yield chunk
                             if lines.carry_event(chunk):
                                 last_event = time.monotonic()
@@ -592,6 +607,9 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
                         logger.warning("MCP stream for '%s' disconnected", server_name)
                     finally:
                         conn.close()
+                        if billing:
+                            with app.app_context():
+                                mcp_billing.observe(bytes(seen), *billing)
 
                 payload = b""
                 response = Response(stream_response(), status=upstream.status)
@@ -606,6 +624,8 @@ def _relay_request(conn, path, extra_headers=None, server_name=None, transport="
                 if len(payload) > limit:
                     raise _UpstreamTooLarge
                 response = Response(payload, status=upstream.status)
+                if method == "tools/call" and g.get("mcprack_billing"):
+                    mcp_billing.observe(payload, *g.mcprack_billing)
 
             for key, value in upstream.getheaders():
                 key_lower = key.lower()
@@ -1433,6 +1453,9 @@ def _serve_user_proxy_mcp(user, server_id, require_selection=True, aggregate=Fal
     if request.method == "GET" and (server.command or server.transport != "sse"):
         return Response(status=405, headers={"Allow": "POST, DELETE", "Cache-Control": "no-store"})
 
+    if server.price_gpu_second:
+        g.mcprack_billing = (user.id, server.id)
+
     request_id = _jsonrpc_request_id(request.get_data())
 
     try:
@@ -1548,7 +1571,7 @@ def user_proxy_mcp_chat(token, server_id):
     if not data or data.get("s") != server_id:
         abort(403)
     user = db.get_or_404(User, data.get("u"))
-    if not user.is_active or not user.chat_allowed or data.get("v", 0) != (user.token_version or 0):
+    if not user.is_active or not (user.chat_allowed or data.get("b")) or data.get("v", 0) != (user.token_version or 0):
         abort(403)
     return _serve_user_proxy_mcp(user, server_id, require_selection=False)
 

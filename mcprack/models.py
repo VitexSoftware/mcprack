@@ -402,6 +402,8 @@ class McpServer(db.Model):
     # Per-server MCP request timeout. NULL inherits the deployment-wide
     # request timeout for backwards compatibility.
     request_timeout = db.Column(db.Float, nullable=True)
+    # USD per second of generation time reported by this server (mcp_billing.py); empty = free
+    price_gpu_second = db.Column(db.Float, nullable=True)
 
     # non-secret hints only — actual values live in Vaultwarden
     env_var_names_json = db.Column(db.Text, nullable=True)  # JSON-encoded list[str]
@@ -570,6 +572,7 @@ INSTANCE_INHERITED_FIELDS = (
     "auth_header_name",
     "auth_env_key",
     "request_timeout",
+    "price_gpu_second",
     "env_var_names_json",
     "vault_item_id",
     "env_config_json",
@@ -1131,6 +1134,25 @@ class LlmInflight(db.Model):
                            index=True)
     started_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
     expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+
+
+class McpJob(db.Model):
+    """A generation queued through a server with a price (mcp_billing.py)."""
+
+    __tablename__ = "mcp_jobs"
+    __table_args__ = (db.UniqueConstraint("server_id", "job_id", name="uq_mcp_jobs_server_job"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=_utcnow, nullable=False)
+    server_id = db.Column(db.Integer, db.ForeignKey("mcp_servers.id", ondelete="CASCADE"), nullable=False)
+    # the row the call went to: a private instance, or the server itself
+    relay_server_id = db.Column(db.Integer, db.ForeignKey("mcp_servers.id", ondelete="SET NULL"), nullable=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    job_id = db.Column(db.String(128), nullable=False)
+    kind = db.Column(db.String(20), nullable=False)
+    state = db.Column(db.String(20), nullable=False, default="pending", index=True)
+    seconds = db.Column(db.Float, nullable=True)
+    price_gpu_second = db.Column(db.Float, nullable=False)
 
 
 class LlmUsage(db.Model):

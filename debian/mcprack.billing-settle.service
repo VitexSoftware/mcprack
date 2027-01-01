@@ -1,0 +1,20 @@
+[Unit]
+Description=mcprack: bill finished image and video generations
+After=network-online.target mcprack.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=mcprack
+Group=mcprack
+EnvironmentFile=-/etc/mcprack/env
+WorkingDirectory=/usr/lib/mcprack
+# Does nothing while no generation is open.
+ExecStart=/usr/bin/mcprack billing settle
+MemoryMax=512M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+StateDirectory=mcprack
+ReadWritePaths=/var/log/mcprack

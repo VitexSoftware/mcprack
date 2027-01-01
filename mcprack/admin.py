@@ -304,6 +304,7 @@ def _flash_endpoint_validation(form):
         flash(message, "warning")
     try:
         parse_request_timeout(form.get("request_timeout"))
+        parse_price_gpu_second(form.get("price_gpu_second"))
     except ValueError as exc:
         flash(str(exc), "error")
         errors.append(str(exc))
@@ -619,6 +620,19 @@ def parse_request_timeout(value):
     return timeout
 
 
+def parse_price_gpu_second(value):
+    """Normalize the optional price of one second of generation time (USD)."""
+    if value in (None, ""):
+        return None
+    try:
+        price = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Price per GPU second must be a number.") from exc
+    if isinstance(value, bool) or not math.isfinite(price) or price < 0 or price > 1000:
+        raise ValueError("Price per GPU second must be between 0 and 1000 USD.")
+    return price or None
+
+
 def validate_server_endpoint(transport, command, url):
     """Validate command/url consistency for a catalog server.
 
@@ -689,6 +703,8 @@ def _apply_server_fields(server, data):
     server.auth_env_key = _nullable_text(data.get("auth_env_key", ""))
     if "request_timeout" in data:
         server.request_timeout = parse_request_timeout(data.get("request_timeout"))
+    if "price_gpu_second" in data:
+        server.price_gpu_second = parse_price_gpu_second(data.get("price_gpu_second"))
 
 
 def _apply_server_secrets(server, non_secret, secret, required_keys=None):
@@ -742,6 +758,7 @@ def _apply_server_form(server, form):
             "auth_header_name": form.get("auth_header_name", ""),
             "auth_env_key": form.get("auth_env_key", ""),
             "request_timeout": form.get("request_timeout", ""),
+            "price_gpu_second": form.get("price_gpu_second", ""),
         },
     )
 

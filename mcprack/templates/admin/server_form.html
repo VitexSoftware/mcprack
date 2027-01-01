@@ -182,6 +182,17 @@
           <small class="form-hint">{{ _('Maximum time to wait for an MCP request from this server. Leave empty to inherit the deployment default.') }}</small>
         </div>
 
+        <div class="form-group">
+          <label for="price_gpu_second">
+            <span class="label-text">{{ _('Price per GPU second (USD)') }}</span>
+          </label>
+          <input type="number" id="price_gpu_second" name="price_gpu_second"
+                 value="{{ fv.price_gpu_second if fv else (server.price_gpu_second if server and server.price_gpu_second is not none else '') }}"
+                 class="form-control" min="0" max="1000" step="any"
+                 placeholder="{{ _('Not billed') }}">
+          <small class="form-hint">{{ _('Charges image and video generation by its run time. The server has to report it, as mcp-server-invokeai does.') }}</small>
+        </div>
+
         <div class="form-row">
           <div class="form-group">
             <label for="auth_header_name">

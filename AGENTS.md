@@ -303,6 +303,19 @@ priority), fails over only when the machine could not take the call (never after
 a read timeout) and counts calls in `llm_inflight` - in the database because
 each gunicorn worker is a process. Release the `Slot` on every path.
 
+## Billing of generation time (`mcp_billing.py`)
+
+A server with `McpServer.price_gpu_second` (USD; inherited by private
+instances) reports the cost of a call in the tool result:
+`_meta["com.vitexsoftware/usage"] = {job, queued, state, kind, seconds}`
+(mcp-server-invokeai). Only the relay reads it (`_relay_request`, JSON and
+SSE), so the aggregate and per-server mode are both covered. Only a call with
+`queued` opens an `McpJob` (unique per catalog server and job), and a job turns
+into one `LlmUsage` row (`provider="mcp"`, time in `duration_ms`) once it is
+`done`. `mcprack billing settle` (`mcprack.billing-settle.timer`) asks for jobs
+nobody collected with `get_generation_result` through the chat relay; after 24 h
+an open job expires unbilled. A server that does not report `_meta` is free.
+
 ## Training mode ("pay with data")
 
 `training.py` gates collection/billing: active only when `User.training_mode_allowed`

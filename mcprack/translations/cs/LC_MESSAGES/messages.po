@@ -6140,3 +6140,18 @@ msgstr "Nejsnazší cesta: mcprack-sync-%(client)s"
 
 msgid "Needs a personal API token (create one on the tokens page); configure asks for it. The tool keeps your servers up to date."
 msgstr "Potřebuje osobní API token (vytvoříte ho na stránce tokenů); configure se na něj zeptá. Nástroj udržuje vaše servery aktuální."
+
+msgid "Price per GPU second (USD)"
+msgstr "Cena za sekundu GPU (USD)"
+
+msgid "Not billed"
+msgstr "Neúčtuje se"
+
+msgid "Charges image and video generation by its run time. The server has to report it, as mcp-server-invokeai does."
+msgstr "Účtuje generování obrázků a videí podle doby běhu. Server ji musí hlásit, jako to dělá mcp-server-invokeai."
+
+msgid "GPU time (s)"
+msgstr "Čas GPU (s)"
+
+msgid "Tokens and price (USD) of your calls to language models through this mcprack (the web chat and agents using your keys) and of the images and videos you generated."
+msgstr "Tokeny a cena (USD) vašich volání jazykových modelů přes tento mcprack (webový chat a agenti s vašimi klíči) a obrázků a videí, které jste vygenerovali."
